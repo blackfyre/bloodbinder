@@ -172,9 +172,10 @@ priv fn line_of_target(mut s: State, dest: [u8]) -> u64 {
         }
     }
     let line = s.cursor.line
-    // The name of the definition can hold a line break.
-    let name = std.bytes.find(source, s.cursor.at, end, "][")
-    if name < end { pass_to(mut s, std.bytes.find_byte(source, name + 2, source.len(), ']')) }
+    // The name of the definition can hold a line break. It stands behind the first closing bracket.
+    let close = s.cursor.at
+    while close < end && source[close] != ']' { close += if source[close] == '\\' { 2 } else { 1 } }
+    if close + 1 < source.len() && source[close] == ']' && source[close + 1] == '[' { pass_to(mut s, std.bytes.find_byte(source, close + 2, source.len(), ']')) }
     line
 }
 
@@ -220,6 +221,8 @@ priv fn after_address(source: [u8], at: u64, dest: [u8]) -> Option<u64> {
                 i = end + 1
                 k += 1
                 while k < dest.len() && dest[k] & 192 == 128 { k += 1 }
+                // A few stand for two characters.
+                if k < dest.len() && dest[k] >= 128 && (i >= source.len() || source[i] != dest[k]) { k += 1; while k < dest.len() && dest[k] & 192 == 128 { k += 1 } }
                 continue
             }
         }
@@ -328,8 +331,19 @@ priv fn warn_address(mut s: State, address: str, title: str, line: u64) {
     warn(mut s, line, "the address ${std.text.fmt_quoted(address)} $what, because its kind is not known to be safe; expected a path or an address with one of ${std.text.join(SCHEMES.to_vec(), ", ")}. A colon in the name of a file needs ./ before the name")
 }
 
+/// Goes past words when they stand on the rest of this line, close to the last place that is known. What is farther away was written in another way, for
+/// example with character references, and is not worth a long search.
+priv fn pass_words(mut s: State, text: [u8]) {
+    if text.len() == 0 || s.cursor.at >= s.cursor.last_break { return }
+    let source: [u8] = s.cursor.text
+    let end = std.num.min(source.len(), s.cursor.at + text.len() + 64)
+    let hit = std.bytes.find(source, s.cursor.at, end, text)
+    if hit < end && std.bytes.count_byte(source[s.cursor.at..hit], '\n') == 0 { pass_to(mut s, hit + text.len()) }
+}
+
 /// Words, with the marks among them.
 priv fn write_words(mut s: State, text: [u8]) {
+    pass_words(mut s, text)
     let at: u64 = 0
     while find_mark(s.p.prefix, text, at) is .Some(m) {
         write_plain(mut s, string(text[at..m.start]))
@@ -390,7 +404,7 @@ priv fn write_tag(mut s: State, tag: [u8], can_skip: bool) {
     // Nor the words in two cells or blocks.
     for block in BLOCKS { if name == block || name == "/$block" { s.plain.push(" "); put(mut s, " ") } }
     // A comment has words of its own, so each is named.
-    let is_comment = std.bytes.starts_with(tag, "<!")
+    let is_comment = std.bytes.starts_with(tag, "<!") || std.bytes.starts_with(tag, "<?")
     if !is_comment && (s.html_line == line || (name.starts_with("/") && s.html_line > 0)) { return }
     if !is_comment { s.html_line = line }
     let end = if is_comment { tag.len() } else { std.bytes.find_byte2(tag, 0, tag.len(), ' ', '\n') }

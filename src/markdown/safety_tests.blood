@@ -172,7 +172,7 @@ test "words are never lost" {
     let pieces: Vec<str> = [
         "W\n", "W\n\n", "# W\n", "# W {#a}\n", "W\n---\n", "> W\n", "> W\nW\n", "- W\n", "- W\n\n  W\n", "1. W\n", "\n[^n]: W\n", "\n[^n]: W\n\n    W\n", "[^m]: W\n", "W[^n]\n", "[W[^m]](x)\n",
         "`W`\n", "```\nW\n```\n", "\n    W\n", "|W|W|\n|-|-|\n|W|W|\n", "|W|\n", "{.c}\n", "![W](x){.c}\n", "**W** _W_ ~~W~~\n", "<b>W</b>\n", "<div>\nW\n</div>\n\n", "[W](javascript:x)\n", "\\[^W]\n", "[^W]\n",
-        "***\n", "\n", "{W}\n", "W {.c}\n", "- [ ] W\n", "<!-- x -->\n", "  [^n]: W\n", "W\n\t[^m]: W\n", "- W\n          [^n]: W\n", "> W\n>         [^m]: W\n", "+ W\n+ W\n", "1) W\n", "W\n\t{.c}\n", "*W <script>x</script>*\n", "> [^m]: W\n", "- [^n]: W\n", "> [!NOTE]\n> W\n", "> [!TIP]\nW\n\n", "> [!CAUTION] W\n", "![W](x)\n\n", "- > [!WARNING]\n",
+        "***\n", "\n", "{W}\n", "W {.c}\n", "- [ ] W\n", "<!-- x -->\n", "  [^n]: W\n", "W\n\t[^m]: W\n", "- W\n          [^n]: W\n", "> W\n>         [^m]: W\n", "+ W\n+ W\n", "1) W\n", "100. W\n", "> > W\n", ">      [^n]: W\n", "    [^m]: W\n", "        [^n]: W\n", "> > > W\n>          {.c}\n", "W\n{.c}\n", "W\n\t{.c}\n", "*W <script>x</script>*\n", "> [^m]: W\n", "- [^n]: W\n", "> [!NOTE]\n> W\n", "> [!TIP]\nW\n\n", "> [!CAUTION] W\n", "![W](x)\n\n", "- > [!WARNING]\n",
     ]
     let seed: u64 = 5
     let lost = ""

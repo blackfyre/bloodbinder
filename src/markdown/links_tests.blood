@@ -112,5 +112,5 @@ test "an image that stands alone has no paragraph" {
     assert page("- a\n\n  ![b](c)\n").contains("<p>a</p>\n<img src=\"c\" alt=\"b\">\n</li>")
     assert page("![b\nc][r]\n\n[r]: d\n") == "<img src=\"d\" alt=\"b\nc\">\n"
     // Anything beside it, and it stays in a paragraph.
-    for body in ["![b](c) d\n", "[![b](c)](d)\n", "![b](c)\n![b](c)\n", "![b[^1]](c)\n\n[^1]: n\n", "<b>![b](c)</b>\n", "*![b](c)*\n", "![b](javascript:c)\n", "![b](c){.x y}\n"] { assert page(body).starts_with("<p>") }
+    for body in ["![b](c) d\n", "[![b](c)](d)\n", "![b](c)\n![b](c)\n", "![b[^1]](c)\n\n[^1]: n\n", "<b>![b](c)</b>\n", "*![b](c)*\n", "![b](javascript:c)\n", "![b](c){.x y}\n", "a[^1]\n\n[^1]: [x] ![b](c)\n"] { assert page(body).starts_with("<p>") }
 }
