@@ -1,0 +1,125 @@
+/// Lists the source folder. Nothing outside it is read: each link is followed only when it stays inside.
+namespace content
+
+/// The source folder and the output folder. `real` paths are absolute and hold no link.
+priv struct Source { priv path: str, priv real: str, priv output_real: str }
+
+/// `path` is relative to the source folder and empty for the source folder itself. The lists are sorted by name.
+priv struct Folder { priv path: str, priv name: str, priv folders: Vec<Folder>, priv markdown: Vec<str>, priv others: Vec<str> }
+
+priv enum Target { File, Folder { real: str }, Output }
+
+priv fn below(folder: str, name: str) -> str { if folder.is_empty() { name.clone() } else { "$folder/$name" } }
+
+priv fn on_disk(source: Source, path: str) -> str { std.path.join(source.path, path) }
+
+priv fn is_inside(path: str, folder: str) -> bool { path == folder || folder == "/" || path.starts_with("$folder/") }
+
+priv fn reason(kind: std.sys.IoKind) -> str {
+    match kind {
+        .NotFound => "it does not exist",
+        .Denied | .NotPermitted => "access is denied",
+        .NotDir => "it is not a folder",
+        .IsDir => "it is a folder",
+        .Other { code } => if code == 40 { "links lead in a circle" } else { "system error $code" },
+        other => "$other",
+    }
+}
+
+/// What stands at `path`, whose folder really is `real_folder`. Fails with what is wrong when it must not or cannot be read.
+priv fn look_at(source: Source, path: str, name: str, real_folder: str, is_link: bool) -> Target needs { std.sys.Fs } fails { Fault } {
+    let real = std.path.join(real_folder, name)
+    if is_link {
+        real = std.sys.Fs.resolve(on_disk(source, path)) catch {
+            std.sys.IoError { kind, .. } => fail Fault { line: 0, text: "this link cannot be followed: ${reason(kind)}" },
+        }
+        if real == source.output_real { return .Output }
+        if !is_inside(real, source.real) {
+            fail Fault { line: 0, text: "this link leads outside the source folder, to ${bloodbinder.shown(real)}; expected a target inside it. Copy the target into the source folder" }
+        }
+        if is_inside(real, source.output_real) { fail Fault { line: 0, text: "this link leads into the output folder, which is never read as content" } }
+    }
+    if real == source.output_real { return .Output }
+    let stat = std.sys.Fs.stat(real) catch {
+        std.sys.IoError { kind, .. } => fail Fault { line: 0, text: if is_link { "this link leads to ${bloodbinder.shown(real)}, but ${reason(kind)}" } else { "this cannot be read: ${reason(kind)}" } },
+    }
+    match stat.kind {
+        .File => .File,
+        .Dir => .Folder(real),
+        .Symlink | .Other => fail Fault { line: 0, text: "this is neither a file nor a folder; expected one of them" },
+    }
+}
+
+/// `open` holds the real paths of the folders that are being listed, from the source folder down.
+priv fn walk(source: Source, path: str, name: str, real: str, mut open: Vec<str>, mut messages: Vec<bloodbinder.Message>) -> Folder needs { std.sys.Fs } {
+    let folder = Folder { path: path.clone(), name: name.clone(), folders: [], markdown: [], others: [] }
+    let place = if path.is_empty() { "." } else { path.clone() }
+    let listing = std.sys.Fs.list_lossless(on_disk(source, path)) catch {
+        std.sys.IoError { kind, .. } => { messages.push(error(place, 0, "this folder cannot be read: ${reason(kind)}")); return folder },
+    }
+    for raw in listing.invalid {
+        if raw.len() > 0 && raw[0] == '.' { continue }
+        messages.push(error(below(path, std.text.from_utf8_lossy(raw)), 0, "this name is not valid UTF-8; expected a name in UTF-8. Rename it"))
+    }
+    let entries = listing.entries
+    entries.sort_by { (a: std.sys.DirEntry, b: std.sys.DirEntry) -> Ordering => a.name.cmp(b.name) }
+    open.push(real.clone())
+    for entry in entries {
+        if entry.name.starts_with(".") { continue }
+        let at = below(path, entry.name)
+        // Read before, by itself.
+        if at == SETTINGS_FILE { continue }
+        let is_link = entry.kind is .Symlink
+        let target = look_at(source, at, entry.name, real, is_link) catch { Fault { text, .. } => { messages.push(error(at, 0, text)); continue } }
+        match target {
+            .Output => {},
+            .File => if is_markdown(entry.name) { folder.markdown.push(move at) } else { folder.others.push(move at) },
+            .Folder(inner) => {
+                let circle = false
+                for o in open { if inner == o || (is_link && is_inside(o, inner)) { circle = true } }
+                if circle {
+                    messages.push(error(at, 0, "this leads back to a folder that holds it; expected a folder that does not hold itself"))
+                    continue
+                }
+                folder.folders.push(walk(source, at, entry.name, inner, mut open, mut messages))
+            },
+        }
+    }
+    let _ = open.pop() ?? ""
+    folder
+}
+
+priv fn is_markdown(name: str) -> bool {
+    let small = std.text.ascii_lower_str(name)
+    small.ends_with(".md") || small.ends_with(".markdown")
+}
+
+/// The name of a Markdown file without its folder and its extension.
+priv fn stem(path: str) -> str {
+    let name = std.path.file_name(path) ?? path.clone()
+    let dot = std.text.rfind(name, ".") ?? name.len()
+    name[0..dot].clone()
+}
+
+priv fn count_markdown(f: Folder) -> u64 {
+    let n = f.markdown.len()
+    for inner in f.folders { n += count_markdown(inner) }
+    n
+}
+
+/// All files of a folder and of the folders in it.
+priv fn push_all(f: Folder, mut markdown: Vec<str>, mut others: Vec<str>) {
+    for path in f.markdown { markdown.push(path.clone()) }
+    for path in f.others { others.push(path.clone()) }
+    for inner in f.folders { push_all(inner, mut markdown, mut others) }
+}
+
+/// The text of a file.
+priv fn read_text(source: Source, path: str) -> str needs { std.sys.Fs } fails { Fault } {
+    let bytes = std.sys.Fs.read(on_disk(source, path)) catch {
+        std.sys.IoError { kind, .. } => fail Fault { line: 0, text: "this file cannot be read: ${reason(kind)}" },
+    }
+    std.text.from_utf8_slice(bytes) catch {
+        std.Malformed { at } => fail Fault { line: 1 + breaks_before(bytes, at), text: "this file is not text in UTF-8; expected UTF-8. Save it with that encoding" },
+    }
+}

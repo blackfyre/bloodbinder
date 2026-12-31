@@ -1,0 +1,108 @@
+/// Front matter: what a page says about itself above its text.
+namespace content
+
+priv const PAGE_KEYS: [str; 10] = ["title", "description", "date", "updated", "draft", "weight", "slug", "url", "template", "params"]
+
+/// What a file says. `draft_line`, `slug_line` and `url_line` are the lines of these keys.
+priv struct Front {
+    priv title: str = "",
+    priv description: str = "",
+    priv date: Option<pages.Date> = .None,
+    priv updated: Option<pages.Date> = .None,
+    priv draft: bool = false,
+    priv draft_line: u64 = 0,
+    priv weight: Option<i64> = .None,
+    priv slug: Option<str> = .None,
+    priv slug_line: u64 = 0,
+    priv url: Option<str> = .None,
+    priv url_line: u64 = 0,
+    priv template: str = "",
+    priv params: Vec<pages.Entry> = [],
+    priv body: str = "",
+    priv body_line: u64 = 1,
+}
+
+@derive(Copy, Eq) priv enum Fence { Yaml, Toml }
+
+/// Where the line that starts at `from` ends, without its line break, and where the next one starts.
+priv fn line_at(b: [u8], from: u64) -> (u64, u64) {
+    let end = from
+    while end < b.len() && b[end] != '\n' { end += 1 }
+    let next = if end < b.len() { end + 1 } else { end }
+    if end > from && b[end - 1] == '\r' { end -= 1 }
+    (end, next)
+}
+
+/// Reads a Markdown file. Everything that is wrong or odd goes to `messages`; after an error the result is incomplete.
+priv fn read_front(file: str, text: str, mut messages: Vec<bloodbinder.Message>) -> Front {
+    let b: [u8] = text
+    // Some editors put a mark at the start that says "this is UTF-8".
+    let start: u64 = if text.starts_with("\u{FEFF}") { 3 } else { 0 }
+    let front = Front { }
+    let (end, next) = line_at(b, start)
+    let opening = text[start..end].trim()
+    let fence = if opening == "---" && b[start] == '-' { Fence.Yaml } else if opening == "+++" && b[start] == '+' { Fence.Toml } else {
+        front.body = text[start..].clone()
+        return front
+    }
+    let at = next
+    let line: u64 = 2
+    let closing: Option<u64> = .None
+    while at < b.len() {
+        let (stop, after) = line_at(b, at)
+        if b[at] == opening.byte(0) && text[at..stop].trim() == opening {
+            closing = .Some(at)
+            front.body = text[after..].clone()
+            front.body_line = line + 1
+            break
+        }
+        at = after
+        line += 1
+    }
+    let .Some(close) = closing else {
+        messages.push(error(file, 1, "the front matter starts with `$opening` and does not end; expected a second line `$opening`. For a horizontal line at the start of a page, write `***`"))
+        return front
+    }
+    let inside = text[next..close].clone()
+    let read: Result<Vec<Field>, Fault> = match fence { .Yaml => try yaml_fields(inside, 2), .Toml => try toml_fields(inside, 2) }
+    match move read {
+        .Err(fault) => messages.push(error(file, fault.line, "the front matter cannot be read: ${fault.text}")),
+        .Ok(fields) => for field in fields {
+            use_field(mut front, file, field, mut messages) catch { Fault { line: at, text: why } => messages.push(error(file, at, why)) }
+        },
+    }
+    front
+}
+
+priv fn use_field(mut front: Front, file: str, f: Field, mut messages: Vec<bloodbinder.Message>) fails { Fault } {
+    // `title:` with nothing after it is the same as no title.
+    let (_, distance) = nearest(f.name, PAGE_KEYS)
+    if distance == 0 && f.value is .Nothing { return }
+    match f.name {
+        "title" => front.title = as_text(f)?,
+        "description" => front.description = as_text(f)?,
+        "date" => front.date = .Some(as_date(f)?),
+        "updated" => front.updated = .Some(as_date(f)?),
+        "draft" => { front.draft = as_flag(f)?; front.draft_line = f.line },
+        "weight" => front.weight = .Some(as_whole(f)?),
+        "slug" => { front.slug = .Some(as_text(f)?); front.slug_line = f.line },
+        "url" => { front.url = .Some(as_text(f)?); front.url_line = f.line },
+        "template" => front.template = as_text(f)?,
+        "params" => for entry in as_map(f)? { add_param(mut front, entry, f.line)? },
+        _ => {
+            add_param(mut front, pages.Entry { name: f.name.clone(), value: f.value.clone() }, f.line)?
+            let (like, distance) = nearest(f.name, PAGE_KEYS)
+            let hint = if distance <= 2 { "Did you mean `$like`? If it is a key of your own, put it below `params`" } else { "Put keys of your own below `params`" }
+            messages.push(bloodbinder.Message { level: .Warning, file: file.clone(), line: f.line, text: "unknown key `${f.name}`. $hint. Templates find it in the page's parameters" })
+        },
+    }
+}
+
+priv fn add_param(mut front: Front, entry: pages.Entry, line: u64) fails { Fault } {
+    if pages.find_entry(front.params, entry.name) is .Some(_) {
+        fail Fault { line, text: "`${entry.name}` is there twice, once below `params` and once beside it; expected it below `params` only" }
+    }
+    front.params.push(entry.clone())
+}
+
+priv fn error(file: str, line: u64, text: str) -> bloodbinder.Message { bloodbinder.Message { level: .Error, file: file.clone(), line, text: text.clone() } }

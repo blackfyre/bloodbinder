@@ -1,0 +1,39 @@
+namespace content
+
+priv fn complaints(text: str) -> str {
+    let messages: Vec<bloodbinder.Message> = []
+    let _ = read_settings(text, mut messages)
+    lines(messages)
+}
+
+test "all settings" {
+    let messages: Vec<bloodbinder.Message> = []
+    let c = read_settings("\u{FEFF}title = 'Notes'\ndescription = 'D'\nlanguage = 'pt-BR'\nbase_url = 'https://example.org/docs'\noutput = 'site'\nraw_html = true\ntheme = 'colours.toml'\n[params]\na = 1\n", mut messages)
+    assert lines(messages) == ""
+    let s = c.settings
+    assert s.title == "Notes" && s.description == "D" && s.language == "pt-BR" && s.base_url == "https://example.org/docs/"
+    assert s.output == "site" && s.raw_html && s.theme == "colours.toml" && s.params[0].name == "a"
+    assert c.output_line == 5 && c.theme_line == 7
+    assert read_settings("", mut messages).settings.language == "en"
+}
+
+test "a misspelt key is an error with its line and the nearest known key" {
+    assert complaints("\ntitel = \"Notes\"\n") == "bloodbinder.toml:2: error: unknown key `titel`; the nearest known key is `title`. Put keys of your own below `[params]`\n"
+    assert complaints("title = 'x'\n\n[ parms ]\na = 1\n").starts_with("bloodbinder.toml:3: error: unknown key `parms`; the nearest known key is `params`")
+}
+
+test "settings that cannot be read or used" {
+    assert complaints("title = 'x'\ntitle\n").starts_with("bloodbinder.toml:2: error: this is not valid TOML")
+    assert complaints("raw_html = 'yes'\n") == "bloodbinder.toml:1: error: `raw_html` is the text \"yes\"; expected `true` or `false`\n"
+    assert complaints("language = 'english language'\n").contains("expected a language code")
+    assert complaints("base_url = '/docs/'\n").contains("expected an address such as https://example.org/")
+    assert complaints("output = ''\n").contains("expected the path of a folder")
+}
+
+test "base addresses" {
+    assert base_url_of("HTTPS://example.org") is .Some(a) && a == "HTTPS://example.org/"
+    assert base_url_of("http://localhost:8080/é/") is .Some(a) && a == "http://localhost:8080/%C3%A9/"
+    for bad in ["", "example.org", "https://", "https:///docs/", "ftp://example.org/", "https://example.org/?a", "https://example.org/#a", "https://example.org/a b",
+        "https://example.org/../a", "https://example.org//a", "https://é.example/"] { assert base_url_of(bad) is .None }
+    assert base_path_of("https://example.org/docs/v1/") == "/docs/v1/" && base_path_of("https://example.org/") == "/" && base_path_of("") == "/"
+}

@@ -1,0 +1,35 @@
+/// What the program tells an author: what is wrong, where, and what was expected.
+namespace bloodbinder
+
+@derive(Copy, Eq, Show) pub enum Level { Error, Warning }
+
+/// `file` is relative to the source folder. It is empty when the message is about an option of the command; `line` is 0 when no line is known.
+@derive(Eq, Show)
+pub struct Message { pub level: Level, pub file: str, pub line: u64, pub text: str }
+
+/// `guide/start.md:3: error: ...`
+pub fn Message.line_of_text(m: Message) -> str {
+    let place = if m.file.is_empty() { "" } else if m.line == 0 { "${shown(m.file)}: " } else { "${shown(m.file)}:${m.line}: " }
+    "$place${if m.level is .Error { "error" } else { "warning" }}: ${m.text}"
+}
+
+/// A file name as a message shows it: a name with a line break or another control character is quoted, so that one message stays one line.
+pub fn shown(path: str) -> str {
+    for b in std.bytes.of_str(path) { if b < 32 || b == 127 { return std.text.fmt_quoted(path) } }
+    path.clone()
+}
+
+pub fn has_errors(messages: [Message]) -> bool {
+    for m in messages { if m.level is .Error { return true } }
+    false
+}
+
+/// By path, then by line, then by text, so that two runs report the same in the same order.
+pub fn sort_messages(mut messages: Vec<Message>) {
+    messages.sort_by { (a: Message, b: Message) -> Ordering =>
+        match a.file.cmp(b.file) {
+            .Equal => match a.line.cmp(b.line) { .Equal => a.text.cmp(b.text), other => other },
+            other => other,
+        }
+    }
+}
