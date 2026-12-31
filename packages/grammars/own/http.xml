@@ -9,8 +9,12 @@
   </config>
   <rules>
     <state name="root">
-      <!-- A request line. Its version may be missing, as examples in documents often leave it out. -->
-      <rule pattern="([A-Z]+)( +)([^ \n]+)(?:( +)(HTTP)(/)([123](?:\.[01])?))?( *(?:\n|\Z))">
+      <!-- RFC 9112 lets empty lines come before the message. -->
+      <rule pattern="\n+">
+        <token type="Text"/>
+      </rule>
+      <!-- A request line with any method that RFC 9110 allows. Its version may be missing, as examples in documents often leave it out. -->
+      <rule pattern="([A-Za-z0-9!#$%&amp;'*+.^_`|~-]+)( +)([^ \n]+)(?:( +)(HTTP)(/)([123](?:\.[01])?))?( *(?:\n|\Z))">
         <bygroups>
           <token type="NameFunction"/>
           <token type="Text"/>
@@ -54,7 +58,7 @@
         </bygroups>
       </rule>
       <!-- A header can go on in a line that starts with a blank. -->
-      <rule pattern="([\t ]+)([^\n]+)(\n|\Z)">
+      <rule pattern="([\t ]+)([^\n]*)(\n|\Z)">
         <bygroups>
           <token type="Text"/>
           <token type="Literal"/>
@@ -66,11 +70,11 @@
       <rule pattern="(?=(?i:content-type) *:[^\n;]*[/+](?i:json)\s*(?:;|\n|\Z))">
         <push state="json"/>
       </rule>
+      <rule pattern="(?=(?i:content-type) *:[^\n;]*/(?i:html|xhtml\+xml)\s*(?:;|\n|\Z))">
+        <push state="html"/>
+      </rule>
       <rule pattern="(?=(?i:content-type) *:[^\n;]*[/+](?i:xml)\s*(?:;|\n|\Z))">
         <push state="xml"/>
-      </rule>
-      <rule pattern="(?=(?i:content-type) *:[^\n;]*/(?i:html)\s*(?:;|\n|\Z))">
-        <push state="html"/>
       </rule>
       <rule>
         <include state="header"/>

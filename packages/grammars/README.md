@@ -8,15 +8,17 @@ which of [Chroma](https://github.com/alecthomas/chroma)'s grammars we take, whic
 | `chroma/` | 240 grammar files of Chroma 3.1.1, unchanged |
 | `own/` | Our own grammar for HTTP |
 | [`origins.tsv`](origins.tsv) | For each grammar its language, licences, notices and origin |
-| `notices/` | The complete notices of Chroma, Pygments and the other sources |
+| `notices/` | The notices of Chroma, Pygments and the other sources. From Chroma's, the licence of a font is left out, which we do not have |
 | `tests/` | Our own test files, in the form of Chroma's: a source and the expected tokens |
 
 ## Origin and licence
 
 Chroma is under the MIT licence, and more than half of its grammars come from [Pygments](https://pygments.org) (BSD-2-Clause). Some name another
 source: an editor's grammar or a language's own project, under MIT, ISC, 0BSD, CC0 or Apache-2.0. We read the commit that brought each file
-into Chroma, and compared the expressions with those of Pygments 2.19.1. Where the history names no source, `origins.tsv` says exactly that, and if
-some expressions are the same as in Pygments, the Pygments notice is listed too. No grammar had to be left out because of its origin.
+into Chroma, and compared its expressions with those of Pygments 2.19.1 and of the grammars that Chroma converted from Pygments. Where the history
+names no source, `origins.tsv` says exactly that. If even one expression of 14 characters or more is the same, it says how many are, and the notice
+of Pygments is listed too. Lists of words were not compared. "Converted from Pygments" means that the commit says so, or that at least three in ten
+expressions are the same. No grammar had to be left out because of its origin.
 
 Whoever passes on a grammar has to pass on the notices that `origins.tsv` names for it. `tools/check.sh grammars` refuses a file that is not on
 the list, and a notice that is missing.
@@ -64,7 +66,8 @@ These are used by the languages above or by HTTP. Each has a test file of our ow
 
 They are in `tests/`. The sources are made up for the test, and the expected tokens were written by hand from the rules of each language: its delimiters,
 names, strings and comments. The names of the kinds follow Chroma's habits, such as `NameTag` for the name of an element, so the grammars were read
-before. Only after that did the engine run. The files cover the parts that they show, not a whole language.
+before. Only after that did the engine run. In one place the grammar is less exact than the language, and the test accepts it: the `-` of Jinja's
+`{%-` is part of the mark, but has the kind `Text`. The files cover the parts that they show, not a whole language.
 
 `html.nested` and `blade.nested` show that the outer language goes on after a style sheet, a script and a Blade echo.
 
@@ -72,7 +75,7 @@ before. Only after that did the engine run. The files cover the parts that they 
 
 `./dev sh tools/chroma.sh --random [SEED [ROUNDS]]` gives each shipped language, an unknown one and none 6,000 texts, made of parts of its test
 files, marks and any characters. For each it compares the lines with the source, and the HTML with tags removed and entities decoded. It prints
-the seed; the same seed gives the same texts. `tools/check.sh random` uses a new seed each time.
+the seed; the same seed gives the same texts. A language also fails when more than one text in 20 is shown as plain text. `tools/check.sh random` uses a new seed each time.
 
 What it found in Chroma's files, which we leave as they are. The block is plain text with a warning, and nothing is lost:
 
@@ -116,4 +119,5 @@ ABNF, Angular2, ANTLR, ApacheConf, APL, AppleScript, Batchfile, BNF, Brainfuck, 
 - `\w` and `\b` differ for a few characters outside ASCII, such as `²`. This comes from reading both engines; no test file shows it.
 - Where the states of a grammar take turns without moving forward, Chroma skips a character after 1,000 rounds. We skip it when the first round is
   complete, and give a warning. No test file reaches this.
+- In HTTP messages the body has the colours of JSON, XML or HTML when the header `Content-Type` says so. Chroma does this for every type that it knows.
 - A block that reaches a limit, or whose grammar would lose text, is plain text with a warning. Chroma has no such limits.
