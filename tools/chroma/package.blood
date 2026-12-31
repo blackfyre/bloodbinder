@@ -1,0 +1,6 @@
+Package {
+    name: "chroma_table"
+    version: "0.0.0"
+    entry: "chroma_table.main"
+    deps: [Dep { name: "highlight", source: .Path { path: "../../packages/highlight" }, caps: [] }]
+}

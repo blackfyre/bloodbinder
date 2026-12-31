@@ -8,8 +8,8 @@ gets its own OpenSpec change when it begins.
 
 | | |
 |---|---|
-| Done | Inventory, five feasibility trials, build environment, specification of phase 1, workspace, checks, trial of Blood releases |
-| Next | Task 2.1 in [`openspec/changes/folder-to-site/tasks.md`](../openspec/changes/folder-to-site/tasks.md) |
+| Done | Inventory, five feasibility trials, build environment, specification of phase 1, workspace, checks, trial of Blood releases, highlighting engine measured against Chroma's test files |
+| Next | Task 2.4 in [`openspec/changes/folder-to-site/tasks.md`](../openspec/changes/folder-to-site/tasks.md) |
 | Not yet built | The generator |
 | Automatic | The workflow `check` for every push. The workflow `blood-newest` for a daily trial of Blood releases: GitHub starts it only from the main branch, so it first runs after it is merged |
 
@@ -28,9 +28,9 @@ outside encoder for lossy WebP. It does not affect phase 1.
 6. **Every new Blood release is tried**: once a day by a workflow, and by hand with one command, see [blood-releases.md](blood-releases.md).
 
 The trials support this order. The highlighting trial kept text and lines in 71 of 71 blocks of real content, in light and dark, without a
-script. One part is unproven: reading Chroma's grammars, of which only the regular expressions were tested. It is therefore the first
-work after the set-up. If the minimum languages cannot be reached with these grammars and our own, highlighting cannot lead, and the
-proposal would be to begin with extensions (phase 2) on a smaller language list. The trials give no sign of that today.
+script. Reading Chroma's grammars was the open risk. The engine now does it: 234 languages give the same tokens as Chroma in all of its test files,
+23 of the 25 minimum languages among them. HTML needs a test file and HTTP a grammar of our own, see
+[packages/grammars](../packages/grammars/README.md). Highlighting can therefore lead the first release.
 
 ```mermaid
 flowchart LR
@@ -56,7 +56,7 @@ places. Phase 6 can move forward if people ask for a preview server first.
 - **Result:** a person downloads one file, runs `bloodbinder build notes`, and opens a site with navigation, light and dark look and
   highlighted code. The documentation site is made this way.
 - **Depends on:** nothing
-- **Main risk:** Chroma's grammars may give other results with Blood's regular expressions
+- **Main risk:** the amount of work. Highlighting, the risk named here before, is measured
 - **Size:** large
 - **Change:** `folder-to-site`
 
