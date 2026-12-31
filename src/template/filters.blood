@@ -45,11 +45,11 @@ priv fn filtered(name: str, move v: Value, args: [Value], line: u64, mut warning
         // For one part of an address, such as a value after `?q=`. Everything but letters, digits and `-._~` is encoded.
         "urlencode" => { let out = ""; std.url.encode_component(mut out, filter_text(name, v, line)?); .Marked { text: out, form: .Address } },
         "date" => {
-            let .Moment(date) = v else { fail wrong_kind(name, v, if v is .Text(_) { "a date. Among keys of your own, only TOML has dates; in YAML they are text" } else { "a date" }, line) }
+            let .Moment(date) = v else { fail no_date(name, v, line) }
             .Text(date_as(date, filter_text(name, args[0], line)?, line)?)
         },
         "has_time" => {
-            let .Moment(date) = v else { fail wrong_kind(name, v, "a date", line) }
+            let .Moment(date) = v else { fail no_date(name, v, line) }
             .Flag(date.has_time)
         },
         "upper" => .Text(std.text.upper(filter_text(name, v, line)?)),
@@ -98,6 +98,10 @@ priv fn filtered(name: str, move v: Value, args: [Value], line: u64, mut warning
 
 priv fn wrong_kind(filter: str, v: Value, expected: str, line: u64) -> Fault {
     Fault { line, text: "the filter `$filter` got ${described(v)}; expected $expected" }
+}
+
+priv fn no_date(filter: str, v: Value, line: u64) -> Fault {
+    wrong_kind(filter, v, if v is .Text(_) { "a date. Among keys of your own, only TOML has dates; in YAML they are text" } else { "a date" }, line)
 }
 
 /// What a filter for text works on. Finished HTML is refused: small and capital letters, or a cut, can break its tags.

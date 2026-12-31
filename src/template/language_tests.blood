@@ -261,7 +261,7 @@ test "every mistake names its line and what was expected" {
         ("{{ page.content ~ \"a\" }}", "expected each value in a tag of its own"),
         ("{{ page.title | date(\"%Y\") }}", "expected a date. Among keys of your own, only TOML has dates"),
         ("{{ page.weight | date(\"%Y\") }}", "the filter `date` got the number `3`; expected a date"),
-        ("{{ page.title | has_time }}", "the filter `has_time` got the text \"Tom & <Jerry>\"; expected a date"),
+        ("{{ page.title | has_time }}", "the filter `has_time` got the text \"Tom & <Jerry>\"; expected a date. Among keys of your own, only TOML has dates"),
         ("{{ page.nothing | has_time }}", "the filter `has_time` got empty; expected a date"),
         ("{{ page.date | date }}", "expected `date(\"%d.%m.%Y\")`"),
         ("{{ page.date | date(\"%B\") }}", "`%B` stands for a word, which is another one in each language"),
