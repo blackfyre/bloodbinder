@@ -36,7 +36,7 @@ log=${RUN_URL:-'(a trial on a developer'\''s machine)'}
 
 case "$status" in
   failed)
-    check step "$step" '[a-z]{1,20}'
+    check step "$step" '[a-z_]{1,20}'
     # A release that lists none for us can only fail.
     check checksum "$sha256" '([0-9a-f]{64})?'
     title="Blood $version: the trial failed at \"$step\""

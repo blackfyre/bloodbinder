@@ -1,1 +1,4 @@
-/src/built_in/*.blood linguist-generated
+# These files are compared byte for byte, so Git must not change their line ends.
+/packages/grammars/** -text
+/built-in/** -text
+/src/built_in/** -text linguist-generated

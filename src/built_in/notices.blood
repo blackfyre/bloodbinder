@@ -3,7 +3,7 @@ namespace built_in
 
 /// The name of each notice, the languages whose grammars need it, and its text.
 priv const NOTICES: [(str, str, str); 14] = [
-    ("al", r#"AL"#, r#"The MIT License (MIT) 
+    (r#"al"#, r#"AL"#, r#"The MIT License (MIT) 
 Copyright (c) Microsoft
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), 
@@ -14,7 +14,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, 
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, 
 WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."#),
-    ("apache-2.0", r#"KDL, MoonBit, Pkl"#, r#"
+    (r#"apache-2.0"#, r#"KDL, MoonBit, Pkl"#, r#"
                                  Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -217,7 +217,7 @@ WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN 
    See the License for the specific language governing permissions and
    limitations under the License.
 "#),
-    ("bqn", r#"BQN"#, r#"ISC License
+    (r#"bqn"#, r#"BQN"#, r#"ISC License
 
 Copyright (c) 2020, Marshall Lochbaum <mwlochbaum@gmail.com>
 
@@ -233,7 +233,7 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 "#),
-    ("chroma", r#"ABAP, ActionScript, ActionScript 3, Ada, Agda, AL, Alloy, AMPL, ArangoDB AQL, Arduino, ArmAsm, Arturo, Astro, ATL, AutoHotkey, AutoIt, Awk, Bash, Bash Session, Beef, BibTeX, Bicep, Blade, BlitzBasic, BQN, 1C Enterprise, C#, C++, C, C3, Caddyfile, Caddyfile Directives, Cassandra CQL, Cedar, Ceylon, CFEngine3, cfstatement, ChaiScript, Chapel, CoffeeScript, Common Lisp, Core, Crystal, CSS, CSV, CUE, D, Dart, DBML, Desktop file, Devicetree, Diff, Django/Jinja, dns, Docker, docopt, Dylan, Elixir, Elm, EmacsLisp, ERB, Erlang, Fennel, Fortran, G-code, Garden, GAS, GDScript, GDScript3, Gemfile.lock, Gemtext, Genshi, Genshi HTML, Genshi Text, Gettext, Gherkin, Git Config, Gleam, Go, Go HTML Template, Go Template, Gooo, GraphQL, Groovy, Hare, Haskell, Hemlock, HLB, HLSL, HTML, Hurl, Hyprlang, Igor, InfluxDB Line Protocol, INI, Io, Isabelle, ISCdhcpd, J, Janet, Java, JavaScript, JQ, JSON, JSONata, Jsonnet, Julia, Jungle, Kakoune, KDL, Kotlin, Lateralus, Lean4, Lighttpd configuration file, LilyPond, Lispex, LLVM, lox, Luau, Makefile, markdown, Markless, Materialize SQL dialect, Matlab, MCFunction, Meson, Metal, MiniZinc, MLIR, Modelica, Mojo, MonkeyC, MoonBit, MoonScript, MorrowindScript, MySQL, Natural, NDISASM, Nginx configuration file, Nim, Nix, NSIS, Nu, Objective-C, ObjectPascal, OCaml, Octave, OnesEnterprise, OpenSCAD, Org Mode, PHP, PHTML, PkgConfig, Pkl, PL/pgSQL, Plutus Core, Pony, PostgreSQL SQL dialect, POVRay, PowerQuery, PowerShell, Prolog, Promela, PromQL, properties, Protocol Buffer, PSL, Puppet, Python, Python 2, QML, Quint, R, react, RGBDS Assembly, Ring, RPGLE, reStructuredText, Ruby, Rust, SAS, Sass, Scala, scdoc, Scheme, Scilab, SCSS, Slim, Smali, SNBT, Solidity, SourcePawn, Spade, SQL, SSH config, Standard ML, stas, Stylus, Swift, SYSTEMD, systemverilog, TableGen, Tal, Templ, Terraform, TeX, Thrift, TLA+, TOML, Topaz, TradingView, TSRX, Turing, Protocol Buffer Text Format, TypeScript, TypeSpec, TypoScript, TypoScriptCssData, TypoScriptHtmlData, Typst, ucode, Vala, VB.net, Verse, VHDL, VHS, VimL, vue, WebAssembly Text Format, WDTE, WebGPU Shading Language, WebVTT, Whiley, XML, YAML, YAML+Jinja, YANG, Z80 Assembly, Zed, Zig, HTTP"#, r#"Copyright (C) 2017 Alec Thomas
+    (r#"chroma"#, r#"ABAP, ActionScript, ActionScript 3, Ada, Agda, AL, Alloy, AMPL, ArangoDB AQL, Arduino, ArmAsm, Arturo, Astro, ATL, AutoHotkey, AutoIt, Awk, Bash, Bash Session, Beef, BibTeX, Bicep, Blade, BlitzBasic, BQN, 1C Enterprise, C#, C++, C, C3, Caddyfile, Caddyfile Directives, Cassandra CQL, Cedar, Ceylon, CFEngine3, cfstatement, ChaiScript, Chapel, CoffeeScript, Common Lisp, Core, Crystal, CSS, CSV, CUE, D, Dart, DBML, Desktop file, Devicetree, Diff, Django/Jinja, dns, Docker, docopt, Dylan, Elixir, Elm, EmacsLisp, ERB, Erlang, Fennel, Fortran, G-code, Garden, GAS, GDScript, GDScript3, Gemfile.lock, Gemtext, Genshi, Genshi HTML, Genshi Text, Gettext, Gherkin, Git Config, Gleam, Go, Go HTML Template, Go Template, Gooo, GraphQL, Groovy, Hare, Haskell, Hemlock, HLB, HLSL, HTML, Hurl, Hyprlang, Igor, InfluxDB Line Protocol, INI, Io, Isabelle, ISCdhcpd, J, Janet, Java, JavaScript, JQ, JSON, JSONata, Jsonnet, Julia, Jungle, Kakoune, KDL, Kotlin, Lateralus, Lean4, Lighttpd configuration file, LilyPond, Lispex, LLVM, lox, Luau, Makefile, markdown, Markless, Materialize SQL dialect, Matlab, MCFunction, Meson, Metal, MiniZinc, MLIR, Modelica, Mojo, MonkeyC, MoonBit, MoonScript, MorrowindScript, MySQL, Natural, NDISASM, Nginx configuration file, Nim, Nix, NSIS, Nu, Objective-C, ObjectPascal, OCaml, Octave, OnesEnterprise, OpenSCAD, Org Mode, PHP, PHTML, PkgConfig, Pkl, PL/pgSQL, Plutus Core, Pony, PostgreSQL SQL dialect, POVRay, PowerQuery, PowerShell, Prolog, Promela, PromQL, properties, Protocol Buffer, PSL, Puppet, Python, Python 2, QML, Quint, R, react, RGBDS Assembly, Ring, RPGLE, reStructuredText, Ruby, Rust, SAS, Sass, Scala, scdoc, Scheme, Scilab, SCSS, Slim, Smali, SNBT, Solidity, SourcePawn, Spade, SQL, SSH config, Standard ML, stas, Stylus, Swift, SYSTEMD, systemverilog, TableGen, Tal, Templ, Terraform, TeX, Thrift, TLA+, TOML, Topaz, TradingView, TSRX, Turing, Protocol Buffer Text Format, TypeScript, TypeSpec, TypoScript, TypoScriptCssData, TypoScriptHtmlData, Typst, ucode, Vala, VB.net, Verse, VHDL, VHS, VimL, vue, WebAssembly Text Format, WDTE, WebGPU Shading Language, WebVTT, Whiley, XML, YAML, YAML+Jinja, YANG, Z80 Assembly, Zed, Zig, HTTP"#, r#"Copyright (C) 2017 Alec Thomas
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of
 this software and associated documentation files (the "Software"), to deal in
@@ -253,7 +253,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 "#),
-    ("gooo", r#"Gooo"#, r#"MIT License
+    (r#"gooo"#, r#"Gooo"#, r#"MIT License
 
 Copyright (c) 2026 Kim Joo-yoon
 
@@ -275,7 +275,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 "#),
-    ("hemlock", r#"Hemlock"#, r#"MIT License
+    (r#"hemlock"#, r#"Hemlock"#, r#"MIT License
 
 Copyright (c) 2025 Schneewolf Labs LLC
 
@@ -297,7 +297,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 "#),
-    ("jsx-lexer", r#"react"#, r#"Copyright (C) 2017 by Flavio Curella
+    (r#"jsx-lexer"#, r#"react"#, r#"Copyright (C) 2017 by Flavio Curella
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -316,7 +316,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE."#),
-    ("lateralus", r#"Lateralus"#, r#"MIT License
+    (r#"lateralus"#, r#"Lateralus"#, r#"MIT License
 
 Copyright (c) 2026 LATERALUS Research / bad-antics
 
@@ -338,12 +338,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 "#),
-    ("pkl", r#"Pkl"#, r#"Copyright © 2024 Apple Inc. and the Pkl project authors
+    (r#"pkl"#, r#"Pkl"#, r#"Copyright © 2024 Apple Inc. and the Pkl project authors
 
 The tree-sitter-pkl binary includes libraries that may be distributed under a different license.
 
 "#),
-    ("prism", r#"BQN, YAML"#, r#"MIT LICENSE
+    (r#"prism"#, r#"BQN, YAML"#, r#"MIT LICENSE
 
 Copyright (c) 2012 Lea Verou
 
@@ -365,7 +365,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 "#),
-    ("purple-garden", r#"Garden"#, r#"MIT License
+    (r#"purple-garden"#, r#"Garden"#, r#"MIT License
 
 Copyright (c) 2025 xnacly
 
@@ -387,7 +387,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 "#),
-    ("pygments", r#"ABAP, ActionScript, ActionScript 3, Ada, Agda, Alloy, AMPL, Arduino, Arturo, ATL, AutoHotkey, AutoIt, Awk, Bash, Beef, BibTeX, Blade, BlitzBasic, C#, C++, C, C3, Caddyfile, Caddyfile Directives, Cassandra CQL, Cedar, Ceylon, CFEngine3, cfstatement, ChaiScript, Chapel, CoffeeScript, Common Lisp, Core, Crystal, CSS, CUE, D, Dart, DBML, Desktop file, Devicetree, Diff, Django/Jinja, dns, Docker, Dylan, Elixir, Elm, EmacsLisp, ERB, Erlang, Fennel, Fortran, GAS, GDScript, GDScript3, Genshi, Genshi HTML, Genshi Text, Gettext, Gherkin, Gleam, Go, Go Template, GraphQL, Groovy, Hare, Haskell, Hemlock, HLB, HLSL, HTML, Igor, INI, Io, Isabelle, J, Janet, Java, JavaScript, JQ, JSON, JSONata, Jsonnet, Julia, Kakoune, KDL, Kotlin, Lateralus, Lean4, Lighttpd configuration file, LilyPond, LLVM, lox, Luau, Makefile, markdown, Materialize SQL dialect, Matlab, MCFunction, Meson, Metal, MiniZinc, MLIR, Modelica, Mojo, MonkeyC, MoonBit, MoonScript, MorrowindScript, MySQL, Natural, NDISASM, Nginx configuration file, Nim, NSIS, Nu, Objective-C, ObjectPascal, OCaml, Octave, OnesEnterprise, OpenSCAD, Org Mode, PHP, PHTML, PkgConfig, Pkl, PL/pgSQL, Pony, PostgreSQL SQL dialect, POVRay, PowerQuery, PowerShell, Prolog, Promela, PromQL, Protocol Buffer, PSL, Puppet, Python, Python 2, QML, R, react, RGBDS Assembly, RPGLE, reStructuredText, Ruby, Rust, SAS, Sass, Scala, Scheme, Scilab, SCSS, Slim, Smali, SNBT, Solidity, SourcePawn, Spade, SQL, Standard ML, Stylus, Swift, SYSTEMD, systemverilog, TableGen, Tal, Templ, Terraform, TeX, Thrift, TOML, TradingView, TSRX, Turing, Protocol Buffer Text Format, TypeScript, TypeSpec, TypoScript, TypoScriptCssData, TypoScriptHtmlData, Typst, ucode, Vala, VB.net, Verse, VHDL, VimL, vue, WebAssembly Text Format, WDTE, WebGPU Shading Language, Whiley, XML, YAML+Jinja, YANG, Zed, Zig, HTTP"#, r#"Copyright (c) 2006-2022 by the respective authors (see AUTHORS file).
+    (r#"pygments"#, r#"ABAP, ActionScript, ActionScript 3, Ada, Agda, Alloy, AMPL, Arduino, Arturo, ATL, AutoHotkey, AutoIt, Awk, Bash, Beef, BibTeX, Blade, BlitzBasic, C#, C++, C, C3, Caddyfile, Caddyfile Directives, Cassandra CQL, Cedar, Ceylon, CFEngine3, cfstatement, ChaiScript, Chapel, CoffeeScript, Common Lisp, Core, Crystal, CSS, CUE, D, Dart, DBML, Desktop file, Devicetree, Diff, Django/Jinja, dns, Docker, Dylan, Elixir, Elm, EmacsLisp, ERB, Erlang, Fennel, Fortran, GAS, GDScript, GDScript3, Genshi, Genshi HTML, Genshi Text, Gettext, Gherkin, Gleam, Go, Go Template, GraphQL, Groovy, Hare, Haskell, Hemlock, HLB, HLSL, HTML, Igor, INI, Io, Isabelle, J, Janet, Java, JavaScript, JQ, JSON, JSONata, Jsonnet, Julia, Kakoune, KDL, Kotlin, Lateralus, Lean4, Lighttpd configuration file, LilyPond, LLVM, lox, Luau, Makefile, markdown, Materialize SQL dialect, Matlab, MCFunction, Meson, Metal, MiniZinc, MLIR, Modelica, Mojo, MonkeyC, MoonBit, MoonScript, MorrowindScript, MySQL, Natural, NDISASM, Nginx configuration file, Nim, NSIS, Nu, Objective-C, ObjectPascal, OCaml, Octave, OnesEnterprise, OpenSCAD, Org Mode, PHP, PHTML, PkgConfig, Pkl, PL/pgSQL, Pony, PostgreSQL SQL dialect, POVRay, PowerQuery, PowerShell, Prolog, Promela, PromQL, Protocol Buffer, PSL, Puppet, Python, Python 2, QML, R, react, RGBDS Assembly, RPGLE, reStructuredText, Ruby, Rust, SAS, Sass, Scala, Scheme, Scilab, SCSS, Slim, Smali, SNBT, Solidity, SourcePawn, Spade, SQL, Standard ML, Stylus, Swift, SYSTEMD, systemverilog, TableGen, Tal, Templ, Terraform, TeX, Thrift, TOML, TradingView, TSRX, Turing, Protocol Buffer Text Format, TypeScript, TypeSpec, TypoScript, TypoScriptCssData, TypoScriptHtmlData, Typst, ucode, Vala, VB.net, Verse, VHDL, VimL, vue, WebAssembly Text Format, WDTE, WebGPU Shading Language, Whiley, XML, YAML+Jinja, YANG, Zed, Zig, HTTP"#, r#"Copyright (c) 2006-2022 by the respective authors (see AUTHORS file).
 All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
@@ -413,10 +413,10 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 "#),
-    ("vscode-kdl", r#"KDL"#, r#"vscode-kdl
+    (r#"vscode-kdl"#, r#"KDL"#, r#"vscode-kdl
 Copyright 2020 Kat Marchán
 "#),
-    ("vue-lexer", r#"vue"#, r#"Copyright (C) 2019 by Michael Herman
+    (r#"vue-lexer"#, r#"vue"#, r#"Copyright (C) 2019 by Michael Herman
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

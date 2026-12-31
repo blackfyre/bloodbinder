@@ -1,6 +1,6 @@
 # Grammars
 
-This folder holds the 241 grammars that Bloodbinder ships, as data. `tools/built-in.pl` makes them and their notices part of the program; run it after an edit here. This page says
+This folder holds the 241 grammars that Bloodbinder ships, as data. `tools/built-in.pl` makes Blood source of them and their notices, which `src/built_in.blood` gives to the program; run it after an edit here. No command uses them yet, so the compiler leaves them out of the program until task 6.4. This page says
 which of [Chroma](https://github.com/alecthomas/chroma)'s grammars we take, which languages needed work of our own, and why the others are left out.
 
 | Path | Content |

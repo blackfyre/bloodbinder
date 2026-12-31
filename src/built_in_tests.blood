@@ -1,4 +1,4 @@
-/// The files that are part of the program are the same as those in the repository. That none is missing is checked by `tools/built-in.pl --check`.
+/// The files that are part of the program are the same as those in the repository, and none is missing.
 namespace built_in
 
 test "the built-in grammars are the files, and all can be used" {
@@ -21,15 +21,27 @@ test "each language has its notices, which are the files" {
     }
     let rows = list.trim().split("\n")
     assert rows.len() == 242
-    for row in rows[1..] {
-        let cells = row.split("\t")
-        for name in cells[3].split(" ") {
-            let .Some(i) = all.find_index({ n => n.name == name }) else { assert false; return }
-            assert all[i].languages.split(", ").contains(cells[1])
-        }
+    let needed: Set<str> = Set.new<str>()
+    for n in all {
+        let languages: Vec<str> = []
+        for row in rows[1..] { let cells = row.split("\t"); if cells[3].split(" ").contains(n.name) { languages.push(cells[1].clone()) } }
+        assert !languages.is_empty() && n.languages == std.text.join(languages, ", ")
     }
+    for row in rows[1..] { for name in row.split("\t")[3].split(" ") { let _ = needed.insert(name.clone()) } }
+    assert needed.len() == all.len()
 }
 
 test "the files of the look are the files" {
-    provide { std.sys.Host } { for f in look() { assert f.text == std.sys.Fs.read_text("built-in/${f.path}")? } }
+    provide { std.sys.Host } {
+        let count: u64 = 0
+        for folder in ["templates", "style"] { if std.sys.Fs.exists("built-in/$folder")? { count += count_files("built-in/$folder")? } }
+        assert look().len() == count
+        for f in look() { assert f.text == std.sys.Fs.read_text("built-in/${f.path}")? }
+    }
+}
+
+priv fn count_files(folder: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let count: u64 = 0
+    for e in std.sys.Fs.list(folder)? { count += if e.kind is .Dir { count_files("$folder/${e.name}")? } else { 1 } }
+    count
 }

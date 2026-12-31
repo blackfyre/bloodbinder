@@ -7,6 +7,9 @@ use strict;
 use warnings;
 use File::Find;
 
+# A folder that cannot be read is only a warning for File::Find, and its files would be missing.
+local $SIG{__WARN__} = sub { die "error: @_" };
+
 my $check = @ARGV && $ARGV[0] eq '--check' ? shift : '';
 my $root = shift // $0 =~ s{[^/]*$}{..}r;
 die "usage: built-in.pl [--check] [FOLDER]\n" if @ARGV || $root =~ /^-/;
@@ -19,7 +22,8 @@ sub text_of {
     local $/;
     my $text = <$in> // '';
     my $copy = $text;
-    die "error: $path: expected text in UTF-8\n" if $text =~ /\0/ || !utf8::decode($copy);
+    # Perl also decodes surrogates and what is above U+10FFFF, which Blood refuses.
+    die "error: $path: expected text in UTF-8\n" if $text =~ /\0|\xED[\xA0-\xBF]|\xF4[\x90-\xBF]|[\xF5-\xFF]/ || !utf8::decode($copy);
     return $text;
 }
 
@@ -64,11 +68,11 @@ find({ no_chdir => 1, wanted => sub {
 
 my %made = (
     'grammars.blood' => source('packages/grammars', 'The path of each grammar in `packages/grammars`, and its text.', 'GRAMMARS', '(str, str)',
-        map { qq{("$_", } . raw(text_of("packages/grammars/$_")) . ')' } sort @grammars),
+        map { '(' . raw($_) . ', ' . raw(text_of("packages/grammars/$_")) . ')' } sort @grammars),
     'notices.blood' => source('packages/grammars', 'The name of each notice, the languages whose grammars need it, and its text.', 'NOTICES', '(str, str, str)',
-        map { qq{("$_", } . raw(join ', ', @{ $languages{$_} }) . ', ' . raw(text_of("packages/grammars/notices/$_.txt")) . ')' } @notices),
+        map { '(' . raw($_) . ', ' . raw(join ', ', @{ $languages{$_} }) . ', ' . raw(text_of("packages/grammars/notices/$_.txt")) . ')' } @notices),
     'look.blood' => source('built-in', 'The path of each file in `built-in`, and its text.', 'LOOK', '(str, str)',
-        map { qq{("$_", } . raw(text_of("built-in/$_")) . ')' } sort @look),
+        map { '(' . raw($_) . ', ' . raw(text_of("built-in/$_")) . ')' } sort @look),
 );
 
 my $bad = 0;

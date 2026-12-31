@@ -3,7 +3,7 @@ namespace built_in
 
 /// The path of each grammar in `packages/grammars`, and its text.
 priv const GRAMMARS: [(str, str); 241] = [
-    ("chroma/abap.xml", r###"<lexer>
+    (r#"chroma/abap.xml"#, r###"<lexer>
   <config>
     <name>ABAP</name>
     <alias>abap</alias>
@@ -157,7 +157,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"###),
-    ("chroma/actionscript.xml", r#"<lexer>
+    (r#"chroma/actionscript.xml"#, r#"<lexer>
   <config>
     <name>ActionScript</name>
     <alias>as</alias>
@@ -225,7 +225,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/actionscript_3.xml", r#"<lexer>
+    (r#"chroma/actionscript_3.xml"#, r#"<lexer>
   <config>
     <name>ActionScript 3</name>
     <alias>as3</alias>
@@ -388,7 +388,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/ada.xml", r##"<lexer>
+    (r#"chroma/ada.xml"#, r##"<lexer>
   <config>
     <name>Ada</name>
     <alias>ada</alias>
@@ -709,7 +709,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/agda.xml", r#"<lexer>
+    (r#"chroma/agda.xml"#, r#"<lexer>
   <config>
     <name>Agda</name>
     <alias>agda</alias>
@@ -776,7 +776,7 @@ priv const GRAMMARS: [(str, str); 241] = [
 </lexer>
 
 "#),
-    ("chroma/al.xml", r##"<lexer>
+    (r#"chroma/al.xml"#, r##"<lexer>
   <config>
     <name>AL</name>
     <alias>al</alias>
@@ -851,7 +851,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/alloy.xml", r#"
+    (r#"chroma/alloy.xml"#, r#"
 <lexer>
   <config>
     <name>Alloy</name>
@@ -910,7 +910,7 @@ priv const GRAMMARS: [(str, str); 241] = [
 </lexer>
 
 "#),
-    ("chroma/ampl.xml", r##"<lexer>
+    (r#"chroma/ampl.xml"#, r##"<lexer>
   <config>
     <name>AMPL</name>
     <alias>ampl</alias>
@@ -1009,7 +1009,7 @@ priv const GRAMMARS: [(str, str); 241] = [
   </rules>
 </lexer>
 "##),
-    ("chroma/arangodb_aql.xml", r##"<lexer>
+    (r#"chroma/arangodb_aql.xml"#, r##"<lexer>
   <config>
     <name>ArangoDB AQL</name>
     <alias>aql</alias>
@@ -1183,7 +1183,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/arduino.xml", r#"<lexer>
+    (r#"chroma/arduino.xml"#, r#"<lexer>
   <config>
     <name>Arduino</name>
     <alias>arduino</alias>
@@ -1506,7 +1506,7 @@ priv const GRAMMARS: [(str, str); 241] = [
   </rules>
 </lexer>
 "#),
-    ("chroma/armasm.xml", r##"<lexer>
+    (r#"chroma/armasm.xml"#, r##"<lexer>
   <config>
     <name>ArmAsm</name>
     <alias>armasm</alias>
@@ -1633,7 +1633,7 @@ priv const GRAMMARS: [(str, str); 241] = [
   </rules>
 </lexer>
 "##),
-    ("chroma/arturo.xml", r##"
+    (r#"chroma/arturo.xml"#, r##"
 <lexer>
   <config>
     <name>Arturo</name>
@@ -1753,7 +1753,7 @@ priv const GRAMMARS: [(str, str); 241] = [
   </rules>
 </lexer>
 "##),
-    ("chroma/astro.xml", r#"<lexer>
+    (r#"chroma/astro.xml"#, r#"<lexer>
   <config>
     <name>Astro</name>
     <alias>astro</alias>
@@ -1877,7 +1877,7 @@ priv const GRAMMARS: [(str, str); 241] = [
   </rules>
 </lexer>
 "#),
-    ("chroma/atl.xml", r##"<lexer>
+    (r#"chroma/atl.xml"#, r##"<lexer>
   <config>
     <name>ATL</name>
     <alias>atl</alias>
@@ -2043,7 +2043,7 @@ priv const GRAMMARS: [(str, str); 241] = [
   </rules>
 </lexer>
 "##),
-    ("chroma/autohotkey.xml", r#"
+    (r#"chroma/autohotkey.xml"#, r#"
 <lexer>
   <config>
     <name>AutoHotkey</name>
@@ -2123,7 +2123,7 @@ priv const GRAMMARS: [(str, str); 241] = [
 </lexer>
 
 "#),
-    ("chroma/autoit.xml", r#"
+    (r#"chroma/autoit.xml"#, r#"
 <lexer>
   <config>
     <name>AutoIt</name>
@@ -2195,7 +2195,7 @@ priv const GRAMMARS: [(str, str); 241] = [
 </lexer>
 
 "#),
-    ("chroma/awk.xml", r##"<lexer>
+    (r#"chroma/awk.xml"#, r##"<lexer>
   <config>
     <name>Awk</name>
     <alias>awk</alias>
@@ -2297,7 +2297,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/bash.xml", r##"<lexer>
+    (r#"chroma/bash.xml"#, r##"<lexer>
   <config>
     <name>Bash</name>
     <alias>bash</alias>
@@ -2520,7 +2520,7 @@ priv const GRAMMARS: [(str, str); 241] = [
   </rules>
 </lexer>
 "##),
-    ("chroma/bash_session.xml", r#"<lexer>
+    (r#"chroma/bash_session.xml"#, r#"<lexer>
   <config>
     <name>Bash Session</name>
     <alias>bash-session</alias>
@@ -2545,7 +2545,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/beef.xml", r##"<lexer>
+    (r#"chroma/beef.xml"#, r##"<lexer>
   <config>
     <name>Beef</name>
     <alias>beef</alias>
@@ -2665,7 +2665,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/bibtex.xml", r##"<lexer>
+    (r#"chroma/bibtex.xml"#, r##"<lexer>
   <config>
     <name>BibTeX</name>
     <alias>bib</alias>
@@ -2817,7 +2817,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/bicep.xml", r##"<lexer>
+    (r#"chroma/bicep.xml"#, r##"<lexer>
   <config>
     <name>Bicep</name>
     <alias>bicep</alias>
@@ -2901,7 +2901,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/blade.xml", r#"<lexer>
+    (r#"chroma/blade.xml"#, r#"<lexer>
   <config>
     <name>Blade</name>
     <alias>blade</alias>
@@ -3126,7 +3126,7 @@ priv const GRAMMARS: [(str, str); 241] = [
   </rules>
 </lexer>
 "#),
-    ("chroma/blitzbasic.xml", r#"<lexer>
+    (r#"chroma/blitzbasic.xml"#, r#"<lexer>
   <config>
     <name>BlitzBasic</name>
     <alias>blitzbasic</alias>
@@ -3270,7 +3270,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/bqn.xml", r##"<lexer>
+    (r#"chroma/bqn.xml"#, r##"<lexer>
   <config>
     <name>BQN</name>
     <alias>bqn</alias>
@@ -3353,7 +3353,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/bsl.xml", r#"<lexer>
+    (r#"chroma/bsl.xml"#, r#"<lexer>
   <config>
     <name>1C Enterprise</name>
     <alias>1c</alias>
@@ -3415,7 +3415,7 @@ priv const GRAMMARS: [(str, str); 241] = [
   </rules>
 </lexer>
 "#),
-    ("chroma/c#.xml", r##"<lexer>
+    (r#"chroma/c#.xml"#, r##"<lexer>
   <config>
     <name>C#</name>
     <alias>csharp</alias>
@@ -3539,7 +3539,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/c++.xml", r##"<lexer>
+    (r#"chroma/c++.xml"#, r##"<lexer>
   <config>
     <name>C++</name>
     <alias>cpp</alias>
@@ -3872,7 +3872,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/c.xml", r#"<lexer>
+    (r#"chroma/c.xml"#, r#"<lexer>
   <config>
     <name>C</name>
     <alias>c</alias>
@@ -4137,7 +4137,7 @@ priv const GRAMMARS: [(str, str); 241] = [
   </rules>
 </lexer>
 "#),
-    ("chroma/c3.xml", r#"<lexer>
+    (r#"chroma/c3.xml"#, r#"<lexer>
   <config>
     <name>C3</name>
     <alias>c3</alias>
@@ -4512,7 +4512,7 @@ priv const GRAMMARS: [(str, str); 241] = [
   </rules>
 </lexer>
 "#),
-    ("chroma/caddyfile.xml", r##"<lexer>
+    (r#"chroma/caddyfile.xml"#, r##"<lexer>
   <config>
     <name>Caddyfile</name>
     <alias>caddyfile</alias>
@@ -5053,7 +5053,7 @@ priv const GRAMMARS: [(str, str); 241] = [
   </rules>
 </lexer>
 "##),
-    ("chroma/caddyfile_directives.xml", r#"<lexer>
+    (r#"chroma/caddyfile_directives.xml"#, r#"<lexer>
   <config>
     <name>Caddyfile Directives</name>
     <alias>caddyfile-directives</alias>
@@ -5502,7 +5502,7 @@ priv const GRAMMARS: [(str, str); 241] = [
   </rules>
 </lexer>
 "#),
-    ("chroma/cassandra_cql.xml", r#"<lexer>
+    (r#"chroma/cassandra_cql.xml"#, r#"<lexer>
   <config>
     <name>Cassandra CQL</name>
     <alias>cassandra</alias>
@@ -5639,7 +5639,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/cedar.xml", r#"<lexer>
+    (r#"chroma/cedar.xml"#, r#"<lexer>
   <config>
     <name>Cedar</name>
     <alias>cedar</alias>
@@ -5726,7 +5726,7 @@ priv const GRAMMARS: [(str, str); 241] = [
   </rules>
 </lexer>
 "#),
-    ("chroma/ceylon.xml", r##"<lexer>
+    (r#"chroma/ceylon.xml"#, r##"<lexer>
   <config>
     <name>Ceylon</name>
     <alias>ceylon</alias>
@@ -5877,7 +5877,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/cfengine3.xml", r##"<lexer>
+    (r#"chroma/cfengine3.xml"#, r##"<lexer>
   <config>
     <name>CFEngine3</name>
     <alias>cfengine3</alias>
@@ -6075,7 +6075,7 @@ priv const GRAMMARS: [(str, str); 241] = [
   </rules>
 </lexer>
 "##),
-    ("chroma/cfstatement.xml", r##"<lexer>
+    (r#"chroma/cfstatement.xml"#, r##"<lexer>
   <config>
     <name>cfstatement</name>
     <alias>cfs</alias>
@@ -6170,7 +6170,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/chaiscript.xml", r##"<lexer>
+    (r#"chroma/chaiscript.xml"#, r##"<lexer>
   <config>
     <name>ChaiScript</name>
     <alias>chai</alias>
@@ -6304,7 +6304,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/chapel.xml", r#"<lexer>
+    (r#"chroma/chapel.xml"#, r#"<lexer>
   <config>
     <name>Chapel</name>
     <alias>chapel</alias>
@@ -6447,7 +6447,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/coffeescript.xml", r####"<lexer>
+    (r#"chroma/coffeescript.xml"#, r####"<lexer>
   <config>
     <name>CoffeeScript</name>
     <alias>coffee-script</alias>
@@ -6663,7 +6663,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"####),
-    ("chroma/common_lisp.xml", r##"<lexer>
+    (r#"chroma/common_lisp.xml"#, r##"<lexer>
   <config>
     <name>Common Lisp</name>
     <alias>common-lisp</alias>
@@ -6862,7 +6862,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/core.xml", r#"<lexer>
+    (r#"chroma/core.xml"#, r#"<lexer>
   <config>
     <name>Core</name>
     <alias>core</alias>
@@ -6942,7 +6942,7 @@ priv const GRAMMARS: [(str, str); 241] = [
   </rules>
 </lexer>
 "#),
-    ("chroma/crystal.xml", r##"<lexer>
+    (r#"chroma/crystal.xml"#, r##"<lexer>
   <config>
     <name>Crystal</name>
     <alias>cr</alias>
@@ -7706,7 +7706,7 @@ priv const GRAMMARS: [(str, str); 241] = [
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/css.xml", r##"<lexer>
+    (r#"chroma/css.xml"#, r##"<lexer>
   <config>
     <name>CSS</name>
     <alias>css</alias>
@@ -8040,7 +8040,7 @@ priv const GRAMMARS: [(str, str); 241] = [
   </rules>
 </lexer>
 "##),
-    ("chroma/csv.xml", r#"<!--
+    (r#"chroma/csv.xml"#, r#"<!--
 Lexer for RFC-4180 compliant CSV subject to the following additions:
 - UTF-8 encoding is accepted (the RFC requires 7-bit ASCII)
 - The line terminator character can be LF or CRLF (the RFC allows CRLF only)
@@ -8094,7 +8094,7 @@ Future improvements:
     </rules>
 </lexer>
 "#),
-    ("chroma/cue.xml", r##"<lexer>
+    (r#"chroma/cue.xml"#, r##"<lexer>
   <config>
     <name>CUE</name>
     <alias>cue</alias>
@@ -8180,7 +8180,7 @@ Future improvements:
   </rules>
 </lexer>
 "##),
-    ("chroma/d.xml", r#"<lexer>
+    (r#"chroma/d.xml"#, r#"<lexer>
   <config>
     <name>D</name>
     <alias>d</alias>
@@ -8314,7 +8314,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/dart.xml", r##"<lexer>
+    (r#"chroma/dart.xml"#, r##"<lexer>
   <config>
     <name>Dart</name>
     <alias>dart</alias>
@@ -8556,7 +8556,7 @@ Future improvements:
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/dbml.xml", r##"<lexer>
+    (r#"chroma/dbml.xml"#, r##"<lexer>
   <config>
     <name>DBML</name>
     <alias>dbml</alias>
@@ -8686,7 +8686,7 @@ Future improvements:
   </rules>
 </lexer>
 "##),
-    ("chroma/desktop_entry.xml", r#"<lexer>
+    (r#"chroma/desktop_entry.xml"#, r#"<lexer>
   <config>
     <name>Desktop file</name>
     <alias>desktop</alias>
@@ -8703,7 +8703,7 @@ Future improvements:
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/devicetree.xml", r#"<lexer>
+    (r#"chroma/devicetree.xml"#, r#"<lexer>
   <config>
     <name>Devicetree</name>
     <alias>devicetree</alias>
@@ -8954,7 +8954,7 @@ Future improvements:
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/diff.xml", r#"<lexer>
+    (r#"chroma/diff.xml"#, r#"<lexer>
   <config>
     <name>Diff</name>
     <alias>diff</alias>
@@ -9006,7 +9006,7 @@ Future improvements:
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/django_jinja.xml", r#"<lexer>
+    (r#"chroma/django_jinja.xml"#, r#"<lexer>
   <config>
     <name>Django/Jinja</name>
     <alias>django</alias>
@@ -9159,7 +9159,7 @@ Future improvements:
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/dns.xml", r#"<?xml version="1.0"?>
+    (r#"chroma/dns.xml"#, r#"<?xml version="1.0"?>
 <lexer>
   <config>
     <name>dns</name>
@@ -9222,7 +9222,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/docker.xml", r##"<lexer>
+    (r#"chroma/docker.xml"#, r##"<lexer>
   <config>
     <name>Docker</name>
     <alias>docker</alias>
@@ -9294,7 +9294,7 @@ Future improvements:
   </rules>
 </lexer>
 "##),
-    ("chroma/docopt.xml", r##"<lexer>
+    (r#"chroma/docopt.xml"#, r##"<lexer>
   <config>
     <name>docopt</name>
     <alias>docopt</alias>
@@ -9485,7 +9485,7 @@ Future improvements:
   </rules>
 </lexer>
 "##),
-    ("chroma/dylan.xml", r##"<lexer>
+    (r#"chroma/dylan.xml"#, r##"<lexer>
   <config>
     <name>Dylan</name>
     <alias>dylan</alias>
@@ -9661,7 +9661,7 @@ Future improvements:
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/elixir.xml", r##"<lexer>
+    (r#"chroma/elixir.xml"#, r##"<lexer>
   <config>
     <name>Elixir</name>
     <alias>elixir</alias>
@@ -10405,7 +10405,7 @@ Future improvements:
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/elm.xml", r#"<lexer>
+    (r#"chroma/elm.xml"#, r#"<lexer>
   <config>
     <name>Elm</name>
     <alias>elm</alias>
@@ -10524,7 +10524,7 @@ Future improvements:
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/emacslisp.xml", r##"<lexer>
+    (r#"chroma/emacslisp.xml"#, r##"<lexer>
   <config>
     <name>EmacsLisp</name>
     <alias>emacs</alias>
@@ -10668,7 +10668,7 @@ Future improvements:
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/erb.xml", r#"<lexer>
+    (r#"chroma/erb.xml"#, r#"<lexer>
   <config>
     <name>ERB</name>
     <alias>erb</alias>
@@ -10720,7 +10720,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/erlang.xml", r##"<lexer>
+    (r#"chroma/erlang.xml"#, r##"<lexer>
   <config>
     <name>Erlang</name>
     <alias>erlang</alias>
@@ -10907,7 +10907,7 @@ Future improvements:
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/fennel.xml", r#"<lexer>
+    (r#"chroma/fennel.xml"#, r#"<lexer>
   <config>
     <name>Fennel</name>
     <alias>fennel</alias>
@@ -10978,7 +10978,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/fortran.xml", r#"<lexer>
+    (r#"chroma/fortran.xml"#, r#"<lexer>
   <config>
     <name>Fortran</name>
     <alias>fortran</alias>
@@ -11081,7 +11081,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/g-code.xml", r##"<lexer>
+    (r#"chroma/g-code.xml"#, r##"<lexer>
   <config>
     <name>G-code</name>
     <alias>gcode</alias>
@@ -11456,7 +11456,7 @@ Future improvements:
   </rules>
 </lexer>
 "##),
-    ("chroma/garden.xml", r##"<lexer>
+    (r#"chroma/garden.xml"#, r##"<lexer>
   <config>
     <name>Garden</name>
     <alias>garden</alias>
@@ -11544,7 +11544,7 @@ Future improvements:
   </rules>
 </lexer>
 "##),
-    ("chroma/gas.xml", r#"<lexer>
+    (r#"chroma/gas.xml"#, r#"<lexer>
   <config>
     <name>GAS</name>
     <alias>gas</alias>
@@ -11695,7 +11695,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/gdscript.xml", r###"<lexer>
+    (r#"chroma/gdscript.xml"#, r###"<lexer>
   <config>
     <name>GDScript</name>
     <alias>gdscript</alias>
@@ -12059,7 +12059,7 @@ Future improvements:
   </rules>
 </lexer>
 "###),
-    ("chroma/gdscript3.xml", r##"<lexer>
+    (r#"chroma/gdscript3.xml"#, r##"<lexer>
   <config>
     <name>GDScript3</name>
     <alias>gdscript3</alias>
@@ -12331,7 +12331,7 @@ Future improvements:
   </rules>
 </lexer>
 "##),
-    ("chroma/gemfile_lock.xml", r#"<lexer>
+    (r#"chroma/gemfile_lock.xml"#, r#"<lexer>
   <config>
     <name>Gemfile.lock</name>
     <alias>gemfile-lock</alias>
@@ -12413,7 +12413,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/gemtext.xml", r#"<lexer>
+    (r#"chroma/gemtext.xml"#, r#"<lexer>
   <config>
     <name>Gemtext</name>
     <alias>gemtext</alias>
@@ -12506,7 +12506,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/genshi.xml", r#"<lexer>
+    (r#"chroma/genshi.xml"#, r#"<lexer>
   <config>
     <name>Genshi</name>
     <alias>genshi</alias>
@@ -12662,7 +12662,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/genshi_html.xml", r#"<lexer>
+    (r#"chroma/genshi_html.xml"#, r#"<lexer>
   <config>
     <name>Genshi HTML</name>
     <alias>html+genshi</alias>
@@ -12814,7 +12814,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/genshi_text.xml", r#"<lexer>
+    (r#"chroma/genshi_text.xml"#, r#"<lexer>
   <config>
     <name>Genshi Text</name>
     <alias>genshitext</alias>
@@ -12891,7 +12891,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/gettext.xml", r#"
+    (r#"chroma/gettext.xml"#, r#"
 <lexer>
   <config>
     <name>Gettext</name>
@@ -12917,7 +12917,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/gherkin.xml", r#"<lexer>
+    (r#"chroma/gherkin.xml"#, r#"<lexer>
   <config>
     <name>Gherkin</name>
     <alias>cucumber</alias>
@@ -13180,7 +13180,7 @@ Future improvements:
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/gitconfig.xml", r#"<lexer>
+    (r#"chroma/gitconfig.xml"#, r#"<lexer>
   <config>
     <name>Git Config</name>
     <alias>gitconfig</alias>
@@ -13353,7 +13353,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/gleam.xml", r#"<lexer>
+    (r#"chroma/gleam.xml"#, r#"<lexer>
   <config>
     <name>Gleam</name>
     <alias>gleam</alias>
@@ -13454,7 +13454,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/go.xml", r#"<lexer>
+    (r#"chroma/go.xml"#, r#"<lexer>
   <config>
     <name>Go</name>
     <alias>go</alias>
@@ -13581,7 +13581,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/go_html_template.xml", r#"<lexer>
+    (r#"chroma/go_html_template.xml"#, r#"<lexer>
   <config>
     <name>Go HTML Template</name>
     <alias>go-html-template</alias>
@@ -13592,7 +13592,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/go_template.xml", r#"<lexer>
+    (r#"chroma/go_template.xml"#, r#"<lexer>
   <config>
     <name>Go Template</name>
     <alias>go-template</alias>
@@ -13707,7 +13707,7 @@ Future improvements:
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/gooo.xml", r#"<lexer>
+    (r#"chroma/gooo.xml"#, r#"<lexer>
   <config>
     <name>Gooo</name>
     <alias>gooo</alias>
@@ -13804,7 +13804,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/graphql.xml", r##"<lexer>
+    (r#"chroma/graphql.xml"#, r##"<lexer>
   <config>
     <name>GraphQL</name>
     <alias>graphql</alias>
@@ -13966,7 +13966,7 @@ Future improvements:
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/groovy.xml", r##"<lexer>
+    (r#"chroma/groovy.xml"#, r##"<lexer>
   <config>
     <name>Groovy</name>
     <alias>groovy</alias>
@@ -14102,7 +14102,7 @@ Future improvements:
   </rules>
 </lexer>
 "##),
-    ("chroma/hare.xml", r#"<lexer>
+    (r#"chroma/hare.xml"#, r#"<lexer>
   <config>
     <name>Hare</name>
     <alias>hare</alias>
@@ -14201,7 +14201,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/haskell.xml", r#"<lexer>
+    (r#"chroma/haskell.xml"#, r#"<lexer>
   <config>
     <name>Haskell</name>
     <alias>haskell</alias>
@@ -14476,7 +14476,7 @@ Future improvements:
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/hemlock.xml", r#"<lexer>
+    (r#"chroma/hemlock.xml"#, r#"<lexer>
   <config>
     <name>Hemlock</name>
     <alias>hemlock</alias>
@@ -14659,7 +14659,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/hlb.xml", r#"<lexer>
+    (r#"chroma/hlb.xml"#, r#"<lexer>
   <config>
     <name>HLB</name>
     <alias>hlb</alias>
@@ -14791,7 +14791,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/hlsl.xml", r#"<lexer>
+    (r#"chroma/hlsl.xml"#, r#"<lexer>
   <config>
     <name>HLSL</name>
     <alias>hlsl</alias>
@@ -14902,7 +14902,7 @@ Future improvements:
   </rules>
 </lexer>
 "#),
-    ("chroma/html.xml", r#"<lexer>
+    (r#"chroma/html.xml"#, r#"<lexer>
   <config>
     <name>HTML</name>
     <alias>html</alias>
@@ -15061,7 +15061,7 @@ Future improvements:
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/hurl.xml", r##"<lexer>
+    (r#"chroma/hurl.xml"#, r##"<lexer>
   <config>
     <name>Hurl</name>
     <alias>hurl</alias>
@@ -15195,7 +15195,7 @@ Future improvements:
   </rules>
 </lexer>
 "##),
-    ("chroma/hyprlang.xml", r##"<lexer>
+    (r#"chroma/hyprlang.xml"#, r##"<lexer>
   <config>
     <name>Hyprlang</name>
     <alias>hyprlang</alias>
@@ -15333,7 +15333,7 @@ Future improvements:
   </rules>
 </lexer>
 "##),
-    ("chroma/igor.xml", r#"<lexer>
+    (r#"chroma/igor.xml"#, r#"<lexer>
   <config>
     <name>Igor</name>
     <alias>igor</alias>
@@ -15380,7 +15380,7 @@ Future improvements:
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/influxdb_line_protocol.xml", r##"<!--
+    (r#"chroma/influxdb_line_protocol.xml"#, r##"<!--
 Lexer for InfluxDB line protocol:
 https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
 
@@ -15512,7 +15512,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/ini.xml", r#"<lexer>
+    (r#"chroma/ini.xml"#, r#"<lexer>
   <config>
     <name>INI</name>
     <alias>ini</alias>
@@ -15567,7 +15567,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/io.xml", r##"<lexer>
+    (r#"chroma/io.xml"#, r##"<lexer>
   <config>
     <name>Io</name>
     <alias>io</alias>
@@ -15638,7 +15638,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/isabelle.xml", r#"<lexer>
+    (r#"chroma/isabelle.xml"#, r#"<lexer>
   <config>
     <name>Isabelle</name>
     <alias>isabelle</alias>
@@ -15831,7 +15831,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/iscdhcpd.xml", r##"<lexer>
+    (r#"chroma/iscdhcpd.xml"#, r##"<lexer>
   <config>
     <name>ISCdhcpd</name>
     <alias>iscdhcpd</alias>
@@ -15928,7 +15928,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/j.xml", r##"<lexer>
+    (r#"chroma/j.xml"#, r##"<lexer>
   <config>
     <name>J</name>
     <alias>j</alias>
@@ -16085,7 +16085,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/janet.xml", r##"
+    (r#"chroma/janet.xml"#, r##"
 <lexer>
   <config>
     <name>Janet</name>
@@ -16134,7 +16134,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
 </lexer>
 
 "##),
-    ("chroma/java.xml", r#"<lexer>
+    (r#"chroma/java.xml"#, r#"<lexer>
   <config>
     <name>Java</name>
     <alias>java</alias>
@@ -16341,7 +16341,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/javascript.xml", r##"<lexer>
+    (r#"chroma/javascript.xml"#, r##"<lexer>
   <config>
     <name>JavaScript</name>
     <alias>js</alias>
@@ -16527,7 +16527,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/jq.xml", r##"<lexer>
+    (r#"chroma/jq.xml"#, r##"<lexer>
   <config>
     <name>JQ</name>
     <alias>jq</alias>
@@ -16619,7 +16619,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/json.xml", r#"<lexer>
+    (r#"chroma/json.xml"#, r#"<lexer>
   <config>
     <name>JSON</name>
     <alias>json</alias>
@@ -16743,7 +16743,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/jsonata.xml", r#"<lexer>
+    (r#"chroma/jsonata.xml"#, r#"<lexer>
   <config>
     <name>JSONata</name>
     <alias>jsonata</alias>
@@ -16826,7 +16826,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/jsonnet.xml", r##"
+    (r#"chroma/jsonnet.xml"#, r##"
 <lexer>
   <config>
     <name>Jsonnet</name>
@@ -16965,7 +16965,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
 </lexer>
 
 "##),
-    ("chroma/julia.xml", r##"<lexer>
+    (r#"chroma/julia.xml"#, r##"<lexer>
   <config>
     <name>Julia</name>
     <alias>julia</alias>
@@ -17365,7 +17365,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/jungle.xml", r##"<lexer>
+    (r#"chroma/jungle.xml"#, r##"<lexer>
   <config>
     <name>Jungle</name>
     <alias>jungle</alias>
@@ -17463,7 +17463,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/kakoune.xml", r##"
+    (r#"chroma/kakoune.xml"#, r##"
 <lexer>
   <config>
     <name>Kakoune</name>
@@ -17560,7 +17560,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
 </lexer>
 
 "##),
-    ("chroma/kdl.xml", r##"<lexer>
+    (r#"chroma/kdl.xml"#, r##"<lexer>
   <config>
     <name>KDL</name>
     <alias>kdl</alias>
@@ -17636,7 +17636,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/kotlin.xml", r#"<lexer>
+    (r#"chroma/kotlin.xml"#, r#"<lexer>
   <config>
     <name>Kotlin</name>
     <alias>kotlin</alias>
@@ -17988,7 +17988,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/lateralus.xml", r##"<lexer>
+    (r#"chroma/lateralus.xml"#, r##"<lexer>
   <config>
     <name>Lateralus</name>
     <alias>lateralus</alias>
@@ -18173,7 +18173,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/lean.xml", r#"<lexer>
+    (r#"chroma/lean.xml"#, r#"<lexer>
   <config>
     <name>Lean4</name>
     <alias>lean4</alias>
@@ -18230,7 +18230,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/lighttpd_configuration_file.xml", r##"<lexer>
+    (r#"chroma/lighttpd_configuration_file.xml"#, r##"<lexer>
   <config>
     <name>Lighttpd configuration file</name>
     <alias>lighty</alias>
@@ -18272,7 +18272,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/lilypond.xml", r##"
+    (r#"chroma/lilypond.xml"#, r##"
 <lexer>
   <config>
     <name>LilyPond</name>
@@ -18406,7 +18406,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
 </lexer>
 
 "##),
-    ("chroma/lispex.xml", r##"<lexer>
+    (r#"chroma/lispex.xml"#, r##"<lexer>
   <config>
     <name>Lispex</name>
     <alias>lispex</alias>
@@ -18445,7 +18445,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/llvm.xml", r##"<lexer>
+    (r#"chroma/llvm.xml"#, r##"<lexer>
   <config>
     <name>LLVM</name>
     <alias>llvm</alias>
@@ -18549,7 +18549,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/lox.xml", r#"<lexer>
+    (r#"chroma/lox.xml"#, r#"<lexer>
   <config>
     <name>lox</name>
     <filename>*.lox</filename>
@@ -18628,7 +18628,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/luau.xml", r##"<lexer>
+    (r#"chroma/luau.xml"#, r##"<lexer>
   <config>
     <name>Luau</name>
     <alias>luau</alias>
@@ -18802,7 +18802,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/makefile.xml", r##"<lexer>
+    (r#"chroma/makefile.xml"#, r##"<lexer>
   <config>
     <name>Makefile</name>
     <alias>make</alias>
@@ -18939,7 +18939,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/markdown.xml", r#"<lexer>
+    (r#"chroma/markdown.xml"#, r#"<lexer>
   <config>
     <name>markdown</name>
     <alias>md</alias>
@@ -19076,7 +19076,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/markless.xml", r#"<lexer>
+    (r#"chroma/markless.xml"#, r#"<lexer>
   <config>
     <name>Markless</name>
     <alias>mess</alias>
@@ -19483,7 +19483,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/materialize_sql_dialect.xml", r#"<lexer>
+    (r#"chroma/materialize_sql_dialect.xml"#, r#"<lexer>
   <config>
     <name>Materialize SQL dialect</name>
     <mime_type>text/x-materializesql</mime_type>
@@ -19638,7 +19638,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/matlab.xml", r#"<lexer>
+    (r#"chroma/matlab.xml"#, r#"<lexer>
   <config>
     <name>Matlab</name>
     <alias>matlab</alias>
@@ -19755,7 +19755,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/mcfunction.xml", r##"
+    (r#"chroma/mcfunction.xml"#, r##"
 <lexer>
   <config>
     <name>MCFunction</name>
@@ -19894,7 +19894,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
 </lexer>
 
 "##),
-    ("chroma/meson.xml", r##"<lexer>
+    (r#"chroma/meson.xml"#, r##"<lexer>
   <config>
     <name>Meson</name>
     <alias>meson</alias>
@@ -19980,7 +19980,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/metal.xml", r#"<lexer>
+    (r#"chroma/metal.xml"#, r#"<lexer>
   <config>
     <name>Metal</name>
     <alias>metal</alias>
@@ -20250,7 +20250,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/minizinc.xml", r#"<lexer>
+    (r#"chroma/minizinc.xml"#, r#"<lexer>
   <config>
     <name>MiniZinc</name>
     <alias>minizinc</alias>
@@ -20332,7 +20332,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/mlir.xml", r#"<lexer>
+    (r#"chroma/mlir.xml"#, r#"<lexer>
   <config>
     <name>MLIR</name>
     <alias>mlir</alias>
@@ -20405,7 +20405,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/modelica.xml", r##"<lexer>
+    (r#"chroma/modelica.xml"#, r##"<lexer>
   <config>
     <name>Modelica</name>
     <alias>modelica</alias>
@@ -20511,7 +20511,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/mojo.xml", r##"<lexer>
+    (r#"chroma/mojo.xml"#, r##"<lexer>
   <config>
     <name>Mojo</name>
     <alias>mojo</alias>
@@ -20740,7 +20740,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
 </lexer>
 
 "##),
-    ("chroma/monkeyc.xml", r#"<lexer>
+    (r#"chroma/monkeyc.xml"#, r#"<lexer>
   <config>
     <name>MonkeyC</name>
     <alias>monkeyc</alias>
@@ -20893,7 +20893,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/moonbit.xml", r##"<lexer>
+    (r#"chroma/moonbit.xml"#, r##"<lexer>
   <config>
     <name>MoonBit</name>
     <alias>moonbit</alias>
@@ -20969,7 +20969,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/moonscript.xml", r##"
+    (r#"chroma/moonscript.xml"#, r##"
 <lexer>
   <config>
     <name>MoonScript</name>
@@ -21052,7 +21052,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/morrowindscript.xml", r#"<lexer>
+    (r#"chroma/morrowindscript.xml"#, r#"<lexer>
   <config>
     <name>MorrowindScript</name>
     <alias>morrowind</alias>
@@ -21142,7 +21142,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/mysql.xml", r#"<lexer>
+    (r#"chroma/mysql.xml"#, r#"<lexer>
   <config>
     <name>MySQL</name>
     <alias>mysql</alias>
@@ -21281,7 +21281,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/natural.xml", r#"<lexer>
+    (r#"chroma/natural.xml"#, r#"<lexer>
   <config>
     <name>Natural</name>
     <alias>natural</alias>
@@ -21424,7 +21424,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/ndisasm.xml", r#"<lexer>
+    (r#"chroma/ndisasm.xml"#, r#"<lexer>
   <config>
     <name>NDISASM</name>
     <alias>ndisasm</alias>
@@ -21547,7 +21547,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/nginx_configuration_file.xml", r##"<lexer>
+    (r#"chroma/nginx_configuration_file.xml"#, r##"<lexer>
   <config>
     <name>Nginx configuration file</name>
     <alias>nginx</alias>
@@ -21648,7 +21648,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/nim.xml", r###"<lexer>
+    (r#"chroma/nim.xml"#, r###"<lexer>
   <config>
     <name>Nim</name>
     <alias>nim</alias>
@@ -21859,7 +21859,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"###),
-    ("chroma/nix.xml", r##"<lexer>
+    (r#"chroma/nix.xml"#, r##"<lexer>
   <config>
     <name>Nix</name>
     <alias>nixos</alias>
@@ -22117,7 +22117,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/nsis.xml", r#"<lexer>
+    (r#"chroma/nsis.xml"#, r#"<lexer>
   <config>
     <name>NSIS</name>
     <alias>nsis</alias>
@@ -22176,7 +22176,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/nu.xml", r##"<lexer>
+    (r#"chroma/nu.xml"#, r##"<lexer>
   <config>
     <name>Nu</name>
     <alias>nu</alias>
@@ -22304,7 +22304,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/objective-c.xml", r##"<lexer>
+    (r#"chroma/objective-c.xml"#, r##"<lexer>
   <config>
     <name>Objective-C</name>
     <alias>objective-c</alias>
@@ -22814,7 +22814,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/objectpascal.xml", r#"<lexer>
+    (r#"chroma/objectpascal.xml"#, r#"<lexer>
   <config>
     <name>ObjectPascal</name>
     <alias>objectpascal</alias>
@@ -22957,7 +22957,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/ocaml.xml", r#"<lexer>
+    (r#"chroma/ocaml.xml"#, r#"<lexer>
   <config>
     <name>OCaml</name>
     <alias>ocaml</alias>
@@ -23110,7 +23110,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/octave.xml", r#"<lexer>
+    (r#"chroma/octave.xml"#, r#"<lexer>
   <config>
     <name>Octave</name>
     <alias>octave</alias>
@@ -23214,7 +23214,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/onesenterprise.xml", r#"<lexer>
+    (r#"chroma/onesenterprise.xml"#, r#"<lexer>
   <config>
     <name>OnesEnterprise</name>
     <alias>ones</alias>
@@ -23306,7 +23306,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/openscad.xml", r#"<lexer>
+    (r#"chroma/openscad.xml"#, r#"<lexer>
   <config>
     <name>OpenSCAD</name>
     <alias>openscad</alias>
@@ -23402,7 +23402,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/org_mode.xml", r#"<lexer>
+    (r#"chroma/org_mode.xml"#, r#"<lexer>
   <config>
     <name>Org Mode</name>
     <alias>org</alias>
@@ -23739,7 +23739,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/php.xml", r##"<lexer>
+    (r#"chroma/php.xml"#, r##"<lexer>
   <config>
     <name>PHP</name>
     <alias>php</alias>
@@ -24003,7 +24003,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/phtml.xml", r#"<lexer>
+    (r#"chroma/phtml.xml"#, r#"<lexer>
   <config>
     <name>PHTML</name>
     <alias>phtml</alias>
@@ -24043,7 +24043,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/pkgconfig.xml", r##"<lexer>
+    (r#"chroma/pkgconfig.xml"#, r##"<lexer>
   <config>
     <name>PkgConfig</name>
     <alias>pkgconfig</alias>
@@ -24119,7 +24119,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/pkl.xml", r####"<lexer>
+    (r#"chroma/pkl.xml"#, r####"<lexer>
   <config>
     <name>Pkl</name>
     <alias>pkl</alias>
@@ -24491,7 +24491,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "####),
-    ("chroma/pl_pgsql.xml", r#"<lexer>
+    (r#"chroma/pl_pgsql.xml"#, r#"<lexer>
   <config>
     <name>PL/pgSQL</name>
     <alias>plpgsql</alias>
@@ -24632,7 +24632,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/plutus_core.xml", r#"<lexer>
+    (r#"chroma/plutus_core.xml"#, r#"<lexer>
   <config>
     <name>Plutus Core</name>
     <alias>plutus-core</alias>
@@ -24737,7 +24737,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/pony.xml", r#"<lexer>
+    (r#"chroma/pony.xml"#, r#"<lexer>
   <config>
     <name>Pony</name>
     <alias>pony</alias>
@@ -24872,7 +24872,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/postgresql_sql_dialect.xml", r#"<lexer>
+    (r#"chroma/postgresql_sql_dialect.xml"#, r#"<lexer>
   <config>
     <name>PostgreSQL SQL dialect</name>
     <alias>postgresql</alias>
@@ -25049,7 +25049,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/povray.xml", r##"<lexer>
+    (r#"chroma/povray.xml"#, r##"<lexer>
   <config>
     <name>POVRay</name>
     <alias>pov</alias>
@@ -25107,7 +25107,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/powerquery.xml", r#"<lexer>
+    (r#"chroma/powerquery.xml"#, r#"<lexer>
   <config>
     <name>PowerQuery</name>
     <alias>powerquery</alias>
@@ -25158,7 +25158,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/powershell.xml", r##"<lexer>
+    (r#"chroma/powershell.xml"#, r##"<lexer>
   <config>
     <name>PowerShell</name>
     <alias>powershell</alias>
@@ -25388,7 +25388,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/prolog.xml", r#"<lexer>
+    (r#"chroma/prolog.xml"#, r#"<lexer>
   <config>
     <name>Prolog</name>
     <alias>prolog</alias>
@@ -25503,7 +25503,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/promela.xml", r#"
+    (r#"chroma/promela.xml"#, r#"
 <lexer>
   <config>
     <name>Promela</name>
@@ -25622,7 +25622,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/promql.xml", r##"<lexer>
+    (r#"chroma/promql.xml"#, r##"<lexer>
   <config>
     <name>PromQL</name>
     <alias>promql</alias>
@@ -25765,7 +25765,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/properties.xml", r#"<lexer>
+    (r#"chroma/properties.xml"#, r#"<lexer>
   <config>
     <name>properties</name>
     <alias>java-properties</alias>
@@ -25802,7 +25802,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/protocol_buffer.xml", r#"<lexer>
+    (r#"chroma/protocol_buffer.xml"#, r#"<lexer>
   <config>
     <name>Protocol Buffer</name>
     <alias>protobuf</alias>
@@ -25927,7 +25927,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/psl.xml", r##"<lexer>
+    (r#"chroma/psl.xml"#, r##"<lexer>
   <config>
     <name>PSL</name>
     <alias>psl</alias>
@@ -26145,7 +26145,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/puppet.xml", r#"<lexer>
+    (r#"chroma/puppet.xml"#, r#"<lexer>
   <config>
     <name>Puppet</name>
     <alias>puppet</alias>
@@ -26248,7 +26248,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/python.xml", r##"<lexer>
+    (r#"chroma/python.xml"#, r##"<lexer>
   <config>
     <name>Python</name>
     <alias>python</alias>
@@ -26853,7 +26853,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/python_2.xml", r##"<lexer>
+    (r#"chroma/python_2.xml"#, r##"<lexer>
   <config>
     <name>Python 2</name>
     <alias>python2</alias>
@@ -27209,7 +27209,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/qml.xml", r##"<lexer>
+    (r#"chroma/qml.xml"#, r##"<lexer>
   <config>
     <name>QML</name>
     <alias>qml</alias>
@@ -27322,7 +27322,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/quint.xml", r#"<lexer>
+    (r#"chroma/quint.xml"#, r#"<lexer>
   <config>
     <name>Quint</name>
     <alias>quint</alias>
@@ -27459,7 +27459,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/r.xml", r##"<lexer>
+    (r#"chroma/r.xml"#, r##"<lexer>
   <config>
     <name>R</name>
     <alias>splus</alias>
@@ -27587,7 +27587,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/react.xml", r##"<lexer>
+    (r#"chroma/react.xml"#, r##"<lexer>
   <config>
     <name>react</name>
     <alias>jsx</alias>
@@ -27833,7 +27833,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/rgbasm.xml", r#"<lexer>
+    (r#"chroma/rgbasm.xml"#, r#"<lexer>
   <config>
     <name>RGBDS Assembly</name>
     <alias>rgbasm</alias>
@@ -28072,7 +28072,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/ring.xml", r##"<lexer>
+    (r#"chroma/ring.xml"#, r##"<lexer>
   <config>
     <name>Ring</name>
     <alias>ring</alias>
@@ -28147,7 +28147,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
 </lexer>
 
 "##),
-    ("chroma/rpgle.xml", r#"<lexer>
+    (r#"chroma/rpgle.xml"#, r#"<lexer>
   <config>
     <name>RPGLE</name>
     <alias>SQLRPGLE</alias>
@@ -28324,7 +28324,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/rst.xml", r#"<lexer>
+    (r#"chroma/rst.xml"#, r#"<lexer>
   <config>
     <name>reStructuredText</name>
     <alias>rst</alias>
@@ -28557,7 +28557,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/ruby.xml", r##"<lexer>
+    (r#"chroma/ruby.xml"#, r##"<lexer>
   <config>
     <name>Ruby</name>
     <alias>rb</alias>
@@ -29297,7 +29297,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/rust.xml", r##"<lexer>
+    (r#"chroma/rust.xml"#, r##"<lexer>
   <config>
     <name>Rust</name>
     <alias>rust</alias>
@@ -29691,7 +29691,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/sas.xml", r#"<lexer>
+    (r#"chroma/sas.xml"#, r#"<lexer>
   <config>
     <name>SAS</name>
     <alias>sas</alias>
@@ -29882,7 +29882,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/sass.xml", r##"<lexer>
+    (r#"chroma/sass.xml"#, r##"<lexer>
   <config>
     <name>Sass</name>
     <alias>sass</alias>
@@ -30256,7 +30256,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/scala.xml", r##"<lexer>
+    (r#"chroma/scala.xml"#, r##"<lexer>
   <config>
     <name>Scala</name>
     <alias>scala</alias>
@@ -30530,7 +30530,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/scdoc.xml", r#"<lexer>
+    (r#"chroma/scdoc.xml"#, r#"<lexer>
   <config>
     <name>scdoc</name>
     <alias>scdoc</alias>
@@ -30645,7 +30645,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/scheme.xml", r##"<lexer>
+    (r#"chroma/scheme.xml"#, r##"<lexer>
   <config>
     <name>Scheme</name>
     <alias>scheme</alias>
@@ -30751,7 +30751,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/scilab.xml", r#"<lexer>
+    (r#"chroma/scilab.xml"#, r#"<lexer>
   <config>
     <name>Scilab</name>
     <alias>scilab</alias>
@@ -30852,7 +30852,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/scss.xml", r##"<lexer>
+    (r#"chroma/scss.xml"#, r##"<lexer>
   <config>
     <name>SCSS</name>
     <alias>scss</alias>
@@ -31225,7 +31225,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/slim.xml", r##"<lexer>
+    (r#"chroma/slim.xml"#, r##"<lexer>
   <config>
     <name>Slim</name>
     <alias>slim</alias>
@@ -31466,7 +31466,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/smali.xml", r##"<!--
+    (r#"chroma/smali.xml"#, r##"<!--
   Generated from https://github.com/pygments/pygments/blob/15f222adefd2bf7835bfd74a12d720028ae68d29/pygments/lexers/dalvik.py.
 -->
 <lexer>
@@ -31540,7 +31540,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
 </lexer>
 
 "##),
-    ("chroma/snbt.xml", r#"
+    (r#"chroma/snbt.xml"#, r#"
 <lexer>
   <config>
     <name>SNBT</name>
@@ -31599,7 +31599,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
 </lexer>
 
 "#),
-    ("chroma/solidity.xml", r#"<lexer>
+    (r#"chroma/solidity.xml"#, r#"<lexer>
   <config>
     <name>Solidity</name>
     <alias>sol</alias>
@@ -31894,7 +31894,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/sourcepawn.xml", r#"<lexer>
+    (r#"chroma/sourcepawn.xml"#, r#"<lexer>
   <config>
     <name>SourcePawn</name>
     <alias>sp</alias>
@@ -31952,7 +31952,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/spade.xml", r##"<lexer>
+    (r#"chroma/spade.xml"#, r##"<lexer>
   <config>
     <name>Spade</name>
     <alias>spade</alias>
@@ -32252,7 +32252,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/sql.xml", r#"<lexer>
+    (r#"chroma/sql.xml"#, r#"<lexer>
   <config>
     <name>SQL</name>
     <alias>sql</alias>
@@ -32345,7 +32345,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/ssh_config.xml", r##"<lexer>
+    (r#"chroma/ssh_config.xml"#, r##"<lexer>
   <config>
     <name>SSH config</name>
     <alias>sshconfig</alias>
@@ -32483,7 +32483,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/standard_ml.xml", r##"<lexer>
+    (r#"chroma/standard_ml.xml"#, r##"<lexer>
   <config>
     <name>Standard ML</name>
     <alias>sml</alias>
@@ -33031,7 +33031,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/stas.xml", r#"<lexer>
+    (r#"chroma/stas.xml"#, r#"<lexer>
   <config>
     <name>stas</name>
     <filename>*.stas</filename>
@@ -33116,7 +33116,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/stylus.xml", r#"<lexer>
+    (r#"chroma/stylus.xml"#, r#"<lexer>
   <config>
     <name>Stylus</name>
     <alias>stylus</alias>
@@ -33248,7 +33248,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/swift.xml", r##"<lexer>
+    (r#"chroma/swift.xml"#, r##"<lexer>
   <config>
     <name>Swift</name>
     <alias>swift</alias>
@@ -33567,7 +33567,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/systemd.xml", r#"<lexer>
+    (r#"chroma/systemd.xml"#, r#"<lexer>
   <config>
     <name>SYSTEMD</name>
     <alias>systemd</alias>
@@ -33630,7 +33630,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/systemverilog.xml", r#"<lexer>
+    (r#"chroma/systemverilog.xml"#, r#"<lexer>
   <config>
     <name>systemverilog</name>
     <alias>systemverilog</alias>
@@ -33811,7 +33811,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/tablegen.xml", r#"<lexer>
+    (r#"chroma/tablegen.xml"#, r#"<lexer>
   <config>
     <name>TableGen</name>
     <alias>tablegen</alias>
@@ -33919,7 +33919,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/tal.xml", r##"
+    (r#"chroma/tal.xml"#, r##"
 <lexer>
   <config>
     <name>Tal</name>
@@ -33963,7 +33963,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
 </lexer>
 
 "##),
-    ("chroma/templ.xml", r#"<lexer>
+    (r#"chroma/templ.xml"#, r#"<lexer>
   <config>
     <name>Templ</name>
     <alias>templ</alias>
@@ -34279,7 +34279,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/terraform.xml", r#"<lexer>
+    (r#"chroma/terraform.xml"#, r#"<lexer>
   <config>
     <name>Terraform</name>
     <alias>terraform</alias>
@@ -34429,7 +34429,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/tex.xml", r#"<lexer>
+    (r#"chroma/tex.xml"#, r#"<lexer>
   <config>
     <name>TeX</name>
     <alias>tex</alias>
@@ -34542,7 +34542,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/thrift.xml", r##"<lexer>
+    (r#"chroma/thrift.xml"#, r##"<lexer>
   <config>
     <name>Thrift</name>
     <alias>thrift</alias>
@@ -34696,7 +34696,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/tlaplus.xml", r#"<lexer>
+    (r#"chroma/tlaplus.xml"#, r#"<lexer>
   <config>
     <name>TLA+</name>
     <alias>tlaplus</alias>
@@ -34901,7 +34901,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/toml.xml", r##"<lexer>
+    (r#"chroma/toml.xml"#, r##"<lexer>
   <config>
     <name>TOML</name>
     <alias>toml</alias>
@@ -34970,7 +34970,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/topaz.xml", r#"<lexer>
+    (r#"chroma/topaz.xml"#, r#"<lexer>
   <config>
     <name>Topaz</name>
     <alias>topaz</alias>
@@ -35023,7 +35023,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/tradingview.xml", r##"<lexer>
+    (r#"chroma/tradingview.xml"#, r##"<lexer>
   <config>
     <name>TradingView</name>
     <alias>tradingview</alias>
@@ -35104,7 +35104,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/tsrx.xml", r#"<!--
+    (r#"chroma/tsrx.xml"#, r#"<!--
   TSRX (https://tsrx.dev) is TSX plus template directives, statement
   containers and sibling-scoped <style> blocks, so this extends typescript.xml.
 -->
@@ -35523,7 +35523,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/turing.xml", r#"<lexer>
+    (r#"chroma/turing.xml"#, r#"<lexer>
   <config>
     <name>Turing</name>
     <alias>turing</alias>
@@ -35605,7 +35605,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/txtpb.xml", r##"<lexer>
+    (r#"chroma/txtpb.xml"#, r##"<lexer>
   <config>
     <name>Protocol Buffer Text Format</name>
     <alias>txtpb</alias>
@@ -35768,7 +35768,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/typescript.xml", r##"<lexer>
+    (r#"chroma/typescript.xml"#, r##"<lexer>
   <config>
     <name>TypeScript</name>
     <alias>ts</alias>
@@ -36096,7 +36096,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/typespec.xml", r##"<lexer>
+    (r#"chroma/typespec.xml"#, r##"<lexer>
   <config>
     <name>TypeSpec</name>
     <alias>typespec</alias>
@@ -36279,7 +36279,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/typoscript.xml", r#"<lexer>
+    (r#"chroma/typoscript.xml"#, r#"<lexer>
   <config>
     <name>TypoScript</name>
     <alias>typoscript</alias>
@@ -36457,7 +36457,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/typoscriptcssdata.xml", r#"<lexer>
+    (r#"chroma/typoscriptcssdata.xml"#, r#"<lexer>
   <config>
     <name>TypoScriptCssData</name>
     <alias>typoscriptcssdata</alias>
@@ -36509,7 +36509,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/typoscripthtmldata.xml", r#"<lexer>
+    (r#"chroma/typoscripthtmldata.xml"#, r#"<lexer>
   <config>
     <name>TypoScriptHtmlData</name>
     <alias>typoscripthtmldata</alias>
@@ -36561,7 +36561,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/typst.xml", r##"
+    (r#"chroma/typst.xml"#, r##"
 <lexer>
   <config>
     <name>Typst</name>
@@ -36670,7 +36670,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
 </lexer>
 
 "##),
-    ("chroma/ucode.xml", r##"<lexer>
+    (r#"chroma/ucode.xml"#, r##"<lexer>
   <config>
     <name>ucode</name>
     <filename>*.uc</filename>
@@ -36818,7 +36818,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/vala.xml", r#"
+    (r#"chroma/vala.xml"#, r#"
 <lexer>
   <config>
     <name>Vala</name>
@@ -36891,7 +36891,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/vb_net.xml", r##"<lexer>
+    (r#"chroma/vb_net.xml"#, r##"<lexer>
   <config>
     <name>VB.net</name>
     <alias>vb.net</alias>
@@ -37053,7 +37053,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/verse.xml", r##"<lexer>
+    (r#"chroma/verse.xml"#, r##"<lexer>
   <config>
     <name>Verse</name>
     <alias>verse</alias>
@@ -37121,7 +37121,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
 </lexer>
 
 "##),
-    ("chroma/vhdl.xml", r#"<lexer>
+    (r#"chroma/vhdl.xml"#, r#"<lexer>
   <config>
     <name>VHDL</name>
     <alias>vhdl</alias>
@@ -37295,7 +37295,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/vhs.xml", r##"<lexer>
+    (r#"chroma/vhs.xml"#, r##"<lexer>
   <config>
     <name>VHS</name>
 	<alias>vhs</alias>
@@ -37347,7 +37347,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/viml.xml", r##"<lexer>
+    (r#"chroma/viml.xml"#, r##"<lexer>
   <config>
     <name>VimL</name>
     <alias>vim</alias>
@@ -37435,7 +37435,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/vue.xml", r##"<lexer>
+    (r#"chroma/vue.xml"#, r##"<lexer>
   <config>
     <name>vue</name>
     <alias>vue</alias>
@@ -37737,7 +37737,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/wat.xml", r#"<lexer>
+    (r#"chroma/wat.xml"#, r#"<lexer>
  <config>
   <name>WebAssembly Text Format</name>
   <alias>wast</alias>
@@ -37887,7 +37887,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
  </rules>
 </lexer>
 "#),
-    ("chroma/wdte.xml", r##"<lexer>
+    (r#"chroma/wdte.xml"#, r##"<lexer>
   <config>
     <name>WDTE</name>
     <filename>*.wdte</filename>
@@ -37930,7 +37930,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/webgpu_shading_language.xml", r#"<lexer>
+    (r#"chroma/webgpu_shading_language.xml"#, r#"<lexer>
   <config>
     <name>WebGPU Shading Language</name>
     <alias>wgsl</alias>
@@ -38072,7 +38072,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/webvtt.xml", r#"<lexer>
+    (r#"chroma/webvtt.xml"#, r#"<lexer>
   <config>
     <name>WebVTT</name>
     <alias>vtt</alias>
@@ -38355,7 +38355,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/whiley.xml", r#"<lexer>
+    (r#"chroma/whiley.xml"#, r#"<lexer>
   <config>
     <name>Whiley</name>
     <alias>whiley</alias>
@@ -38441,7 +38441,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/xml.xml", r#"<lexer>
+    (r#"chroma/xml.xml"#, r#"<lexer>
   <config>
     <name>XML</name>
     <alias>xml</alias>
@@ -38537,7 +38537,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/yaml.xml", r##"<lexer>
+    (r#"chroma/yaml.xml"#, r##"<lexer>
   <config>
     <name>YAML</name>
     <alias>yaml</alias>
@@ -38660,7 +38660,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "##),
-    ("chroma/yaml_jinja.xml", r#"<lexer>
+    (r#"chroma/yaml_jinja.xml"#, r#"<lexer>
   <config>
     <name>YAML+Jinja</name>
     <alias>yaml+jinja</alias>
@@ -38678,7 +38678,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("chroma/yang.xml", r#"<lexer>
+    (r#"chroma/yang.xml"#, r#"<lexer>
   <config>
     <name>YANG</name>
     <alias>yang</alias>
@@ -38777,7 +38777,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/z80_assembly.xml", r#"<lexer>
+    (r#"chroma/z80_assembly.xml"#, r#"<lexer>
   <config>
     <name>Z80 Assembly</name>
     <alias>z80</alias>
@@ -38851,7 +38851,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"#),
-    ("chroma/zed.xml", r##"<lexer>
+    (r#"chroma/zed.xml"#, r##"<lexer>
   <config>
     <name>Zed</name>
     <alias>zed</alias>
@@ -38908,7 +38908,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
     </state>
   </rules>
 </lexer>"##),
-    ("chroma/zig.xml", r#"<lexer>
+    (r#"chroma/zig.xml"#, r#"<lexer>
   <config>
     <name>Zig</name>
     <alias>zig</alias>
@@ -39096,7 +39096,7 @@ https://docs.influxdata.com/influxdb3/enterprise/reference/line-protocol/
   </rules>
 </lexer>
 "#),
-    ("own/http.xml", r#"<lexer>
+    (r#"own/http.xml"#, r#"<lexer>
   <!-- HTTP messages. The kinds and most expressions follow lexers/http.go of Chroma 3.1.1, see ../origins.tsv.
        Chroma chooses the grammar of the body in Go. Here the header "Content-Type" chooses the state that waits for the empty line. -->
   <config>
