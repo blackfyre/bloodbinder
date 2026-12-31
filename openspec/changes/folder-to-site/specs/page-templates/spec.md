@@ -26,20 +26,26 @@ A value SHALL be escaped for HTML unless the template marks it as raw. Rendered 
 - **THEN** `{{ page.title }}` writes `Tom &amp; &lt;Jerry&gt;`
 
 ### Requirement: Places where HTML escaping is not enough
-A value in an attribute without quotes, or inside a script or style element without the filter `json` or `raw`, SHALL fail the build. So SHALL a value elsewhere inside a tag, in an attribute for events without `json` or `raw`, and in `srcdoc` without `raw`.
-The filter `url` SHALL make a value safe as an address. In an attribute that holds an address, such as `href` or `src`, a value that would run a script SHALL have no effect also without that filter.
+A value in an attribute without quotes, or inside a script or style element without the filter `json` or `raw`, SHALL fail the build. So SHALL a value elsewhere inside a tag, in an attribute for events without `json` or `raw`, and in `srcdoc` unless it is finished HTML or marked with `raw`.
 
 #### Scenario: Value in a script
 - **WHEN** a template has `<script>const t = {{ page.title }}</script>`
 - **THEN** the build fails with file and line and suggests the filter `json`
 
+#### Scenario: Attribute for events
+- **WHEN** a template has `<button onclick="show('{{ page.title }}')">`
+- **THEN** the build fails with file and line and suggests the filter `json`
+
+### Requirement: Addresses
+The filter `url` SHALL make a value safe as a whole address, and the filter `urlencode` as one part of an address. In an attribute that holds an address, such as `href` or `src`, a value whose scheme is not known to be harmless SHALL have no effect also without that filter.
+
 #### Scenario: Address with a script
 - **WHEN** a value `javascript:alert(1)` passes through the filter `url`
 - **THEN** the result is an address without effect and a warning is given
 
-#### Scenario: Attribute for events
-- **WHEN** a template has `<button onclick="show('{{ page.title }}')">`
-- **THEN** the build fails with file and line and suggests the filter `json`
+#### Scenario: Part of an address
+- **WHEN** a template has `<a href="/?q={{ page.title | urlencode }}">` and the title is `News: a & b`
+- **THEN** the address is `/?q=News%3A%20a%20%26%20b`
 
 ### Requirement: Mistakes stop the build
 An unknown name, filter, block or template SHALL fail the build with the template's file and line. A template SHALL be able to give a default for a missing value.

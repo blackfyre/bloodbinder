@@ -65,6 +65,11 @@ test "places that refuse a value" {
         ("<!{{ v }}>", "inside a tag"),
         ("<p{{ v }}>", "in the name of a tag"),
         ("<h{{ -1 }}>", "in the name of a tag"),
+        ("<!-- a --!><script>{{ v }}", "inside `<script>`"),
+        ("<!--><script>{{ v }}", "inside `<script>`"),
+        ("<!---><script>{{ v }}", "inside `<script>`"),
+        ("<svg><title><{{ v }}></title>", "after something that looks like a tag"),
+        ("<title><!{{ v }}", "after something that looks like a tag"),
         ("<SCRIPT type=\"module\">{{ v }}", "inside `<script>`"),
         ("<script\n>{{ v }}", "inside `<script>` (which began in line 2)"),
         ("<script>{{ 1 }}", "expected the filter `json`"),
@@ -93,7 +98,7 @@ test "places that refuse a value" {
 
 test "the filter json in scripts, styles and attributes for events" {
     for (before, after) in [("<script>f(", ")</script>"), ("<script type=\"application/ld+json\">{\"a\": ", "}</script>"), ("<script>// ", "\n</script>"), ("<script>/* ", " */</script>"),
-        ("<script>a = 1 / 2 / ", "</script>"), ("<script>x = \"\\\"\" + 'it\\'s' + `\n\"` + ", "</script>"), ("<script>if (/[/\"]\"/.test(a)) b = ", "</script>"), ("<script>return /'/, ", "</script>"),
+        ("<script>a = 1 / 2 / ", "</script>"), ("<script>if (a) /\"/.test(b); c = ", "</script>"), ("<script>a = (b + c) / 2 + ", "</script>"), ("<script>x = \"\\\"\" + 'it\\'s' + `\n\"` + ", "</script>"), ("<script>if (/[/\"]\"/.test(a)) b = ", "</script>"), ("<script>return /'/, ", "</script>"),
         ("<script>a = b / c; d = \"/\" + ", "</script>"), ("<script>// it's\n a = ", "</script>"), ("<script>if (a && b) c = ", "</script>"), ("<style>a::after { content: ", " }</style>"),
         ("<script><!-- <script>a</script> --> ", "</script>")] {
         for v in HOSTILE {
@@ -112,7 +117,7 @@ test "the filter json in scripts, styles and attributes for events" {
 }
 
 test "the filter json inside quotation marks and regular expressions is refused" {
-    for before in ["<script>a = \"", "<script>a = '", "<script>a = `", "<script>a = `\n$${b} ", "<script>a = \"\\\"", "<script>a = \"b\" + 'c", "<script>a = /", "<script>a = /[/]", "<script>return /a",
+    for before in ["<script>a = \"", "<script>a = '", "<script>a = `", "<script>a = `\n$${b} ", "<script>a = \"\\\"", "<script>a = \"b\" + 'c", "<script>a = /", "<script>a = /[/]", "<script>return /a", "<script>if (a(b)) /\"/.test(c); a = \"", "<script>while (a) /\"/; a = \"", "<script>a = f(b) / 2; c = \"", "<script>a = /\\/\"/; b = \"", "<script>// x\r a = \"", "<script>// x\u{2028} a = \"",
         "<script>a = 1 / 2; b = \"", "<script>// '\n a = \"", "<script>/* ' */ a = \"", "<style>a { content: \"", "<p onclick=\"f('", "<p onclick='f(\"", "<p onclick=\"f(&quot;", "<p onclick=\"f(&#34;", "<p onclick=\"f(&#x22;",
         "<p style=\"content: '"] {
         let got = with_value("$before{{ v | json }}", text("a"))
@@ -125,7 +130,7 @@ test "address with a script" {
     let got = with_value("<a href=\"{{ v | url }}\">", text("javascript:alert(1)"))
     assert got.starts_with(warning) && got.ends_with("\n<a href=\"#\">")
     // The same without the filter, in every attribute that opens or loads something.
-    for name in ADDRESSES {
+    for name in ["href", "src", "action", "formaction", "xlink:href", "data", "poster", "cite", "background", "longdesc", "manifest", "ping", "codebase", "icon", "to", "from", "by", "values", "HREF"] {
         let r = with_value("<a $name='{{ v }}'>", text("javascript:alert(1)"))
         assert r.starts_with(warning) && r.ends_with("\n<a $name='#'>")
     }
@@ -178,4 +183,24 @@ test "the place is known across conditions, includes and blocks" {
     let tag = "<a{% if v %} href=\"{% endif %}{{ v }}{% if v %}\"{% endif %}>"
     assert with_value(tag, text("javascript:a")).ends_with("<a href=\"#\">")
     assert with_value(tag, text("")).contains("in the name of a tag")
+}
+
+test "an address of several values" {
+    // Characters that are escaped in the first value are no entities of the template.
+    for v in ["q&a", "it's", "a\"b", "a<b"] { assert !with_value("<a href=\"{{ v }}/{{ 1 }}\">", text(v)).contains("error") }
+    assert with_value("<a href=\"{{ v }}{{ \":alert(1)\" }}\">", text("a&b")).ends_with("<a href=\"a&amp;b#\">")
+    assert with_value("<a href=\"/?q={{ v | urlencode }}&amp;u=1\">", text("News: a & b")) == "<a href=\"/?q=News%3A%20a%20%26%20b&amp;u=1\">"
+    for written in ["<animate values=\"{{ v }}\">", "<animate values=\"#a;{{ v }}\">"] { assert with_value(written, text("#;javascript:alert(1)")).ends_with("#\">") }
+    assert with_value("<animate values=\"0;{{ v }}\">", whole(1)) == "<animate values=\"0;1\">"
+    let long = with_value("<a href=\"{{ v }}\">", text("${std.text.repeat("a", 5000)}:"))
+    assert long.contains(": warning: ") && long.len() < 600
+}
+
+test "a page in an attribute" {
+    assert with_value("<iframe srcdoc=\"{{ v }}\">", html("<p class=\"a\">&amp;</p>")) == "<iframe srcdoc=\"&lt;p class=&#34;a&#34;&gt;&amp;amp;&lt;/p&gt;\">"
+}
+
+test "a warning names the file and line that has the value" {
+    let got = shown_page([("page.html", "{% include \"a.html\" %}"), ("a.html", "\n<a href=\"{{ v }}\">")], [Entry { name: "v", value: text("javascript:a") }])
+    assert got.starts_with("a.html:2: warning: ")
 }

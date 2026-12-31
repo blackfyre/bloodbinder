@@ -9,9 +9,13 @@ priv const MAX_DEPTH: u64 = 300
 /// Tags that one page may run, and bytes that it may have. They stop loops inside loops that would take hours.
 priv const MAX_STEPS: u64 = 10_000_000
 priv const MAX_OUTPUT: u64 = 100_000_000
+/// About the bytes of memory for all names that exist at one time.
+priv const MAX_NAMES_SIZE: u64 = 256_000_000
+/// Work with a large value counts as one more step for so many bytes.
+priv const BYTES_PER_STEP: u64 = 1000
 
 /// A name that a template gave to a value.
-priv struct Local { priv name: str, priv value: Value }
+priv struct Local { priv name: str, priv value: Value, priv size: u64 }
 
 /// A block that is being written: its name, and the place in the chain that the present version comes from.
 priv struct Open { priv name: str, priv level: u64 }
@@ -19,6 +23,8 @@ priv struct Open { priv name: str, priv level: u64 }
 priv struct Run {
     priv page: Page,
     priv locals: Vec<Local>,
+    /// The size of all of them together.
+    priv held: u64,
     /// Where the names of the present loop turn, block or include start. `set` changes only names after it.
     priv frame: u64,
     /// The template that is being read now. After an error it is still the one with the error.
@@ -41,7 +47,7 @@ pub fn Templates.has(t: Templates, name: str) -> bool { t.names.contains(name) }
 
 /// Writes the page that the template `name` makes of `data`. The entries of `data` are the names that templates can use.
 pub fn Templates.render(t: Templates, name: str, data: [Entry]) -> Rendering {
-    let run = Run { page: new_page(), locals: [], frame: 0, file: 0, open: [], chain: [], block: .None, depth: 0, steps: 0, messages: [] }
+    let run = Run { page: new_page(), locals: [], held: 0, frame: 0, file: 0, open: [], chain: [], block: .None, depth: 0, steps: 0, messages: [] }
     let .Some(first) = t.names.lookup(name) else {
         return Rendering { html: .None, messages: [error(name, 0, no_template(name, [x.name.clone() for x in t.list]))] }
     }
@@ -56,7 +62,8 @@ pub fn Templates.render(t: Templates, name: str, data: [Entry]) -> Rendering {
 /// `line` is where the present template names this one.
 priv fn run_template(t: Templates, data: [Entry], mut run: Run, which: u64, line: u64) fails { Fault } {
     run.open.push(which)
-    if run.open.len() > MAX_INCLUDES { fail Fault { line, text: "`include` never ends: ${loop_of_files(t, run.open)}; expected a condition that ends it, and at most $MAX_INCLUDES templates inside each other" } }
+    // Checked while the messages still name the template that has the include.
+    if run.open.len() > MAX_INCLUDES || run.depth >= MAX_DEPTH { fail too_deep(t, run, line) }
     let (file, frame, block) = (run.file, run.frame, std.mem.take(mut run.block))
     let chain = std.mem.replace(mut run.chain, base_chain(t.list, t.names, t.list[which].name))
     run.frame = run.locals.len()
@@ -69,7 +76,7 @@ priv fn run_template(t: Templates, data: [Entry], mut run: Run, which: u64, line
         for node in t.list[k].nodes {
             if node is .Set { name, value, line: at } {
                 let v = value_of(t, data, mut run, value, at)?
-                set_local(mut run, name, move v)
+                set_local(mut run, name, move v, at)?
             }
         }
     }
@@ -77,12 +84,23 @@ priv fn run_template(t: Templates, data: [Entry], mut run: Run, which: u64, line
     run.file = base
     run_nodes(t, data, mut run, t.list[base].nodes, line)?
     let start = run.frame
-    run.locals.truncate(start)
+    drop_locals(mut run, start)
     run.file = file
     run.frame = frame
     run.block = move block
     run.chain = move chain
     let _ = run.open.pop() ?? 0
+}
+
+/// Templates that go round are the likely reason, also when the tags in them reach a limit first.
+priv fn too_deep(t: Templates, run: Run, line: u64) -> Fault {
+    let files = run.open
+    let again = false
+    for i in 0..files.len() { for k in 0..i { if files[i] == files[k] { again = true } } }
+    if again || files.len() > MAX_INCLUDES {
+        return Fault { line, text: "`include` never ends: ${loop_of_files(t, run.open)}; expected a condition that ends it, and at most $MAX_INCLUDES templates inside each other" }
+    }
+    Fault { line, text: "tags, blocks and templates are more than $MAX_DEPTH deep inside each other here; expected less. A block that brings itself back through `super()` never ends" }
 }
 
 /// The files from the last time that the same template was open up to now, or the first few when none was.
@@ -98,17 +116,47 @@ priv fn loop_of_files(t: Templates, open: [u64]) -> str {
     std.text.join(shown, " → ")
 }
 
-priv fn set_local(mut run: Run, name: str, move v: Value) {
+priv fn set_local(mut run: Run, name: str, move v: Value, line: u64) fails { Fault } {
     let i = run.locals.len()
     while i > run.frame {
         i -= 1
-        if run.locals[i].name == name { run.locals[i].value = move v; return }
+        if run.locals[i].name == name {
+            let size = hold(mut run, v, line)?
+            run.held -= run.locals[i].size
+            run.locals[i].value = move v
+            run.locals[i].size = size
+            return
+        }
     }
-    run.locals.push(Local { name: name.clone(), value: move v })
+    add_local(mut run, name, move v, line)?
+}
+
+priv fn add_local(mut run: Run, name: str, move v: Value, line: u64) fails { Fault } {
+    let size = hold(mut run, v, line)?
+    run.locals.push(Local { name: name.clone(), value: move v, size })
+}
+
+/// Counts a value that stays for some time.
+priv fn hold(mut run: Run, v: Value, line: u64) -> u64 fails { Fault } {
+    let size = size_of(v, line)?
+    run.held += size
+    if run.held > MAX_NAMES_SIZE { fail Fault { line, text: "all names together take more than about $MAX_NAMES_SIZE bytes; expected fewer or smaller values" } }
+    size
+}
+
+priv fn drop_locals(mut run: Run, from: u64) {
+    for i in from..run.locals.len() { run.held -= run.locals[i].size }
+    run.locals.truncate(from)
+}
+
+/// Counts the work of copying a value.
+priv fn charge(mut run: Run, v: Value, line: u64) fails { Fault } {
+    run.steps += size_of(v, line)? / BYTES_PER_STEP
+    check_steps(run, line)?
 }
 
 priv fn run_nodes(t: Templates, data: [Entry], mut run: Run, nodes: [Node], line: u64) fails { Fault } {
-    if run.depth >= MAX_DEPTH { fail Fault { line, text: "tags, blocks and templates are more than $MAX_DEPTH deep inside each other here; expected less. A block that brings itself back through `super()` never ends" } }
+    if run.depth >= MAX_DEPTH { fail too_deep(t, run, line) }
     run.depth += 1
     for node in nodes { run_node(t, data, mut run, node)? }
     run.depth -= 1
@@ -135,18 +183,22 @@ priv fn run_node(t: Templates, data: [Entry], mut run: Run, node: Node) fails { 
         .For { key, name, list, body, other, .. } => run_loop(t, data, mut run, key, name, list, body, other, line)?,
         .Set { name, value, .. } => {
             let v = value_of(t, data, mut run, value, line)?
-            set_local(mut run, name, move v)
+            set_local(mut run, name, move v, line)?
         },
         .Include { file, given, .. } => {
             let v = value_of(t, data, mut run, file, line)?
             let .Text(name) = v else { fail Fault { line, text: "the name of a template is ${described(v)}; expected text such as \"footer.html\"" } }
             let .Some(which) = t.names.lookup(name) else { fail Fault { line, text: no_template(name, [x.name.clone() for x in t.list]) } }
             let values: Vec<Local> = []
-            for g in given { values.push(Local { name: g.name.clone(), value: value_of(t, data, mut run, g.value, line)? }) }
+            for g in given {
+                let v = value_of(t, data, mut run, g.value, line)?
+                let size = hold(mut run, v, line)?
+                values.push(Local { name: g.name.clone(), value: move v, size })
+            }
             let mark = run.locals.len()
             for v in move values { run.locals.push(move v) }
             run_template(t, data, mut run, which, line)?
-            run.locals.truncate(mark)
+            drop_locals(mut run, mark)
         },
         .Block { name, .. } => run_block(t, data, mut run, name, 0, line)?,
         .Super { .. } => {
@@ -159,8 +211,12 @@ priv fn run_node(t: Templates, data: [Entry], mut run: Run, node: Node) fails { 
 
 priv fn step(mut run: Run, line: u64) fails { Fault } {
     run.steps += 1
-    if run.steps > MAX_STEPS { fail Fault { line, text: "this page takes more than $MAX_STEPS steps; expected fewer loops inside loops, or fewer includes" } }
+    check_steps(run, line)?
     if run.page.out.len() > MAX_OUTPUT { fail Fault { line, text: "this page is larger than $MAX_OUTPUT bytes; expected a smaller one" } }
+}
+
+priv fn check_steps(run: Run, line: u64) fails { Fault } {
+    if run.steps > MAX_STEPS { fail Fault { line, text: "this page takes more than $MAX_STEPS steps; expected fewer loops inside loops, fewer includes or smaller values" } }
 }
 
 priv fn warn(t: Templates, mut run: Run, line: u64, warning: str) {
@@ -179,7 +235,7 @@ priv fn run_block(t: Templates, data: [Entry], mut run: Run, name: str, level: u
             run.frame = run.locals.len()
             run_nodes(t, data, mut run, b.nodes, b.line)?
             let start = run.frame
-            run.locals.truncate(start)
+            drop_locals(mut run, start)
             run.file = file
             run.frame = frame
             run.block = move block
@@ -191,7 +247,9 @@ priv fn run_block(t: Templates, data: [Entry], mut run: Run, name: str, level: u
 
 priv fn run_loop(t: Templates, data: [Entry], mut run: Run, key: str, name: str, list: Expr, body: [Node], other: [Node], line: u64) fails { Fault } {
     let turns: Vec<(str, Value)> = []
-    match value_of(t, data, mut run, list, line)? {
+    let whole = value_of(t, data, mut run, list, line)?
+    let size = hold(mut run, whole, line)?
+    match move whole {
         .List(items) => {
             if !key.is_empty() { fail Fault { line, text: "`for $key, $name` is over a list, whose items have no names; expected `for $name`. `loop.index` counts" } }
             for item in items { turns.push(("", item.clone())) }
@@ -202,7 +260,7 @@ priv fn run_loop(t: Templates, data: [Entry], mut run: Run, key: str, name: str,
         },
         v => fail Fault { line, text: "`for` is over ${described(v)}; expected a list or a map" },
     }
-    if turns.is_empty() { return run_nodes(t, data, mut run, other, line)? }
+    if turns.is_empty() { run.held -= size; return run_nodes(t, data, mut run, other, line)? }
     let frame = run.frame
     let mark = run.locals.len()
     let count = turns.len()
@@ -210,13 +268,14 @@ priv fn run_loop(t: Templates, data: [Entry], mut run: Run, key: str, name: str,
     for (k, v) in move turns {
         step(mut run, line)?
         run.frame = mark
-        run.locals.push(Local { name: "loop", value: loop_state(i, count) })
-        if !key.is_empty() { run.locals.push(Local { name: key.clone(), value: .Text(k) }) }
-        run.locals.push(Local { name: name.clone(), value: move v })
+        add_local(mut run, "loop", loop_state(i, count), line)?
+        if !key.is_empty() { add_local(mut run, key, .Text(k), line)? }
+        add_local(mut run, name, move v, line)?
         run_nodes(t, data, mut run, body, line)?
-        run.locals.truncate(mark)
+        drop_locals(mut run, mark)
         i += 1
     }
+    run.held -= size
     run.frame = frame
 }
 
@@ -232,17 +291,22 @@ priv fn loop_state(i: u64, count: u64) -> Value {
 
 /// The value of an expression that has to be there. `line` is used where the expression knows none.
 priv fn value_of(t: Templates, data: [Entry], mut run: Run, e: Expr, line: u64) -> Value fails { Fault } {
-    match find(t, data, mut run, e, line)? {
+    match find(t, data, mut run, e, line, true)? {
         .Here(value) => value,
         .Missing(fault) => fail Fault { line: fault.line, text: fault.text.clone() },
     }
 }
 
-priv fn find(t: Templates, data: [Entry], mut run: Run, e: Expr, line: u64) -> Found fails { Fault } {
+/// `hint` is whether a missing name is going to be reported, so that the nearest known name is worth looking for.
+priv fn find(t: Templates, data: [Entry], mut run: Run, e: Expr, line: u64, hint: bool) -> Found fails { Fault } {
     match e {
-        .Fixed { value } => .Here(value.clone()),
-        .Name { name, line: at } => find_name(data, run, name, at),
-        .Chain { start, steps } => find_chain(t, data, mut run, start, steps, line)?,
+        .Fixed { value } => { charge(mut run, value, line)?; .Here(value.clone()) },
+        .Name { name, line: at } => {
+            let found = find_name(data, run, name, at, hint)
+            if found is .Here(v) { charge(mut run, v, at)? }
+            found
+        },
+        .Chain { start, steps } => find_chain(t, data, mut run, start, steps, line, hint)?,
         .List { items, line: at } => {
             let out: Vec<Value> = []
             let size: u64 = 0
@@ -280,7 +344,7 @@ priv fn find(t: Templates, data: [Entry], mut run: Run, e: Expr, line: u64) -> F
             let b = value_of(t, data, mut run, right, at)?
             .Here(.Flag(compared(how, a, b, at)?))
         },
-        .Defined { value } => match find(t, data, mut run, value, line)? {
+        .Defined { value } => match find(t, data, mut run, value, line, false)? {
             .Here(v) => .Here(.Flag(!(v is .Nothing))),
             .Missing(_) => .Here(.Flag(false)),
         },
@@ -299,32 +363,37 @@ priv fn find(t: Templates, data: [Entry], mut run: Run, e: Expr, line: u64) -> F
     }
 }
 
-priv fn find_name(data: [Entry], run: Run, name: str, line: u64) -> Found {
+priv fn find_name(data: [Entry], run: Run, name: str, line: u64, hint: bool) -> Found {
     let i = run.locals.len()
     while i > 0 {
         i -= 1
         if run.locals[i].name == name { return .Here(run.locals[i].value.clone()) }
     }
     for e in data { if e.name == name { return .Here(e.value.clone()) } }
+    if !hint { return .Missing(Fault { line, text: "" }) }
     let known = [l.name.clone() for l in run.locals]
     for e in data { known.push(e.name.clone()) }
     .Missing(Fault { line, text: "unknown name `$name`${nearest_hint(name, known)}" })
 }
 
 /// A value with its steps. The first keys after a name are walked without a copy of what lies around the value.
-priv fn find_chain(t: Templates, data: [Entry], mut run: Run, start: Expr, steps: [Step], line: u64) -> Found fails { Fault } {
+priv fn find_chain(t: Templates, data: [Entry], mut run: Run, start: Expr, steps: [Step], line: u64, wanted: bool) -> Found fails { Fault } {
+    // With a default after it, nobody reads why a value is missing.
+    let hint = wanted
+    for s in steps { if s is .Filter { name, .. } { hint = wanted && name != "default"; break } }
     let taken: u64 = 0
     let found = Found.Here(.Nothing)
     if start is .Name { name, line: at } {
         while taken < steps.len() && steps[taken] is .Key { .. } { taken += 1 }
-        found = walk(data, run, name, steps[0..taken], at)?
-    } else { found = find(t, data, mut run, start, line)? }
+        found = walk(data, run, name, steps[0..taken], at, hint)?
+        if found is .Here(v) { charge(mut run, v, at)? }
+    } else { found = find(t, data, mut run, start, line, hint)? }
     for step in steps[taken..] {
         match step {
-            .Key { name, line: at } => { if found is .Here(v) { found = entry_of(v, name, at)? } },
+            .Key { name, line: at } => { if found is .Here(v) { found = entry_of(v, name, at, hint)? } },
             .At { index, line: at } => {
                 let i = value_of(t, data, mut run, index, at)?
-                if found is .Here(v) { found = item_of(v, i, at)? }
+                if found is .Here(v) { found = item_of(v, i, at, hint)? }
             },
             .Filter { name, args, line: at } => {
                 if name == "default" {
@@ -339,7 +408,7 @@ priv fn find_chain(t: Templates, data: [Entry], mut run: Run, start: Expr, steps
                 let warnings: Vec<str> = []
                 if found is .Here(v) {
                     let result = filtered(name, v.clone(), values, at, mut warnings)?
-                    check_value(result, at)?
+                    charge(mut run, result, at)?
                     found = .Here(result)
                 }
                 for w in warnings { warn(t, mut run, at, w) }
@@ -350,29 +419,30 @@ priv fn find_chain(t: Templates, data: [Entry], mut run: Run, start: Expr, steps
 }
 
 /// `page.params.author`: the entry of an entry of a name.
-priv fn walk(data: [Entry], run: Run, name: str, keys: [Step], line: u64) -> Found fails { Fault } {
+priv fn walk(data: [Entry], run: Run, name: str, keys: [Step], line: u64, hint: bool) -> Found fails { Fault } {
     let i = run.locals.len()
     while i > 0 {
         i -= 1
-        if run.locals[i].name == name { return walk_from(run.locals[i].value, keys)? }
+        if run.locals[i].name == name { return walk_from(run.locals[i].value, keys, hint)? }
     }
-    for e in data { if e.name == name { return walk_from(e.value, keys)? } }
-    find_name(data, run, name, line)
+    for e in data { if e.name == name { return walk_from(e.value, keys, hint)? } }
+    find_name(data, run, name, line, hint)
 }
 
-priv fn walk_from(v: Value, keys: [Step]) -> Found fails { Fault } {
+priv fn walk_from(v: Value, keys: [Step], hint: bool) -> Found fails { Fault } {
     if keys.is_empty() { return .Here(v.clone()) }
     let .Key { name, line } = keys[0] else { return .Here(v.clone()) }
     if v is .Map(entries) {
-        for e in entries { if e.name == name { return walk_from(e.value, keys[1..])? } }
+        for e in entries { if e.name == name { return walk_from(e.value, keys[1..], hint)? } }
     }
-    entry_of(v, name, line)?
+    entry_of(v, name, line, hint)?
 }
 
-priv fn entry_of(v: Value, name: str, line: u64) -> Found fails { Fault } {
+priv fn entry_of(v: Value, name: str, line: u64, hint: bool) -> Found fails { Fault } {
     match v {
         .Map(entries) => {
             for e in entries { if e.name == name { return .Here(e.value.clone()) } }
+            if !hint { return .Missing(Fault { line, text: "" }) }
             .Missing(Fault { line, text: "unknown name `${bloodbinder.shown(name)}`${nearest_hint(name, [e.name.clone() for e in entries])}" })
         },
         .Nothing => .Missing(Fault { line, text: "`${bloodbinder.shown(name)}` is looked for in an empty value; expected a map, or a default as in `value | default(\"\")`" }),
@@ -380,14 +450,14 @@ priv fn entry_of(v: Value, name: str, line: u64) -> Found fails { Fault } {
     }
 }
 
-priv fn item_of(v: Value, index: Value, line: u64) -> Found fails { Fault } {
+priv fn item_of(v: Value, index: Value, line: u64, hint: bool) -> Found fails { Fault } {
     match (v, index) {
         (.List(items), .Whole(n)) => {
             if n >= 0 && n.to_u64() < items.len() { return .Here(items[n.to_u64()].clone()) }
             .Missing(Fault { line, text: "there is no item `$n`; expected a number from 0 and below ${items.len()}, the length of the list" })
         },
         (.List(_), _) => fail Fault { line, text: "the position in a list is ${described(index)}; expected a whole number" },
-        (_, .Text(name)) => entry_of(v, name, line)?,
+        (_, .Text(name)) => entry_of(v, name, line, hint)?,
         (.Nothing, _) => .Missing(Fault { line, text: "an item is looked for in an empty value; expected a list, or a default as in `value | default([])`" }),
         _ => fail Fault { line, text: "${described(index)} is looked for in ${described(v)}; expected a list with a position, or a map with a name" },
     }

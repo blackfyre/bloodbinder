@@ -16,13 +16,16 @@ namespace template
 }
 
 /// `at` is how far the output was read. `last` is the last place with something other than white space and comments, or `NOWHERE`.
-@derive(Copy)
-priv struct Code { priv language: Language, priv in_attribute: bool, priv within: Within, priv escaped: bool, priv start: u64, priv at: u64, priv last: u64 }
+/// `open` has the round brackets that are open: whether each belongs to `if`, `while`, `for` or `with`. `after_control` is that for the last closed one.
+priv struct Code {
+    priv language: Language, priv in_attribute: bool, priv within: Within, priv escaped: bool, priv start: u64, priv at: u64, priv last: u64,
+    priv open: Vec<bool>, priv after_control: bool,
+}
 
 priv const NOWHERE: u64 = std.u64.MAX
 
 priv fn code_from(language: Language, in_attribute: bool, start: u64) -> Code {
-    Code { language, in_attribute, within: .Plain, escaped: false, start, at: start, last: NOWHERE }
+    Code { language, in_attribute, within: .Plain, escaped: false, start, at: start, last: NOWHERE, open: [], after_control: false }
 }
 
 /// Reads the output up to its end.
@@ -43,10 +46,10 @@ priv fn read_code(mut c: Code, out: str) {
                 if b == '\\' { c.escaped = true }
                 else if b == mark { c.within = .Plain; c.last = i }
                 // Only a text in backticks goes on in the next line.
-                else if b == '\n' && mark != '`' { c.within = .Plain }
+                else if (b == '\n' || b == '\r') && mark != '`' { c.within = .Plain }
             },
             .Pattern { in_class } => {
-                if b == '\n' { c.within = .Plain; continue }
+                if b == '\n' || b == '\r' { c.within = .Plain; continue }
                 if was_escaped { continue }
                 match b {
                     '\\' => { c.escaped = true },
@@ -56,7 +59,8 @@ priv fn read_code(mut c: Code, out: str) {
                     _ => {},
                 }
             },
-            .LineComment => if b == '\n' { c.within = .Plain },
+            // U+2028 and U+2029 end a line too.
+            .LineComment => if b == '\n' || b == '\r' || ((b == 168 || b == 169) && i >= c.start + 2 && out.byte(i - 1) == 128 && out.byte(i - 2) == 226) { c.within = .Plain },
             .BlockComment { after_star } => { c.within = if after_star && b == '/' { .Plain } else { .BlockComment(b == '*') } },
             .Slash => {
                 let slash = i - 1
@@ -74,6 +78,8 @@ priv fn read_code(mut c: Code, out: str) {
                 if script && b == '<' && std.text.matches_at(out, i, "<!--") { c.within = .LineComment; continue }
                 if b == '"' || b == '\'' || (script && b == '`') { c.within = .Quote(b); continue }
                 if b == '\\' && !script { c.escaped = true }
+                if script && b == '(' { c.open.push(is_after_word(c, out, ["if", "while", "for", "with"])) }
+                if script && b == ')' { c.after_control = c.open.pop() ?? false }
                 if !std.text.is_ascii_space(b) { c.last = i }
             },
         }
@@ -90,15 +96,22 @@ priv fn is_entity(out: str, at: u64) -> bool {
 }
 
 /// Whether a slash begins a regular expression here. After a value it divides. JavaScript cannot be read exactly without a full parser: after
-/// `)` this expects a division, and after `}` a regular expression.
+/// `}` this expects a regular expression.
 priv fn pattern_can_start(c: Code, out: str) -> bool {
     if c.last == NOWHERE { return true }
     let b = out.byte(c.last)
-    if b == ')' || b == ']' || b == '"' || b == '\'' || b == '`' { return false }
+    if b == ')' { return c.after_control }
+    if b == ']' || b == '"' || b == '\'' || b == '`' { return false }
     if !is_word(b) { return true }
+    is_after_word(c, out, ["return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "do", "else", "instanceof", "yield", "await"])
+}
+
+/// Whether the last word before this place is one of `words`, with nothing but white space and comments behind it.
+priv fn is_after_word(c: Code, out: str, words: [str]) -> bool {
+    if c.last == NOWHERE || !is_word(out.byte(c.last)) { return false }
     let from = c.last
     while from > c.start && is_word(out.byte(from - 1)) { from -= 1 }
-    for word in ["return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "do", "else", "instanceof", "yield", "await"] {
+    for word in words {
         if c.last + 1 - from == word.len() && std.text.matches_at(out, from, word) { return true }
     }
     false
@@ -113,7 +126,7 @@ priv fn json_refusal(c: Code, out: str) -> Option<str> {
         .Quote { .. } => .Some("the filter `json` writes its own quotation marks, but this place is inside quotation marks; expected none around it"),
         .Pattern { .. } => .Some("this place is inside a regular expression; expected the value in a variable of its own"),
         .Slash => if c.language is .Script && pattern_can_start(c, out) { .Some("this place is inside a regular expression; expected the value in a variable of its own") } else { .None },
-        .Unknown => .Some("an entity such as `&quot;` stands before this place, so it is not clear what the code is here; expected the code without entities"),
+        .Unknown => .Some("something like an entity, such as `&quot;` or `&name;`, stands before this place, so it is not clear what the code is here; expected the code without entities"),
     }
 }
 

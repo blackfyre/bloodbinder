@@ -153,6 +153,8 @@ priv fn tokens_of(s: str, start: u64, first_line: u64, is_show: bool) -> (Vec<To
         let c = s.byte(at)
         if c == '\n' { line += 1 }
         if std.text.is_ascii_space(c) { at += 1; continue }
+        // A space without a line break, which some editors write, looks like any other.
+        if is_fixed_space(s, at) { at += 2; continue }
         if braces == 0 || !is_show {
             let trims = c == '-' && std.text.matches_at(s, at + 1, close)
             if trims || std.text.matches_at(s, at, close) {
@@ -162,7 +164,7 @@ priv fn tokens_of(s: str, start: u64, first_line: u64, is_show: bool) -> (Vec<To
         }
         if is_name_start(c) {
             let end = at
-            while end < n && (is_name_start(s.byte(end)) || std.text.is_ascii_digit(s.byte(end))) { end += 1 }
+            while end < n && !is_fixed_space(s, end) && (is_name_start(s.byte(end)) || std.text.is_ascii_digit(s.byte(end))) { end += 1 }
             out.push(Token { tok: .Name(s[at..end].clone()), line })
             at = end
             continue
@@ -190,6 +192,8 @@ priv fn tokens_of(s: str, start: u64, first_line: u64, is_show: bool) -> (Vec<To
     }
     fail Fault { line: first_line, text: "this `${if is_show { "{{" } else { "{%" }}` is never closed; expected `$close`" }
 }
+
+priv fn is_fixed_space(s: str, at: u64) -> bool { s.byte(at) == 194 && at + 1 < s.len() && s.byte(at + 1) == 160 }
 
 /// Letters of other scripts are allowed, because front matter may have such keys.
 priv fn is_name_start(c: u8) -> bool { std.text.is_ascii_alpha(c) || c == '_' || c >= 128 }

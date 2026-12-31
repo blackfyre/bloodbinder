@@ -232,7 +232,7 @@ priv fn write(mut p: Page, v: Value, spot: Spot, files: [Template]) -> Option<st
         .Inside { kind } => {
             let place = "inside `<${p.element}>`${since(p, spot, files)}"
             if kind is .Words { odd } {
-                if odd { fail Fault { line, text: "this value is $place, after something that looks like a tag; expected no tags in that element" } }
+                if odd || ends_with(p, p.out.len(), "<") || ends_with(p, p.out.len(), "</") { fail Fault { line, text: "this value is $place, after something that looks like a tag; expected no tags in that element" } }
             } else {
                 if !is_json { fail Fault { line, text: "this value is $place, where escaping for HTML does not protect; expected the filter `json`, as in `{{ value | json }}`" } }
                 read_code(mut p.code, p.out)
@@ -254,18 +254,25 @@ priv fn write_in_attribute(mut p: Page, t: str, form: Option<Form>, spot: Spot) 
     let use = use_of(p.attribute)
     match use {
         .Plain => {},
-        .Page => fail Fault { line, text: "this value is $place, which holds a whole page, so escaping it once does not protect; expected the filter `raw` on HTML that you trust" },
+        // Finished HTML is escaped once, as the attribute needs it. Text would have to be escaped twice.
+        .Page => if !(form is .Some(.Html)) { fail Fault { line, text: "this value is $place, which holds a whole page, so escaping it once does not protect; expected finished HTML. The filter `raw` works for HTML whose quotation marks are escaped" } },
         .Address => {
             let before = p.out[p.start..].clone()
             // An entity could stand for a letter of `javascript:`.
-            if starts_with_entity(before) { fail Fault { line, text: "this value is $place after an entity at the start of an address; expected the address without entities before the value" } }
-            if scheme_of(before) is .Some(s) {
+            // Our own entities stand for characters of earlier values, and are read as a browser does.
+            if starts_with_entity(without_own_entities(before)) { fail Fault { line, text: "this value is $place after an entity at the start of an address; expected the address without entities before the value" } }
+            before = unescaped(before)
+            if scheme_of(before) is .Some(s) && p.attribute != "values" {
                 if !contains_name(SCHEMES, s) { fail Fault { line, text: "this value is $place in an address that starts with `${bloodbinder.shown(s)}:`; expected an address that starts with ${allowed_schemes()}, or the filter `raw`" } }
             } else {
                 before.push(t)
-                if scheme_of(before) is .Some(s) && !contains_name(SCHEMES, s) {
-                    put(mut p, NO_ADDRESS, spot)
-                    return .Some(refused_address(t, s))
+                // `values` is a list.
+                let parts: Vec<str> = if p.attribute == "values" { before.split(";") } else { [before.clone()] }
+                for part in parts {
+                    if scheme_of(part) is .Some(s) && !contains_name(SCHEMES, s) {
+                        put(mut p, NO_ADDRESS, spot)
+                        return .Some(refused_address(t, s))
+                    }
                 }
             }
         },
@@ -299,6 +306,14 @@ priv fn escaped(t: str) -> str {
     t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&#34;").replace("'", "&#39;")
 }
 
+priv fn without_own_entities(t: str) -> str {
+    t.replace("&amp;", "").replace("&lt;", "").replace("&gt;", "").replace("&#34;", "").replace("&#39;", "")
+}
+
+priv fn unescaped(t: str) -> str {
+    t.replace("&lt;", "<").replace("&gt;", ">").replace("&#34;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+}
+
 priv fn is_plain_style(t: str) -> bool {
     for b in std.bytes.of_str(t) {
         if !(std.text.is_ascii_alnum(b) || b == ' ' || b == '#' || b == '%' || b == '.' || b == ',' || b == '-' || b == '_') { return false }
@@ -314,7 +329,7 @@ priv const NO_ADDRESS: str = "#"
 priv fn allowed_schemes() -> str { std.text.join(["`$s:`" for s in SCHEMES], ", ") }
 
 priv fn refused_address(t: str, scheme: str) -> str {
-    "the address is ${described_text(t)} and was replaced by `$NO_ADDRESS`, because `${bloodbinder.shown(scheme)}:` is not one of ${allowed_schemes()}"
+    "the address is ${described_text(t)} and was replaced by `$NO_ADDRESS`, because ${if scheme.len() > 30 { "what stands before its first colon" } else { "`${bloodbinder.shown(scheme)}:`" }} is not one of ${allowed_schemes()}"
 }
 
 /// What stands before the first colon, if no `/`, `?` or `#` comes earlier: `javascript` in `JavaScript:alert(1)`. Browsers leave out line breaks

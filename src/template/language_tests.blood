@@ -73,6 +73,8 @@ test "filters" {
         ("{{ [page.title, 1.5, true, none, page.date] | json | raw }}", "[\"Tom \\u0026 \\u003cJerry\\u003e\",1.5,true,null,\"2026-12-31\"]"),
         ("{{ \"/a b/é?x=1&y=%20%\" | url }}", "/a%20b/%C3%A9?x=1&amp;y=%20%25"),
         ("{{ \"a b\" | url | url }}", "a%20b"),
+        ("{{ \"News: a & b/#1?\" | urlencode }} {{ \"é\" | json | length }}", "News%3A%20a%20%26%20b%2F%231%3F 3"),
+        ("{{\u{a0}page.weight\u{a0}}}", "3"),
     ])
 }
 
@@ -264,12 +266,12 @@ test "very deep and very large templates end with an error" {
         ("{% if ${std.text.repeat("{a:", many)} %}", "nested more than 50 deep"),
         ("{{ x${std.text.repeat("[x", many)} }}", "nested more than 50 deep"),
         ("{{ x | default(${std.text.repeat("x | default(", many)} }}", "nested more than 50 deep"),
-        ("{% set x = \"abcdefgh\" %}${std.text.repeat("{% set x = x ~ x %}", 100)}", "larger than 16000000 bytes"),
-        ("{% set x = [1] %}${std.text.repeat("{% set x = [x, x] %}", 100)}", "larger than 16000000 bytes"),
+        ("{% set x = \"abcdefgh\" %}${std.text.repeat("{% set x = x ~ x %}", 100)}", "larger than about 32000000 bytes"),
+        ("{% set x = [1] %}${std.text.repeat("{% set x = [x, x] %}", 100)}", "larger than about 32000000 bytes"),
         ("{% set x = [1] %}${std.text.repeat("{% set x = [x] %}", many)}", "nested more than 100 deep"),
         ("{% set x = {a: 1} %}${std.text.repeat("{% set x = {a: x} %}", many)}", "nested more than 100 deep"),
-        ("{% set x = \"aaaaaaaa\" %}${std.text.repeat("{% set x = x | replace(\"a\", x) %}", 100)}", "larger than 16000000 bytes"),
-        ("{% set x = \"\\\"\" %}{{ x ${std.text.repeat("| json", 100)} }}", "larger than 16000000 bytes"),
+        ("{% set x = \"aaaaaaaa\" %}${std.text.repeat("{% set x = x | replace(\"a\", x) %}", 100)}", "larger than about 32000000 bytes"),
+        ("{% set x = \"\\\"\" %}{{ x ${std.text.repeat("| json", 100)} }}", "larger than about 32000000 bytes"),
     ] {
         let got = one(written)
         expect(got.starts_with("page.html:1: error: ") && got.contains(part), "${written[0..40]}\n gave ${got.len()} bytes: ${std.text.trim_end(got)}")
@@ -287,7 +289,7 @@ test "the deepest templates that are allowed do not run out of stack" {
     // 50 tags in each of the templates that include themselves, until the limit for all of them together.
     let deep = "${std.text.repeat("{% for x in [1] %}", 24)}${std.text.repeat("{% if true %}", 24)}{% include \"page.html\" with {v: ${std.text.repeat("[", 45)}${std.text.repeat("]", 45)}} %}${std.text.repeat("{% endif %}", 24)}${std.text.repeat("{% endfor %}", 24)}"
     let got = one(deep)
-    assert got.starts_with("page.html:1: error:") && got.contains("more than 300 deep")
+    assert got.starts_with("page.html:1: error:") && got.contains("`include` never ends: page.html → page.html")
 }
 
 test "a chain of many base templates" {
@@ -301,4 +303,30 @@ test "loops inside loops stop at the limit of steps" {
     let list = "[${std.text.join(["1" for _ in 0..300], ",")}]"
     let got = one("{% set l = $list %}{% for a in l %}{% for b in l %}\n{% for c in l %}{% for d in l %}{% endfor %}{% endfor %}{% endfor %}{% endfor %}")
     assert got.starts_with("page.html:2: error: this page takes more than 10000000 steps")
+}
+
+test "a loop of includes is named also when the tags in it reach the limit first" {
+    let (open, close) = (std.text.repeat("{% if true %}", 49), std.text.repeat("{% endif %}", 49))
+    let got = shown_page([("a.html", "$open{% include \"b.html\" %}$close"), ("b.html", "$open\n\n\n{% include \"a.html\" %}$close")], [])
+    assert (got.starts_with("a.html:1: error: `include` never ends: ") || got.starts_with("b.html:4: error: `include` never ends: ") || got.starts_with("b.html:1: error: `include` never ends: "))
+        && got.contains("a.html → b.html")
+}
+
+test "large values count as memory and as steps" {
+    let v = [Entry { name: "v", value: text(std.text.repeat("abcdefghij", 1_000_000)) }]
+    let sets = ""
+    for i in 0..40u64 { sets.push("{% set n$i = v %}\n") }
+    assert shown_page([("page.html", sets)], v) == "page.html:26: error: all names together take more than about 256000000 bytes; expected fewer or smaller values\n"
+    let with_ = std.text.join(["n$i: v" for i in 0..40u64], ", ")
+    assert shown_page([("page.html", "\n{% include \"a\" with { $with_ } %}"), ("a", "")], v).starts_with("page.html:2: error: all names together")
+    // Names that are gone, or that get another value, take no memory.
+    assert shown_page([("page.html", "{% for i in [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30] %}{% set n = v %}{% set n = v %}{% endfor %}.")], v) == "."
+    let list = "[${std.text.join(["1" for _ in 0..100], ",")}]"
+    let small = [Entry { name: "v", value: text(std.text.repeat("abcdefghij", 200_000)) }]
+    assert shown_page([("page.html", "{% set l = $list %}{% for a in l %}{% for b in l %}\n{% if v %}{% endif %}{% endfor %}{% endfor %}")], small).starts_with("page.html:2: error: this page takes more than 10000000 steps")
+}
+
+test "a page that is too large" {
+    let v = [Entry { name: "v", value: text(std.text.repeat("abcdefghij", 3_000_000)) }]
+    assert shown_page([("page.html", "{{ v }}{{ v }}{{ v }}\n{{ v }}\n{{ 1 }}")], v) == "page.html:2: error: this page is larger than 100000000 bytes; expected a smaller one\n"
 }

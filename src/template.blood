@@ -38,8 +38,9 @@ priv struct Fault { priv line: u64, priv text: str }
 
 /// Lists and maps in a value may be nested this deep. Front matter allows 64.
 priv const MAX_VALUE_DEPTH: u64 = 100
-/// Bytes of text and number of parts that one value may have.
-priv const MAX_VALUE_SIZE: u64 = 16_000_000
+/// About the bytes of memory that one value may take. Each part of a list or map counts as `PART_SIZE`.
+priv const MAX_VALUE_SIZE: u64 = 32_000_000
+priv const PART_SIZE: u64 = 40
 
 pub fn text(t: str) -> Value { .Text(t.clone()) }
 /// Marks a text that is HTML already.
@@ -129,7 +130,7 @@ priv fn base_chain(list: [Template], names: Map<str, u64>, name: str) -> Vec<u64
 }
 
 priv fn no_template(name: str, known: [str]) -> str {
-    "there is no template ${std.text.fmt_quoted(name)}${nearest_hint(name, known)}"
+    "there is no template ${if name.len() > 60 { "with this longer text as its name" } else { std.text.fmt_quoted(name) }}${nearest_hint(name, known)}"
 }
 
 /// `; the nearest known name is ...`, or that there is none.

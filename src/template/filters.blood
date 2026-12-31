@@ -2,7 +2,7 @@
 namespace template
 
 /// Name, the smallest and largest number of arguments, and how it is written.
-priv const FILTERS: [(str, u64, u64, str); 13] = [
+priv const FILTERS: [(str, u64, u64, str); 14] = [
     ("default", 1, 2, "default(value) or default(value, true)"),
     ("first", 0, 0, "first"),
     ("join", 0, 1, "join(\", \")"),
@@ -16,6 +16,7 @@ priv const FILTERS: [(str, u64, u64, str); 13] = [
     ("trim", 0, 0, "trim"),
     ("upper", 0, 0, "upper"),
     ("url", 0, 0, "url"),
+    ("urlencode", 0, 0, "urlencode"),
 ]
 
 priv fn check_filter(name: str, count: u64, line: u64) fails { Fault } {
@@ -39,6 +40,8 @@ priv fn filtered(name: str, move v: Value, args: [Value], line: u64, mut warning
             if v is .Marked { form: .Address, .. } { return v }
             .Marked { text: address_of(filter_text(name, v, line)?, mut warnings), form: .Address }
         },
+        // For one part of an address, such as a value after `?q=`. Everything but letters, digits and `-._~` is encoded.
+        "urlencode" => { let out = ""; std.url.encode_component(mut out, filter_text(name, v, line)?); .Marked { text: out, form: .Address } },
         "upper" => .Text(std.text.upper(filter_text(name, v, line)?)),
         "lower" => .Text(std.text.lower(filter_text(name, v, line)?)),
         "trim" => .Text(filter_text(name, v, line)?.trim()),
@@ -64,7 +67,7 @@ priv fn filtered(name: str, move v: Value, args: [Value], line: u64, mut warning
         "length" => match v {
             .List(items) => .Whole(items.len().to_i64()),
             .Map(entries) => .Whole(entries.len().to_i64()),
-            .Text(t) => .Whole(std.text.char_count(t).to_i64()),
+            .Text(t) | .Marked { text: t, form: .Json } | .Marked { text: t, form: .Address } => .Whole(std.text.char_count(t).to_i64()),
             _ => fail wrong_kind(name, v, "a list, a map or a text", line),
         },
         "first" | "last" => {
@@ -204,19 +207,14 @@ priv fn is_address_sign(c: u8) -> bool {
 /// Refuses a value of `size + count * each` before it is made.
 priv fn check_size(size: u64, count: u64, each: u64, line: u64) fails { Fault } {
     if size > MAX_VALUE_SIZE || (each > 0 && count > MAX_VALUE_SIZE / each) || size + count * each > MAX_VALUE_SIZE {
-        fail Fault { line, text: "this value is larger than $MAX_VALUE_SIZE bytes; expected a smaller one" }
+        fail Fault { line, text: "this value is larger than about $MAX_VALUE_SIZE bytes; expected a smaller one" }
     }
 }
 
-/// Refuses a value that is too large or nested too deeply, so that a template cannot double one until the memory is full.
-priv fn check_value(v: Value, line: u64) fails { Fault } {
-    let size: u64 = 0
-    measure(v, 0, mut size, line)?
-}
-
+/// Adds the size of `v`, and refuses a value that is too large or nested too deeply, so that a template cannot double one until the memory is full.
 priv fn measure(v: Value, depth: u64, mut size: u64, line: u64) fails { Fault } {
     if depth > MAX_VALUE_DEPTH { fail Fault { line, text: "this value is nested more than $MAX_VALUE_DEPTH deep; expected less" } }
-    size += 1
+    size += PART_SIZE
     match v {
         .Text(t) => size += t.len(),
         .Marked { text: t, .. } => size += t.len(),
@@ -225,4 +223,10 @@ priv fn measure(v: Value, depth: u64, mut size: u64, line: u64) fails { Fault } 
         _ => {},
     }
     check_size(size, 0, 0, line)?
+}
+
+priv fn size_of(v: Value, line: u64) -> u64 fails { Fault } {
+    let size: u64 = 0
+    measure(v, 0, mut size, line)?
+    size
 }
