@@ -118,7 +118,7 @@ on main.
 
 | What happens, and who could cause it | What prevents it | Test or check | State |
 |---|---|---|---|
-| A name or a text of a page has control characters. They change what the terminal shows, or one message looks like two | Names of files with control characters of ASCII are quoted | `src/content_tests.blood`: "names that would break a message are quoted"; `src/explain_tests.blood`: "a name with control characters stays one line". They cover names of files and of templates, not every text that the program repeats | Open |
+| A name or a text of a page has control characters, or characters that change the direction of text. They change what the terminal shows, or one message looks like two | All output goes through `src/terminal.blood`, which shows them as codes. `tools/check-imports.pl` refuses other ways to the terminal in the program | `src/main_tests.blood`: "no sign that could change the terminal is written to it"; `tools/test-tools.sh`: "imports notices" with `Stdio.eprintln` | Covered |
 | An error is lost, or names the wrong place | Messages are sorted and have file and line | `src/markdown/render_tests.blood`: "messages name the line, whatever stands before it"; `src/template/language_tests.blood`: "the error is in the file and line that has it"; `src/content_tests.blood`: "unknown key in front matter, and broken front matter" | Covered |
 
 ## The build container

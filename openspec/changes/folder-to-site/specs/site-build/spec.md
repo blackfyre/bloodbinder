@@ -106,6 +106,17 @@ Every error and warning about a source file SHALL name the file, the line where 
 - **WHEN** three pages each have an error
 - **THEN** all three are reported in one run, in the order of their paths
 
+### Requirement: Messages do not change the terminal
+In everything that the command writes to the terminal, a control character, also one from U+0080 to U+009F, a line or paragraph separator and a character that changes the direction of text SHALL be shown as a code. Each message SHALL stay one line.
+
+#### Scenario: Name with an escape character
+- **WHEN** a file's name holds U+001B and a message or `explain` names the file
+- **THEN** the terminal shows `\x1b` in its place
+
+#### Scenario: Text that turns around
+- **WHEN** a page holds U+202E in the language of a code block that has no grammar
+- **THEN** the warning shows `\u{202e}` in its place
+
 ### Requirement: Strict mode
 With `--strict` every warning SHALL count as an error.
 

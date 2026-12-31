@@ -76,9 +76,10 @@ test "each example in the documentation" {
             if blocks[i].language != "sh" { continue }
             let file = std.text.strip_prefix(blocks[i].source.trim(), "bloodbinder explain ") ?? ""
             let e = bloodbinder.explain("/s", file)
-            assert e.errors == ""
-            assert bloodbinder.explain("/s", "guide").text.starts_with("guide/_index.md\n")
-            expect(e.text == blocks[i + 1].source, "gave ${std.text.fmt_quoted(e.text)}\n expected ${std.text.fmt_quoted(blocks[i + 1].source)}")
+            assert e.errors.is_empty()
+            assert bloodbinder.explain("/s", "guide").lines[0] == "guide/_index.md"
+            let text = "${std.text.join(e.lines, "\n")}\n"
+            expect(text == blocks[i + 1].source, "gave ${std.text.fmt_quoted(text)}\n expected ${std.text.fmt_quoted(blocks[i + 1].source)}")
         }
     }
 }

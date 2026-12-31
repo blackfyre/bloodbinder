@@ -38,6 +38,7 @@ expect() {
   mistake pins 'container/Containerfile pins' "sed -i 's/^ARG BLOOD_VERSION=.*/ARG BLOOD_VERSION=0.0.1/' container/Containerfile"
   mistake pins 'spikes/theme/package.blood pins' "sed -i '/toolchain/d' spikes/theme/package.blood"
   mistake imports "package 'md' may not be used" "echo 'fn f() { md.parse() }' >> src/main.blood"
+  mistake imports 'only src/terminal.blood may write to the terminal' "echo 'fn f() { std.sys.Stdio.eprintln(\"x\") }' >> src/explain.blood"
   mistake imports "package 'regex' may not be used" "echo 'fn f() { regex.compile() }' > src/content.blood"
   mistake imports "package 'md' may not be used" "printf '%s\n' 'fn f() { g(\"\${md.parse(\"x\")}\") }' >> src/main.blood"
   mistake imports "package 'md' may not be used" "printf '%s\n' '\"#, md.parse(\"x\"))' >> src/main.blood"
