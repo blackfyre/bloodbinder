@@ -12,7 +12,8 @@ For every code block, the highlighted output with its tags removed and its entit
 - **THEN** the text of each result equals its source, including tabs, trailing spaces, empty lines and characters outside ASCII
 
 ### Requirement: Same structure for every language
-Every source line SHALL be in its own line element, whether the language is known, unknown or missing.
+Every source line SHALL be in its own line element, whether the language is known, unknown or missing. A line ends at a line feed, at a carriage return
+with a line feed, or at a carriage return alone.
 
 #### Scenario: Unknown language
 - **WHEN** a three-line block names the language `nosuch`

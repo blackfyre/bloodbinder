@@ -23,13 +23,13 @@ pub enum Trouble {
     Idle,
 }
 
-/// `grammar` is the language's name, or the name that was asked for when there is no grammar. `line` is the line of the rule in the
-/// grammar's file, or 0 when no single rule is the reason.
+/// `grammar` is the language's name, or the name that was asked for when there is no grammar. `file` and `line` are the place of the rule;
+/// `line` is 0 when no single rule is the reason, and `file` is empty when there is no grammar.
 @derive(Eq, Show)
-pub struct Warning { pub trouble: Trouble, pub grammar: str, pub line: u64 }
+pub struct Warning { pub trouble: Trouble, pub grammar: str, pub file: str, pub line: u64 }
 
 pub fn Warning.message(w: Warning) -> str {
-    let place = if w.line == 0 { "" } else { " (rule in line ${w.line})" }
+    let place = if w.line == 0 { "" } else { " (${w.file}:${w.line})" }
     match w.trouble {
         .Language => "no grammar for '${w.grammar}'",
         .Budget => "the grammar '${w.grammar}'$place has a regular expression that takes too long on this text",
@@ -49,27 +49,22 @@ pub fn Library.highlight(lib: Library, language: str, text: str) -> Highlighted 
     let ks = Kinds { text: kind("Text"), error: kind("Error"), other: kind("Other"), ignore: kind("Ignore") }
     if language.is_empty() || language == "text" { return Highlighted { lines: lines_of(text, [], ks.text), warning: .None } }
     let .Some(at) = find_grammar(lib, language) else {
-        let warning = Warning { trouble: .Language, grammar: language.clone(), line: 0 }
+        let warning = Warning { trouble: .Language, grammar: language.clone(), file: "", line: 0 }
         return Highlighted { lines: lines_of(text, [], ks.text), warning: .Some(move warning) }
     }
     let .Some(seed) = lib.seed else {
-        let warning = Warning { trouble: .Text, grammar: lib.grammars[at].name.clone(), line: 0 }
+        let warning = about(.Text, lib.grammars[at])
         return Highlighted { lines: lines_of(text, [], ks.text), warning: .Some(move warning) }
     }
     // Grammars know "\n" only. The result has the line breaks of the source.
     let plain = with_simple_breaks(text)
     let run = Run { steps: 0, max: STEPS_PER_BLOCK + STEPS_PER_BYTE * plain.len(), scratch: seed.scratch(), idle: .None }
     let pieces: Vec<Piece> = []
-    let stop: Option<Stop> = .None
+    let stop: Option<Warning> = .None
     run_whole(lib, at, "root", plain.view_of(), true, 0, ks, mut run, mut pieces) catch { e => { stop = .Some(move e) } }
-    if stop is .None && !fits(plain.view_of(), pieces) { stop = .Some(Stop { trouble: .Text, grammar: lib.grammars[at].name.clone(), line: 0 }) }
-    if stop is .Some(s) {
-        let warning = Warning { trouble: s.trouble, grammar: s.grammar.clone(), line: s.line }
-        return Highlighted { lines: lines_of(text, [], ks.text), warning: .Some(move warning) }
-    }
-    let warning: Option<Warning> = .None
-    if run.idle is .Some(s) { warning = .Some(Warning { trouble: s.trouble, grammar: s.grammar.clone(), line: s.line }) }
-    Highlighted { lines: lines_of(text, pieces, ks.text), warning: move warning }
+    if stop is .None && !fits(plain.view_of(), pieces) { stop = .Some(about(.Text, lib.grammars[at])) }
+    if stop is .Some(_) { return Highlighted { lines: lines_of(text, [], ks.text), warning: move stop } }
+    Highlighted { lines: lines_of(text, pieces, ks.text), warning: run.idle.clone() }
 }
 
 /// `\r\n` and a lone `\r` become `\n`.
@@ -93,7 +88,7 @@ priv fn fits(text: [u8], pieces: [Piece]) -> bool {
     at == text.len()
 }
 
-/// Cuts the source into lines and gives each part its kind. Only the source decides where a line ends.
+/// Cuts the source into lines and gives each part its kind. Only the source decides where a line ends: at `\n`, `\r\n` or a lone `\r`.
 priv fn lines_of(source: str, pieces: [Piece], plain: Kind) -> Vec<Vec<Token>> {
     let bytes: [u8] = source
     let lines: Vec<Vec<Token>> = []
@@ -103,10 +98,11 @@ priv fn lines_of(source: str, pieces: [Piece], plain: Kind) -> Vec<Vec<Token>> {
     // Counts as the pieces do: "\r\n" is one byte there.
     let seen: u64 = 0
     for i in 0..bytes.len() {
-        if !(bytes[i] == '\r' && i + 1 < bytes.len() && bytes[i + 1] == '\n') { seen += 1 }
+        let half = bytes[i] == '\r' && i + 1 < bytes.len() && bytes[i + 1] == '\n'
+        if !half { seen += 1 }
         let k = if piece < pieces.len() { pieces[piece].kind } else { plain }
-        let piece_ends = piece < pieces.len() && seen == pieces[piece].hi
-        let break_here = bytes[i] == '\n'
+        let piece_ends = !half && piece < pieces.len() && seen == pieces[piece].hi
+        let break_here = bytes[i] == '\n' || (bytes[i] == '\r' && !half)
         if piece_ends || break_here || i + 1 == bytes.len() {
             line.push(Token { kind: k, text: source[from..i + 1].clone() })
             from = i + 1

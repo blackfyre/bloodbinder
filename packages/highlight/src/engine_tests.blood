@@ -57,7 +57,7 @@ test "groups get their own kinds, and a group that took no part gives nothing" {
 test "named groups are counted after the others, as in .NET" {
     let g = made("a", "", r#"<state name="root"><rule pattern="(?&lt;n>a)(b)"><bygroups><token type="Keyword"/><token type="Name"/></bygroups></rule></state>"#)
     // Chroma gives group 1, `b`, to the first element. Its text then comes before `a`, so the block falls back to plain text.
-    assert plain_warning([g], "ab") == "the grammar 'a' (rule in line 1) does not keep the text"
+    assert plain_warning([g], "ab") == "the grammar 'a' (a.xml:1) does not keep the text"
 }
 
 test "a group inside a group may stand for a later one with the same text" {
@@ -67,11 +67,11 @@ test "a group inside a group may stand for a later one with the same text" {
 
 test "a text that a group leaves out makes the block plain" {
     let g = made("a", "", "<state name=\"root\">\n<rule pattern=\"(a)b(c)\"><bygroups><token type=\"Name\"/><token type=\"Name\"/></bygroups></rule></state>")
-    assert plain_warning([g], "abc") == "the grammar 'a' (rule in line 2) does not keep the text"
+    assert plain_warning([g], "abc") == "the grammar 'a' (a.xml:2) does not keep the text"
     let silent = made("a", "", r#"<state name="root"><rule pattern="a"/><rule pattern="b"><token type="Name"/></rule></state>"#)
-    assert plain_warning([silent], "bab") == "the grammar 'a' (rule in line 1) does not keep the text"
+    assert plain_warning([silent], "bab") == "the grammar 'a' (a.xml:1) does not keep the text"
     let ignored = made("a", "", r#"<state name="root"><rule pattern="a"><token type="Ignore"/></rule></state>"#)
-    assert plain_warning([ignored], "a") == "the grammar 'a' (rule in line 1) does not keep the text"
+    assert plain_warning([ignored], "a") == "the grammar 'a' (a.xml:1) does not keep the text"
 }
 
 test "states: push, pop, the same state again, and a pop inside push" {
@@ -138,7 +138,7 @@ test "a grammar takes states from another and can replace them" {
 test "the result has the line breaks of the source" {
     let g = made("a", "", r#"<state name="root"><rule pattern="a\nb"><token type="Name"/></rule><rule pattern="\n"><token type="Text"/></rule></state>"#)
     assert shown([g.clone()], "a\r\nb\r\n") == "Name:a\\r\\n / Name:b|Text:\\r\\n"
-    assert shown([g.clone()], "a\rb") == "Name:a\\rb"
+    assert shown([g.clone()], "a\rb") == "Name:a\\r / Name:b"
     assert shown([g], "") == ""
 }
 
@@ -152,7 +152,7 @@ test "no grammar and no language" {
     let lib = Library.load([small()])
     let unknown = lib.highlight("nosuch", "a\nb\nc")
     assert unknown.lines.len() == 3 && joined(unknown) == "a\nb\nc"
-    assert unknown.warning == .Some(Warning { trouble: .Language, grammar: "nosuch", line: 0 })
+    assert unknown.warning == .Some(Warning { trouble: .Language, grammar: "nosuch", file: "", line: 0 })
     assert lib.highlight("", "a").warning is .None
     assert lib.highlight("text", "a").warning is .None
     assert lib.find("S") == .Some("small")
@@ -162,26 +162,54 @@ test "a rule that never moves forward ends, keeps the text and gives a warning" 
     let still = made("a", "", "<state name=\"root\">\n<rule pattern=\"(?=a)\"><token type=\"Name\"/></rule><rule pattern=\"b\"><token type=\"Keyword\"/></rule></state>")
     let h = Library.load([still]).highlight("a", "aab")
     assert joined(h) == "aab" && h.lines[0][1].kind.name() == "Keyword"
-    assert h.warning == .Some(Warning { trouble: .Idle, grammar: "a", line: 2 })
-    // Two states that enter and leave each other: a few places are skipped, many use up the steps of the block.
-    let turns = made("a", "", r#"<state name="root"><rule><push state="b"/></rule></state><state name="b"><rule><pop depth="1"/></rule></state>"#)
-    let few = Library.load([turns.clone()]).highlight("a", "xyz")
-    assert joined(few) == "xyz"
-    assert few.warning == .Some(Warning { trouble: .Idle, grammar: "a", line: 0 })
-    assert plain_warning([turns], std.text.repeat("xyz\n", 100)) == "the grammar 'a' takes too many steps on this text"
+    assert h.warning == .Some(Warning { trouble: .Idle, grammar: "a", file: "a.xml", line: 2 })
+    // Two states that enter and leave each other, and a stack that only grows.
+    for rules in [r#"<state name="root"><rule><push state="b"/></rule></state><state name="b"><rule><pop depth="1"/></rule></state>"#, r#"<state name="root"><rule><push/></rule></state>"#] {
+        let text = std.text.repeat("xyz\n", 100)
+        let long = Library.load([made("a", "", rules)]).highlight("a", text)
+        assert joined(long) == text && long.lines.len() == 100
+        assert long.warning == .Some(Warning { trouble: .Idle, grammar: "a", file: "a.xml", line: 0 })
+    }
 }
 
-test "a stack that only grows ends at the limit of steps" {
-    let g = made("a", "", r#"<state name="root"><rule><push/></rule></state>"#)
-    assert plain_warning([g], std.text.repeat("x", 100)) == "the grammar 'a' takes too many steps on this text"
+test "states that pass on without taking text are no loop" {
+    let g = made("a", "", r#"<state name="root"><rule pattern="\("><token type="Punctuation"/><push/></rule><rule pattern="(?=;)"><push state="end"/></rule></state>
+        <state name="end"><rule pattern=";"><token type="Operator"/><pop depth="1"/></rule></state>"#)
+    assert shown([g], "((;;") == "Punctuation:((|Operator:;;"
+    // A hundred open states end one after the other in the same place.
+    let deep = made("a", "", r#"<state name="root"><rule pattern="x"><token type="Name"/></rule><rule pattern="\("><token type="Punctuation"/><push state="in"/></rule></state>
+        <state name="in"><rule pattern="\("><token type="Punctuation"/><push/></rule><rule><pop depth="1"/></rule></state>"#)
+    let open = std.text.repeat("(", 100)
+    assert shown([deep], "${open}x") == "Punctuation:$open|Name:x"
+}
+
+test "a block has a limit of steps" {
+    // Each character takes 201 steps.
+    let rules = r#"<state name="root"><rule><push state="s0"/></rule></state><state name="s200"><rule pattern="x"><token type="Name"/><pop depth="201"/></rule></state>"#
+    for i in 0..200 { rules.push("<state name=\"s$i\"><rule><push state=\"s${i + 1}\"/></rule></state>") }
+    let g = made("a", "", rules)
+    assert shown([g.clone()], "xx") == "Name:xx"
+    assert plain_warning([g], std.text.repeat("x", 1000)) == "the grammar 'a' takes too many steps on this text"
+}
+
+test "a warning names the file that has the rule" {
+    let base = made("base", "", "<state name=\"root\">\n<rule pattern=\"(a+)+b\"><token type=\"Name\"/></rule></state>")
+    let g = made("a", "", r#"<import lexer="base"/>"#)
+    assert plain_warning([g, base], std.text.repeat("a", 60)) == "the grammar 'a' (base.xml:2) has a regular expression that takes too long on this text"
+}
+
+test "combined states with similar names stay apart" {
+    let g = made("a", "", r##"<state name="root"><rule pattern="1"><token type="Text"/><combined state="a+b" state="c"/></rule><rule pattern="2"><token type="Text"/><combined state="a" state="b+c"/></rule></state>
+        <state name="a+b"><rule pattern="x"><token type="Keyword"/></rule></state><state name="c"/><state name="a"><rule pattern="x"><token type="Operator"/></rule></state><state name="b+c"/>"##)
+    assert shown([g], "2x") == "Text:2|Operator:x"
 }
 
 test "an expression that uses up its budget is not taken for one that does not fit" {
     let g = made("a", "", "<state name=\"root\">\n<rule pattern=\"(a+)+b\"><token type=\"Name\"/></rule><rule pattern=\"a\"><token type=\"Keyword\"/></rule></state>")
     assert shown([g.clone()], "aab") == "Name:aab"
-    assert plain_warning([g], std.text.repeat("a", 60)) == "the grammar 'a' (rule in line 2) has a regular expression that takes too long on this text"
+    assert plain_warning([g], std.text.repeat("a", 60)) == "the grammar 'a' (a.xml:2) has a regular expression that takes too long on this text"
     let words = made("a", "", r#"<state name="root"><rule words="a" suffix="(?=(?:a+)+b)"><token type="Name"/></rule></state>"#)
-    assert plain_warning([words], std.text.repeat("a", 60)) == "the grammar 'a' (rule in line 1) has a regular expression that takes too long on this text"
+    assert plain_warning([words], std.text.repeat("a", 60)) == "the grammar 'a' (a.xml:1) has a regular expression that takes too long on this text"
 }
 
 test "grammars that use each other for ever are plain text" {

@@ -68,4 +68,6 @@ ABNF, Angular2, ANTLR, ApacheConf, APL, AppleScript, Batchfile, BNF, Brainfuck, 
 - A look-behind such as `(?<=:\s*)` has no end to its width, which Blood refuses. For blanks, digits and word characters the engine takes up to
   50 of them. SCSS, G-code, Swift and, through SCSS, Astro load only because of this. After more than 50 such characters in a row the rule can decide differently.
 - `\w` and `\b` differ for a few characters outside ASCII, such as `²`. This comes from reading both engines; no test file shows it.
+- Where the states of a grammar take turns without moving forward, Chroma skips a character after 1,000 rounds. We skip it when the first round is
+  complete, and give a warning. No test file reaches this.
 - A block that reaches a limit, or whose grammar would lose text, is plain text with a warning. Chroma has no such limits.

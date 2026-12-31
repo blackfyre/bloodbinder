@@ -17,14 +17,32 @@ test "a faulty grammar names the file, the line and the reason" {
     assert fault(r#"<state name="root"><rule><include state="b"/></rule></state>"#) == "g.xml:3: includes the state 'b', which does not exist"
     assert fault(r#"<state name="root"><rule pattern="a"><usingself state="b"/></rule></state>"#) == "g.xml:3: uses the state 'b', which does not exist"
     assert fault(r#"<state name="root"><rule pattern="a"><using lexer="b"/></rule></state>"#) == "g.xml:3: uses the grammar 'b', which is not there"
-    assert fault(r#"<import lexer="b"/>"#) == "g.xml:1: imports the grammar 'b', which is not there"
-    assert fault(r#"<import lexer="g"/>"#) == "g.xml:1: grammars import each other in a circle"
+    assert fault(r#"<import lexer="b"/>"#) == "g.xml:3: imports the grammar 'b', which is not there"
+    assert fault(r#"<import lexer="g"/>"#) == "g.xml:3: grammars import each other in a circle, or more than 100 times"
     assert fault(r#"<state name="other"/>"#) == "g.xml:1: expected a state with the name 'root'"
-    assert fault(r#"<state name="root"><rule><include state="a"/></rule></state><state name="a"><rule><include state="root"/></rule></state>"#) == "g.xml:1: the state 'root' includes itself"
+    assert fault(r#"<state name="root"><rule><include state="a"/></rule></state><state name="a"><rule><include state="root"/></rule></state>"#) == "g.xml:3: the state 'root' includes itself, or states more than 100 deep"
     assert fault(r#"<state name="root"><rule pattern="(a)(b)"><bygroups><token type="Name"/></bygroups></rule></state>"#) == "g.xml:3: the rule has 2 groups and 1 token elements for them"
     assert fault(r#"<state name="root"><rule pattern="a"><token type="Nam"/></rule></state>"#) == "g.xml:3: unknown token type 'Nam'"
     assert fault(r#"<state name="root"><rule pattern="a"><tokens/></rule></state>"#) == "g.xml:3: unknown element <tokens> in <rule>"
     assert fault(r#"<state name="root"><rule words="a" suffix="b"><token type="Name"/></rule></state>"#) == "g.xml:3: 'prefix' and 'suffix' may only look at the text, not match a part of it"
+}
+
+test "a prefix with an escape of several bytes, a pattern that closes the engine's own group, and an empty <combined> are faults" {
+    assert fault(r#"<state name="root"><rule words="a" prefix="\é"><token type="Name"/></rule></state>"#).starts_with("g.xml:3: 'prefix' and")
+    assert fault(r#"<state name="root"><rule pattern="a)|(?:b"><token type="Name"/></rule></state>"#).starts_with("g.xml:3: the regular expression is refused: ")
+    assert fault(r#"<state name="root"><rule pattern="a"><combined/></rule></state>"#) == "g.xml:3: <combined> needs the attribute 'state'"
+}
+
+test "states that include each other many times over load at once" {
+    let rules = "<state name=\"root\"><rule><include state=\"s0\"/></rule></state>"
+    for i in 0..60 { rules.push("<state name=\"s$i\"><rule><include state=\"s${i + 1}\"/></rule><rule><include state=\"s${i + 1}\"/></rule></state>") }
+    rules.push("<state name=\"s60\"><rule pattern=\"a\"><token type=\"Name\"/></rule></state>")
+    assert fault(rules) == ""
+}
+
+test "the line of a delegate that is not there" {
+    let lib = Library.load([Source { file: "d.xml", text: "<lexer><config><name>d</name>\n<delegate>nosuch</delegate></config><rules><state name=\"root\"/></rules></lexer>" }])
+    assert lib.faults[0].line == 2
 }
 
 test "a file that is no grammar is a fault" {

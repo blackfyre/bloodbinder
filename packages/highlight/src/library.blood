@@ -41,6 +41,7 @@ priv struct Grammar {
     priv ignore_case: bool,
     priv end_line: bool,
     priv delegate: str,
+    priv delegate_line: u64,
     priv rules: Vec<Rule>,
     priv states: Vec<Vec<u64>>,
     priv state_ids: Map<str, u64>,
@@ -139,7 +140,7 @@ priv fn find_grammar(lib: Library, language: str) -> Option<u64> {
 
 priv fn missing(lib: Library, g: Grammar) -> Option<BadGrammar> {
     if !g.delegate.is_empty() && find_grammar(lib, g.delegate) is .None {
-        return .Some(BadGrammar { file: g.file.clone(), line: 1, why: "uses the grammar '${g.delegate}', which is not there" })
+        return .Some(BadGrammar { file: g.file.clone(), line: g.delegate_line, why: "uses the grammar '${g.delegate}', which is not there" })
     }
     for r in g.rules {
         if missing_in(lib, r.emit) is .Some(name) {
@@ -160,17 +161,23 @@ priv fn missing_in(lib: Library, e: Emit) -> Option<str> {
     .None
 }
 
+/// Imports of a grammar, counted with the imports of what it imports.
+priv const MAX_IMPORTS: u64 = 100
+
 /// The states of a grammar, on top of those of the grammars that it imports.
-priv fn merge(all: [RawGrammar], at: u64, depth: u64, mut out: Vec<RawState>) fails { BadGrammar } {
+priv fn merge(all: [RawGrammar], at: u64, mut count: u64, mut out: Vec<RawState>) fails { BadGrammar } {
     let g: view RawGrammar = all[at]
-    if depth > 8 { fail BadGrammar { file: g.file.clone(), line: 1, why: "grammars import each other in a circle" } }
-    for name in g.imports {
-        let from: Option<u64> = .None
-        for i in 0..all.len() { if all[i].name == name || all[i].aliases.contains(name) { from = .Some(i) } }
-        let .Some(i) = from else {
-            fail BadGrammar { file: g.file.clone(), line: 1, why: "imports the grammar '$name', which is not there" }
+    for i in 0..g.imports.len() {
+        let name = g.imports[i].0
+        let line = g.imports[i].1
+        count += 1
+        if count > MAX_IMPORTS {
+            fail BadGrammar { file: g.file.clone(), line, why: "grammars import each other in a circle, or more than $MAX_IMPORTS times" }
         }
-        merge(all, i, depth + 1, mut out)?
+        let from: Option<u64> = .None
+        for j in 0..all.len() { if all[j].name == name || all[j].aliases.contains(name) { from = .Some(j) } }
+        let .Some(j) = from else { fail BadGrammar { file: g.file.clone(), line, why: "imports the grammar '$name', which is not there" } }
+        merge(all, j, mut count, mut out)?
     }
     for s in g.states { put_state(mut out, s.clone()) }
 }
@@ -178,10 +185,12 @@ priv fn merge(all: [RawGrammar], at: u64, depth: u64, mut out: Vec<RawState>) fa
 priv fn build(all: [RawGrammar], at: u64) -> Grammar fails { BadGrammar } {
     let raw: view RawGrammar = all[at]
     let states: Vec<RawState> = []
-    merge(all, at, 0, mut states)?
+    let count: u64 = 0
+    merge(all, at, mut count, mut states)?
     let g = Grammar {
         file: raw.file.clone(), name: raw.name.clone(), aliases: raw.aliases.clone(), files: raw.files.clone(), priority: raw.priority,
-        ignore_case: raw.ignore_case, end_line: raw.end_line, delegate: raw.delegate.clone(), rules: [], states: [], state_ids: Map.new(),
+        ignore_case: raw.ignore_case, end_line: raw.end_line, delegate: raw.delegate.clone(),
+        delegate_line: raw.delegate_line, rules: [], states: [], state_ids: Map.new(),
     }
     for i in 0..states.len() { g.state_ids.insert(states[i].name.clone(), i) }
     if !g.state_ids.contains("root") { fail BadGrammar { file: raw.file.clone(), line: 1, why: "expected a state with the name 'root'" } }
@@ -202,8 +211,10 @@ priv fn build(all: [RawGrammar], at: u64) -> Grammar fails { BadGrammar } {
     }
     for i in 0..direct.len() {
         let flat: Vec<u64> = []
-        if !flatten(direct, i, 0, mut flat) {
-            fail BadGrammar { file: raw.file.clone(), line: 1, why: "the state '${states[i].name}' includes itself" }
+        let marks: Map<u64, bool> = Map.new()
+        if !flatten(direct, i, 0, mut marks, mut flat) {
+            let why = "the state '${states[i].name}' includes itself, or states more than $MAX_INCLUDES deep"
+            fail BadGrammar { file: raw.file.clone(), line: states[i].line, why }
         }
         g.states.push(move flat)
     }
@@ -218,7 +229,8 @@ priv fn build(all: [RawGrammar], at: u64) -> Grammar fails { BadGrammar } {
                 _ => (),
             }
             if joined.is_empty() { continue }
-            let name = "+${std.text.join(joined, "+")}"
+            // XML cannot hold this character, so no other name is the same.
+            let name = "\0${std.text.join(joined, "\0")}"
             if !g.state_ids.contains(name) {
                 let flat: Vec<u64> = []
                 for s in joined {
@@ -246,15 +258,21 @@ priv fn no_state(r: RawRule, state: str) -> BadGrammar {
     BadGrammar { file: r.file.clone(), line: r.line, why: "includes the state '$state', which does not exist" }
 }
 
-/// False when a state includes itself, directly or through others.
-priv fn flatten(direct: [Vec<Part>], state: u64, depth: u64, mut out: Vec<u64>) -> bool {
-    if depth > direct.len() { return false }
+priv const MAX_INCLUDES: u64 = 100
+
+/// False when a state includes itself, directly or through others. A state counts once in the result: the first rule that fits wins, so
+/// a repetition changes nothing. `marks` has true for a state that is being read and false for one that is done.
+priv fn flatten(direct: [Vec<Part>], state: u64, depth: u64, mut marks: Map<u64, bool>, mut out: Vec<u64>) -> bool {
+    if depth > MAX_INCLUDES { return false }
+    if marks.lookup(state) is .Some(open) { return !open }
+    marks.insert(state, true)
     for p in direct[state] {
         match p {
             .Rule(r) => out.push(r),
-            .State(s) => if !flatten(direct, s, depth + 1, mut out) { return false },
+            .State(s) => if !flatten(direct, s, depth + 1, mut marks, mut out) { return false },
         }
     }
+    marks.insert(state, false)
     true
 }
 
@@ -271,7 +289,11 @@ priv fn missing_state(g: Grammar, e: Emit) -> Option<str> {
 
 priv fn compile(raw: RawGrammar, r: RawRule, pattern: str) -> regex.PcreMatcher fails { BadGrammar } {
     let options = regex.PcreOptions { case_insensitive: raw.ignore_case, multi_line: !raw.one_line, dot_all: raw.dot_all }
-    regex.compile_pcre_with("\\G(?:${translate(pattern)})", options) catch {
+    let .Some(text) = translate(pattern) else {
+        let why = "expected brackets in pairs, and in a character class at most $MAX_CLASSES classes in each other, with `-[...]` at its end"
+        fail BadGrammar { file: r.file.clone(), line: r.line, why: "the regular expression is refused: $why" }
+    }
+    regex.compile_pcre_with("\\G(?:$text)", options) catch {
         regex.Refused { why, .. } => fail BadGrammar { file: r.file.clone(), line: r.line, why: "the regular expression is refused: $why" }
     }
 }

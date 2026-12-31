@@ -18,6 +18,7 @@ if [ ! -d "$folder" ]; then
   echo "$sha256  $part/chroma.tar.gz" | sha256sum -c - >&2
   tar -xzf "$part/chroma.tar.gz" -C "$part" --no-same-owner
   mv "$part/chroma-$version" "$folder"
+  rm -rf "$part"
 fi
 cd "$here/tools/chroma"
 mkdir -p out

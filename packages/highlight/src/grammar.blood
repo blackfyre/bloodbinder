@@ -40,7 +40,7 @@ priv enum Test {
 /// A rule as the file has it.
 priv struct RawRule { priv file: str, priv line: u64, priv when: Test, priv emit: Emit, priv moves: Vec<Move> }
 
-priv struct RawState { priv name: str, priv rules: Vec<RawRule> }
+priv struct RawState { priv name: str, priv line: u64, priv rules: Vec<RawRule> }
 
 priv struct RawGrammar {
     priv file: str,
@@ -53,7 +53,9 @@ priv struct RawGrammar {
     priv one_line: bool,
     priv end_line: bool,
     priv delegate: str,
-    priv imports: Vec<str>,
+    priv delegate_line: u64,
+    /// The names of grammars, with their lines.
+    priv imports: Vec<(str, u64)>,
     priv states: Vec<RawState>,
 }
 
@@ -222,7 +224,10 @@ priv fn read_moves(n: Node, file: str, mut out: Vec<Move>) -> bool fails { BadGr
             }
             out.push(Move.Pop { count })
         }
-        "combined" => out.push(Move.Join { states: attrs_named(n, "state") }),
+        "combined" => {
+            let _ = need_attr(n, "state", file)?
+            out.push(Move.Join { states: attrs_named(n, "state") })
+        }
         "mutators" => {
             for i in 0..n.inner.len() {
                 let c: view Node = n.inner[i]
@@ -282,7 +287,7 @@ priv fn read_grammar(source: Source) -> RawGrammar fails { BadGrammar } {
     let tree = read_tree(source)?
     let g = RawGrammar {
         file: file.clone(), name: "", aliases: [], files: [], priority: 1.0, ignore_case: false, dot_all: false,
-        one_line: false, end_line: false, delegate: "", imports: [], states: [],
+        one_line: false, end_line: false, delegate: "", delegate_line: 0, imports: [], states: [],
     }
     for i in 0..tree.inner.len() {
         let part: view Node = tree.inner[i]
@@ -299,7 +304,7 @@ priv fn read_grammar(source: Source) -> RawGrammar fails { BadGrammar } {
                     "dot_all" => { g.dot_all = on }
                     "not_multiline" => { g.one_line = on }
                     "ensure_nl" => { g.end_line = on }
-                    "delegate" => { g.delegate = value }
+                    "delegate" => { g.delegate = value; g.delegate_line = c.line }
                     "priority" => {
                         let p = std.num.parse_f64(value) catch {
                             _ => fail BadGrammar { file: file.clone(), line: c.line, why: "<priority> needs a number" }
@@ -315,9 +320,9 @@ priv fn read_grammar(source: Source) -> RawGrammar fails { BadGrammar } {
             for j in 0..part.inner.len() {
                 let s: view Node = part.inner[j]
                 if s.tag == "import" {
-                    g.imports.push(need_attr(s, "lexer", file)?)
+                    g.imports.push((need_attr(s, "lexer", file)?, s.line))
                 } else if s.tag == "state" {
-                    let state = RawState { name: need_attr(s, "name", file)?, rules: [] }
+                    let state = RawState { name: need_attr(s, "name", file)?, line: s.line, rules: [] }
                     for k in 0..s.inner.len() {
                         let r: view Node = s.inner[k]
                         if r.tag != "rule" { fail BadGrammar { file: file.clone(), line: r.line, why: "unknown element <${r.tag}> in <state>" } }

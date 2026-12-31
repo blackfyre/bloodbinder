@@ -18,15 +18,25 @@ fn stem(name: str) -> str {
     name[0..at].clone()
 }
 
-fn samples_in(folder: str, language: str, mut out: Vec<Sample>) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+/// Reads a file, and names it when that fails.
+fn read(path: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    try { std.sys.Fs.read_text(path)? } catch {
+        e => {
+            std.sys.Stdio.eprintln("error: $path: expected a file of UTF-8 text")
+            fail e
+        }
+    }
+}
+
+fn samples_in(folder: str, language: str, mut out: Vec<Sample>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
     for entry in std.sys.Fs.list(folder)? {
         if !entry.name.ends_with(".actual") { continue }
         let base = entry.name[0..entry.name.len() - 7].clone()
         out.push(Sample {
             name: if language.is_empty() { base.clone() } else { "$language/$base" },
             language: if language.is_empty() { stem(base) } else { language.clone() },
-            source: std.sys.Fs.read_text("$folder/$base.actual")?,
-            expected: std.sys.Fs.read_text("$folder/$base.expected")?,
+            source: read("$folder/$base.actual")?,
+            expected: read("$folder/$base.expected")?,
         })
     }
 }
@@ -104,7 +114,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std
     let sources: Vec<highlight.Source> = []
     for entry in std.sys.Fs.list(grammars)? {
         if entry.name.ends_with(".xml") {
-            sources.push(highlight.Source { file: entry.name.clone(), text: std.sys.Fs.read_text("$grammars/${entry.name}")? })
+            sources.push(highlight.Source { file: entry.name.clone(), text: read("$grammars/${entry.name}")? })
         }
     }
     sources.sort_by { (a: highlight.Source, b: highlight.Source) -> Ordering => a.file.cmp(b.file) }

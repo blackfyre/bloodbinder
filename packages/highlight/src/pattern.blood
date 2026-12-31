@@ -1,8 +1,12 @@
 /// Chroma's patterns are written for a .NET-style engine. This file rewrites the parts that Blood's `regex` reads in another way.
 namespace highlight
 
+priv const MAX_CLASSES: u64 = 8
+
 /// The end of the character class that opens at `from`: the offset after its `]`, and where a subtraction `-[...]` begins in it.
-priv fn class_end(text: [u8], from: u64) -> Option<(u64, Option<u64>)> {
+/// `None` when it has no end, or when something follows the subtraction, which .NET refuses too.
+priv fn class_end(text: [u8], from: u64, depth: u64 = 1) -> Option<(u64, Option<u64>)> {
+    if depth > MAX_CLASSES { return .None }
     let at = from + 1
     if at < text.len() && text[at] == '^' { at += 1 }
     let first = at
@@ -11,9 +15,9 @@ priv fn class_end(text: [u8], from: u64) -> Option<(u64, Option<u64>)> {
         if b == '\\' { at += 2; continue }
         if b == ']' && at > first { return .Some((at + 1, .None)) }
         if b == '-' && at > first && at + 1 < text.len() && text[at + 1] == '[' {
-            let .Some((inner, _)) = class_end(text, at + 1) else { return .None }
-            // A subtraction is the last thing in its class. Anything else is an error in .NET, so read it as plain characters.
-            if inner < text.len() && text[inner] == ']' { return .Some((inner + 1, .Some(at))) }
+            let .Some((inner, _)) = class_end(text, at + 1, depth + 1) else { return .None }
+            if inner >= text.len() || text[inner] != ']' { return .None }
+            return .Some((inner + 1, .Some(at)))
         }
         at += 1
     }
@@ -64,7 +68,8 @@ priv fn is_small(text: [u8], from: u64, to: u64) -> bool {
 
 /// Blood's engine needs an end to the width of a look-behind. `(?<=:[ \t]*)` becomes `(?<=:[ \t]{0,50})`, which differs only after
 /// more than 50 such characters. A repetition of anything else stays, and is then refused: `.*` can well reach further.
-priv fn translate(pattern: str) -> str {
+/// The result is `None` for a pattern whose brackets do not match.
+priv fn translate(pattern: str) -> Option<str> {
     let text: [u8] = pattern
     let out = std.bytes.Bytes.with_capacity(text.len() + 8)
     let at: u64 = 0
@@ -86,8 +91,8 @@ priv fn translate(pattern: str) -> str {
             }
             at += 2
         } else {
-            let class: Option<(u64, Option<u64>)> = if b == '[' { class_end(text, at) } else { .None }
-            if class is .Some(found) {
+            if b == '[' {
+                let .Some(found) = class_end(text, at) else { return .None }
                 put_class(mut out, text, at, found.0, found.1)
                 at = found.0
             } else {
@@ -96,7 +101,9 @@ priv fn translate(pattern: str) -> str {
                     let rest: [u8] = text[at..]
                     if behind == 0 && rest.len() > 3 && rest[1] == '?' && rest[2] == '<' && (rest[3] == '=' || rest[3] == '!') { behind = depth }
                 }
-                if b == ')' && depth > 0 {
+                if b == ')' {
+                    // It would close the group that the engine puts around every pattern.
+                    if depth == 0 { return .None }
                     if depth == behind { behind = 0 }
                     depth -= 1
                 }
@@ -111,7 +118,9 @@ priv fn translate(pattern: str) -> str {
             at += 1
         }
     }
-    out.to_str() ?? pattern.clone()
+    if depth != 0 { return .None }
+    let rewritten = out.to_str() ?? return .None
+    .Some(rewritten)
 }
 
 /// Whether a prefix or suffix of a word list only looks at the text around the word: `\b`, `^`, `$` and look-around.
@@ -121,7 +130,9 @@ priv fn takes_no_text(pattern: str) -> bool {
     while at < text.len() {
         let b = text[at]
         if b == '\\' {
-            if at + 1 >= text.len() || !"bBAzZG".contains(pattern[at + 1..at + 2]) { return false }
+            if at + 1 >= text.len() { return false }
+            let c = text[at + 1]
+            if !(c == 'b' || c == 'B' || c == 'A' || c == 'z' || c == 'Z' || c == 'G') { return false }
             at += 2
             // `\b?` always fits.
             if at < text.len() && text[at] == '?' { at += 1 }
@@ -136,7 +147,9 @@ priv fn takes_no_text(pattern: str) -> bool {
             while at < text.len() {
                 if text[at] == '\\' { at += 2; continue }
                 if text[at] == '[' {
-                    if class_end(text, at) is .Some(found) { at = found.0; continue }
+                    let .Some(found) = class_end(text, at) else { return false }
+                    at = found.0
+                    continue
                 }
                 if text[at] == '(' {
                     depth += 1
