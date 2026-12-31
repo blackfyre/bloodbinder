@@ -1,10 +1,11 @@
 # Runs all checks once for each change: for a pull request, and for main after a merge. The rule that protects main asks only for the job `check`.
 # There is no cache on purpose: nothing that a pull request leaves can reach another run.
-# The part "workflow" of tools/check.sh reads this file and refuses it when a part or a group of cases is missing.
+# The part "workflow" of tools/check.sh compares this file with the text in tools/check-workflow.pl: an edit here needs the same edit there.
 name: check
 
 on:
   pull_request:
+    branches: [main]
   push:
     branches: [main]
 

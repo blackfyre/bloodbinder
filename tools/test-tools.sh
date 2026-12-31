@@ -5,7 +5,7 @@
 # shellcheck disable=SC2059,SC2329 # the text to print holds the line breaks; functions are called by name
 set -eu
 # Each group with the number of its cases, written down so that a case that never ran is noticed.
-groups='sources:25 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:7 trial:23'
+groups='sources:28 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:7 trial:23'
 names=$(for group in $groups; do printf '%s ' "${group%:*}"; done)
 [ "${1:-}" != --list ] || { echo "$names"; exit 0; }
 # shellcheck disable=SC2086 # one word per group
@@ -65,14 +65,17 @@ runs sources && {
   expect 'imports accepts the names of packages in text and comments' 0 'source files' perl "$root/tools/check-imports.pl" "$work/text"
   mistake imports "package 'http' is not on the list" "sed -i 's/deps: \[/&Dep { name: \"http\", source: .Blood }, /' package.blood"
   mistake imports 'could not read the name' "sed -i 's/deps: \[/&Dep { source: .Git { url: \"x\" }, name: \"http\" }, /' package.blood"
+  expect 'workflow accepts the file as it is' 0 'runs every part and every group of cases once' "$root/tools/check.sh" workflow
   mistake workflow "part 'chroma': expected it in exactly one job, got 0" "sed -i 's/ chroma / /' .github/workflows/check.yml"
   mistake workflow "group 'trial': expected it in exactly one job, got 0" "sed -i 's/ trial\$//' .github/workflows/check.yml"
-  mistake workflow "job 'check': expected needs: [parts, cases]" "sed -i 's/needs: .*/needs: [parts]/' .github/workflows/check.yml"
-  mistake workflow "job 'check': expected if: always()" "sed -i '/if: always()/d' .github/workflows/check.yml"
-  mistake workflow 'continue-on-error' "sed -i 's/fail-fast: false/&\n    continue-on-error: true/' .github/workflows/check.yml"
-  mistake workflow 'expected only the right to read' "sed -i 's/contents: read/contents: write/' .github/workflows/check.yml"
-  mistake workflow 'expected no rights, secrets or cache in a job' "sed -i 's/fail-fast: false/&\n    permissions: write-all/' .github/workflows/check.yml"
-  mistake workflow 'expected no pull_request_target' "sed -i 's/^  pull_request:/  pull_request_target:/' .github/workflows/check.yml"
+  mistake workflow "expected 'needs: [parts, cases]'" "sed -i 's/needs: .*/needs: [parts]/' .github/workflows/check.yml"
+  mistake workflow "expected 'if: always()'" "sed -i '/if: always()/d' .github/workflows/check.yml"
+  mistake workflow "got 'if: github.event_name" "sed -i \"/name: Expect that/a\\        if: github.event_name == 'push'\" .github/workflows/check.yml"
+  mistake workflow "got 'continue-on-error: true'" "sed -i 's/fail-fast: false/&\n    continue-on-error: true/' .github/workflows/check.yml"
+  mistake workflow "got 'exclude: [{ parts: look }]'" "sed -i 's/fail-fast: false/&\n      exclude: [{ parts: look }]/' .github/workflows/check.yml"
+  mistake workflow "got 'contents: write'" "sed -i 's/contents: read/contents: write/' .github/workflows/check.yml"
+  mistake workflow "got 'pull_request_target:'" "sed -i 's/^  pull_request:/  pull_request_target:/' .github/workflows/check.yml"
+  mistake workflow "another name than that of the job 'check'" "sed -i 's/^  files:/  check:/' .github/workflows/release.yml"
 } > "$work/sources.out" &
 runs build && {
   mistake check 'type_mismatch' "echo 'pub const WRONG: str = 1' >> src/main.blood"
