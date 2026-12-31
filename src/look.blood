@@ -6,173 +6,17 @@ pub struct Style { pub address: str, pub text: str }
 
 /// `theme` is that of the site, if it has one.
 pub fn style(theme: Option<highlight.Theme>) -> Style {
-    let own = highlight.Source { file: "built-in/theme.txt", text: THEME }
+    let own = highlight.Source { file: "built-in/style/theme.txt", text: file("theme.txt") }
     let colours = if theme is .Some(t) { t.css() } else {
         // A test reads this theme, so it is never at fault.
         try { highlight.Theme.read(own)?.css() } catch { bad => "/* ${bad.file}:${bad.faults[0].line}: ${bad.faults[0].why} */\n" }
     }
-    let text = "$STYLE$colours"
+    let text = "${file("style.css")}$colours"
     Style { address: "/style-${std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(text)))[0..12]}.css", text }
 }
 
-priv const THEME: str = "# class     light    dark
-background  #f6f7f9  #1b1e24
-marked      #fdf0c4  #3a3520
-text        #1f2328  #e2e5ea
-comment     #59636e  #a3acb8
-keyword     #a0111f  #ff9a92
-string      #0a3069  #a5d6ff
-number      #0550ae  #85c5ff
-type        #7a3e00  #ffbd86
-function    #6639ba  #d9b3ff
-property    #116329  #82e08d
-variable    #1f2328  #e2e5ea
-operator    #59636e  #b9c2cd
-inserted    #116329  #82e08d
-deleted     #a0111f  #ff9a92
-"
-
-/// Lengths are in rem, so that everything grows with the size of text that a reader has set, and the layout changes with it.
-priv const STYLE: str = r##":root {
-  color-scheme: light dark;
-  --page: #ffffff; --soft: #f1f3f5; --line: #d3d8de; --text: #1f2328; --quiet: #59636e; --link: #0b57a4;
-  --note: #0b57a4; --tip: #1a6b32; --important: #6639ba; --warning: #7d4e00; --caution: #b3202c;
-  --mono: ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+/// The file `name` in `built-in/style`. A test reads each that is used here, so it is there.
+priv fn file(name: str) -> str {
+    for f in built_in.look() { if f.path == "style/$name" { return f.text.clone() } }
+    ""
 }
-@media screen and (prefers-color-scheme: dark) {
-  :root {
-    --page: #14161a; --soft: #23272e; --line: #3b414b; --text: #dde1e6; --quiet: #a3acb8; --link: #8fbdf3;
-    --note: #8fbdf3; --tip: #82d08f; --important: #cdaaff; --warning: #e6b450; --caution: #ff9a92;
-  }
-}
-
-/* The page */
-*, ::before, ::after { box-sizing: border-box }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100% }
-body { margin: 0; background: var(--page); color: var(--text); font: 1rem/1.65 system-ui, sans-serif; overflow-wrap: break-word }
-a { color: var(--link); text-underline-offset: .15em }
-a:hover { text-decoration-thickness: .15em }
-:focus-visible { outline: .1875rem solid var(--link); outline-offset: .125rem }
-.skip { position: absolute; inset-inline-start: 1rem; top: 0; padding: .5rem 1rem; background: var(--page) }
-.skip:not(:focus) { clip-path: inset(50%); height: 1px; width: 1px; padding: 0; overflow: hidden }
-.header, .layout, .footer { max-width: 80rem; margin-inline: auto; padding: 1rem }
-.header { font-weight: 600 }
-.header a { color: inherit; text-decoration: none }
-.header a:hover { text-decoration: underline }
-.footer { margin-top: 3rem; color: var(--quiet); font-size: .875rem }
-.layout { padding-block: 0 }
-
-/* Navigation and contents: closed above the text on a narrow screen, open beside it on a wide one */
-.navigation, .contents { font-size: .9375rem; line-height: 1.4; border-top: 1px solid var(--line) }
-main { padding-top: 1.25rem; border-top: 1px solid var(--line) }
-.navigation summary, .contents summary { padding: .75rem 0; cursor: pointer }
-.navigation ul, .contents ul { margin: 0; padding: 0; list-style: none }
-.navigation details > ul, .contents details > ul { padding-bottom: 1rem }
-.navigation ul ul, .contents ul ul { padding-inline-start: 1rem }
-.navigation li a, .contents li a { display: block; padding: .3125rem .625rem; color: inherit; text-decoration: none }
-.navigation li a:hover, .contents li a:hover { text-decoration: underline }
-.navigation [aria-current] { font-weight: 600; border-inline-start: .1875rem solid var(--link); padding-inline-start: .4375rem }
-@media (min-width: 56rem) {
-  .header, .layout, .footer { padding-inline: 1.5rem }
-  .layout { display: grid; justify-content: start; grid-template: "navigation contents" auto "navigation main" 1fr / auto minmax(0, 44rem) }
-  .navigation, .contents, main { border-top: 0 }
-  .navigation { grid-area: navigation; width: 17rem; padding-inline-end: 2rem }
-  .contents { grid-area: contents }
-  main { grid-area: main }
-  /* These parts scroll, so an outline outside the link would be cut off. */
-  .navigation a:focus-visible, .contents a:focus-visible { outline-offset: -.1875rem }
-  .navigation { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto }
-}
-@media (min-width: 75rem) {
-  .layout { grid-template: "navigation main contents" auto / auto minmax(0, 44rem) auto }
-  .contents { width: 16rem; padding-inline-start: 2.5rem; position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto }
-}
-/* A browser that cannot do this keeps both closed, and they open as on a narrow screen. */
-@supports selector(::details-content) {
-  @media (min-width: 56rem) {
-    .navigation summary { display: none }
-    .navigation details::details-content { content-visibility: visible }
-    .navigation details > ul { padding-top: 1rem }
-  }
-  @media (min-width: 75rem) {
-    .contents summary { display: none }
-    .contents details::details-content { content-visibility: visible }
-    .contents::before { content: attr(aria-label); display: block; padding: 1.25rem .625rem .3125rem; font-weight: 600 }
-  }
-}
-.path { margin: 0 0 .75rem; padding: 0; list-style: none; color: var(--quiet); font-size: .875rem }
-.path li { display: inline }
-.path li:not(:last-child)::after { content: " / " }
-.path a { color: inherit }
-.dates { margin: 0 0 .5rem; color: var(--quiet); font-size: .875rem }
-time { white-space: nowrap }
-.dates > * { margin-inline-end: 1rem }
-.list { padding: 0; list-style: none }
-.list li { padding-block: .75rem; border-top: 1px solid var(--line) }
-.list p { margin: .25rem 0 0; color: var(--quiet) }
-.list time { margin-inline-start: .5rem; color: var(--quiet); font-size: .875rem }
-
-/* What Markdown gives */
-h1, h2, h3, h4, h5, h6 { margin: 2rem 0 .75rem; line-height: 1.25; text-wrap: balance }
-h1 { margin-top: 0; font-size: 2rem }
-h2 { font-size: 1.5rem }
-h3 { font-size: 1.25rem }
-h4 { font-size: 1.0625rem }
-h5, h6 { font-size: 1rem }
-h6 { color: var(--quiet) }
-main p, main ul, main ol { margin-block: 0 1rem }
-main li > ul, main li > ol { margin-bottom: 0 }
-main .path { margin-bottom: .75rem }
-main .dates { margin-bottom: .5rem }
-main .list { margin-top: 2rem }
-main .list p { margin: .25rem 0 0 }
-.task { list-style: none; margin-inline-start: -1.5rem }
-.task input { margin: 0 .25rem 0 0 }
-hr { margin-block: 2rem; border: 0; border-top: 1px solid var(--line) }
-img, svg, video, iframe { max-width: 100% }
-img, video { height: auto }
-blockquote { margin: 0 0 1rem; padding-inline-start: 1rem; border-inline-start: .25rem solid var(--line); color: var(--quiet) }
-.alert { --kind: var(--note); margin-bottom: 1rem; padding: .75rem 1rem .01rem; background: var(--soft); border-inline-start: .25rem solid var(--kind) }
-.alert-title { margin-bottom: .25rem; color: var(--kind); font-weight: 600 }
-.alert :not(pre) > code { background: var(--page) }
-.alert-tip { --kind: var(--tip) }
-.alert-important { --kind: var(--important) }
-.alert-warning { --kind: var(--warning) }
-.alert-caution { --kind: var(--caution) }
-.table { margin-bottom: 1rem; overflow-x: auto }
-:not(.table) > table { display: block; overflow-x: auto }
-table { border-collapse: collapse; font-size: .9375rem; font-variant-numeric: tabular-nums }
-th, td { padding: .5rem .75rem; border: 1px solid var(--line); vertical-align: top; overflow-wrap: normal }
-th { background: var(--soft) }
-th:not([align]) { text-align: start }
-.footnotes { margin-top: 3rem; border-top: 1px solid var(--line); padding-top: 1rem; font-size: .875rem }
-.footnote { padding-inline: .125rem }
-sup { line-height: 1 }
-
-/* Code: the colours come from the theme, so nothing here may depend on them */
-code { font-family: var(--mono); font-size: .875em }
-:not(pre) > code { padding: .125em .3em; background: var(--soft); border-radius: .1875rem }
-pre { overflow-x: auto }
-.code { margin-block: 0 1.25rem; border: 1px solid var(--line); border-radius: .25rem }
-.code-file { margin: 0; padding: .5rem 1rem; border-bottom: 1px solid var(--line); font: .8125rem/1.4 var(--mono) }
-main .code-file { margin: 0 }
-.code pre { margin: 0; padding-block: .75rem; direction: ltr; text-align: left; tab-size: 4 }
-.code pre:focus-visible { outline-color: currentColor; outline-offset: -.1875rem }
-.code code { display: block; width: max-content; min-width: 100%; font-size: .875rem; line-height: 1.55 }
-.line { display: block; padding-inline: 1rem }
-/* The bar is a border, which stays when the reader's own colours replace all others. */
-.marked { padding-inline-start: .6875rem; border-inline-start: .3125rem solid; font-weight: inherit }
-
-@media print {
-  .skip, .navigation, .contents { display: none }
-  .layout { display: block }
-  main { padding: 0; border: 0 }
-  /* A theme can be dark in the light scheme too. Without its background the text would be pale on white. */
-  .code { print-color-adjust: exact }
-  .code code { width: auto }
-  .line { white-space: pre-wrap; overflow-wrap: anywhere }
-  .table, :not(.table) > table { overflow: visible }
-  h1, h2, h3, h4, h5, h6, .code-file { break-after: avoid }
-  img, tr, .alert { break-inside: avoid }
-}
-"##

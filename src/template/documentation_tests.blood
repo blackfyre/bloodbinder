@@ -94,8 +94,8 @@ test "every word of the built-in templates is in the documentation, with its Eng
     // Every use of a word has the form `site.params.words.NAME | default("ENGLISH")`.
     // One word is the title of a page, so `write_site` takes it.
     let used: Vec<str> = ["not_found=${not_found_title([])}"]
-    for (_, text) in BUILT_IN {
-        let parts = text.split("site.params.words.")
+    for s in built_in_templates() {
+        let parts = s.text.split("site.params.words.")
         for i in 1..parts.len() {
             let word = parts[i].split("\")")[0].replace(" | default(\"", "=")
             if !used.contains(word) { used.push(word) }
