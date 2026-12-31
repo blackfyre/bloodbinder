@@ -199,3 +199,12 @@ test "words are never lost" {
     }
     assert lost == ""
 }
+
+/// A search through all earlier names for each one took a third of a second for 20,000 in a release build, and four times as long for twice as many.
+@timeout(ms: 20000)
+test "very many attributes" {
+    let n: u64 = 100000
+    let all = std.text.join(["k$i=1" for i in 0..n], " ")
+    assert render("```x {$all}\ny\n```\n", "p.md", 1, Options { }).messages.is_empty()
+    assert notices("```x {$all k7=2}\ny\n```\n").contains("the attribute `k7` is given twice")
+}
