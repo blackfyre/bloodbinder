@@ -11,12 +11,13 @@ test "the style sheet has the colours of the site, or the built-in ones, and an 
 
 test "the names of colours in the documentation are those of the style sheet" {
     provide { std.sys.Host } {
-        let count: u64 = 0
-        let sheet = file("style.css")
-        for part in std.sys.Fs.read_text("docs/site/templates.md")?.split("### A style of your own")[1].split("`--")[1..] {
-            count += 1
-            assert sheet.contains(" --${part.split("`")[0]}: ")
+        let documented: Vec<str> = []
+        for line in std.sys.Fs.read_text("docs/site/look.md")?.lines() {
+            if line.starts_with("| `--") { for part in line.split("|")[1].split("`--")[1..] { documented.push(part.split("`")[0].clone()) } }
         }
-        assert count == 11
+        // All names at the start of the sheet, except the one of the font for code.
+        let there: Vec<str> = []
+        for part in file("style.css").split("}")[0].split(" --")[1..] { let name = part.split(":")[0].clone(); if name != "mono" { there.push(name) } }
+        assert documented == there && there.len() == 11
     }
 }

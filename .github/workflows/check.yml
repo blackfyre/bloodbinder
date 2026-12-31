@@ -29,7 +29,7 @@ jobs:
           - addresses
           - chroma commonmark random example
           - look
-          - release spikes
+          - release docs spikes
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,6 +57,7 @@ jobs:
           - built_in spikes
           - release
           - look
+          - docs
           - trial versions
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

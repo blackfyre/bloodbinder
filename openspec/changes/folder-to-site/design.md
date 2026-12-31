@@ -226,6 +226,9 @@ names no user: Podman without root maps root in the container to the user who st
 under a number that is nobody's. The list of parts (SPDX) is made from the lock file and the list of grammars, and a check compares it with what the program itself
 shows. `docs/releases.md` has the details.
 
+The documentation goes to GitHub Pages when a release is published, so what readers see belongs to a program that they can download. The workflow `pages` builds
+it from the commit of the release in a job that can only read; a second job, which runs none of our code, has the rights to publish.
+
 ### 9. How Blood's releases are followed
 
 - **One pin** in `workspace.blood`, and in the container file with a checksum. Every check, release and developer uses it.
@@ -347,5 +350,4 @@ Nothing exists to migrate. A release is a tag; going back means downloading the 
 
 ## Open Questions
 
-- Where the documentation site is hosted. Until that is decided it is built and checked but not published.
 - Whether a macOS program is offered. Blood supports it; nobody has tried ours there.

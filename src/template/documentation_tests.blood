@@ -13,15 +13,12 @@ priv fn file_of(b: pages.CodeBlock) -> str {
     ""
 }
 
-/// The settings with the words of the built-in templates in another language. They do not belong to the example site.
-priv const WORDS_FILE: str = "words.toml"
-
 /// The site that the page describes.
 priv fn example_site(blocks: [pages.CodeBlock]) -> pages.Site needs { std.sys.Fs, std.test.Asserts } fails { std.sys.IoError, std.NotFound } {
     let count: u64 = 0
     for b in blocks {
         let file = file_of(b)
-        if file.is_empty() || file.starts_with("templates/") || file == WORDS_FILE { continue }
+        if file.is_empty() || file.starts_with("templates/") { continue }
         std.sys.Fs.make_dir_all(std.path.parent("/s/$file") ?? "/")?
         std.sys.Fs.write("/s/$file", std.bytes.of_str(b.source))?
         count += 1
@@ -91,9 +88,9 @@ test "each example in the documentation" {
 
 test "every word of the built-in templates is in the documentation, with its English form, and can be replaced" {
     let page = ""
-    provide { std.sys.Host } { page = std.sys.Fs.read_text("docs/site/templates.md")? }
+    provide { std.sys.Host } { page = std.sys.Fs.read_text("docs/site/look.md")? }
     let settings = ""
-    for b in blocks_of(page) { if file_of(b) == WORDS_FILE { settings = b.source.clone() } }
+    for b in blocks_of(page) { if file_of(b) == "bloodbinder.toml" { settings = b.source.clone() } }
     // Every use of a word has the form `site.params.words.NAME | default("ENGLISH")`.
     // One word is the title of a page, so `write_site` takes it.
     let used: Vec<str> = ["not_found=${not_found_title([])}"]
@@ -105,7 +102,7 @@ test "every word of the built-in templates is in the documentation, with its Eng
         }
     }
     let described_: Vec<str> = []
-    for cells in rows(page, "### Words") { let name = code_in(cells[1]); if !name.is_empty() { described_.push("$name=${code_in(cells[2])}") } }
+    for cells in rows(page, "## Words") { let name = code_in(cells[1]); if !name.is_empty() { described_.push("$name=${code_in(cells[2])}") } }
     used.sort()
     described_.sort()
     assert used == described_ && used.len() == 5

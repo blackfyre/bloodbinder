@@ -1,0 +1,139 @@
+/// The pages in `docs/site` whose examples need a whole build or the command line. The tests for the other pages are beside the code that they describe.
+namespace bloodbinder
+
+priv fn page_text(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } { std.sys.Fs.read_text("docs/site/$name")? }
+
+/// Like `assert`, and says why it failed.
+priv fn expect(ok: bool, why: str) needs { std.test.Asserts } { if !ok { std.test.fail_msg(why) } }
+
+/// The code blocks of a page, each with the name in its attribute `file`, or "".
+priv fn blocks_in(page: str) -> Vec<(str, pages.CodeBlock)> {
+    let out: Vec<(str, pages.CodeBlock)> = []
+    for part in markdown.render(page, "page.md", 1, markdown.Options { }).content.parts {
+        let .Code { block } = part else { continue }
+        let file = ""
+        for a in block.attributes { if a.name == "file" { file = a.value.clone() } }
+        out.push((file, block.clone()))
+    }
+    out
+}
+
+/// The files that a page shows, in the folder `/s`.
+priv fn files_in(blocks: [(str, pages.CodeBlock)]) -> Vec<(str, str)> { [("/s/${b.0}", b.1.source.clone()) for b in blocks if !b.0.is_empty()] }
+
+test "the files on the page about the look make a site with other colours, words, footer and head" {
+    let text = ""
+    provide { std.sys.Host } { text = page_text("look.md")? }
+    let files = files_in(blocks_in(text))
+    assert files.len() == 8
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put(files)?
+        let r = ran(["build", "/s", "--strict"])?
+        expect(r.code == 0 && r.errors == "", r.errors)
+        let page = std.sys.Fs.read_text("/s/public/saw/index.html")?
+        let (built_in_style, own_style) = (page.find("<link rel=\"stylesheet\" href=\"/style-")?, page.find("<link rel=\"stylesheet\" href=\"/own.css\">")?)
+        assert built_in_style < own_style && std.sys.Fs.read_text("/s/public/own.css")?.contains("--link: #8a2c0d")
+        for part in ["<footer class=\"footer\">Written by Ann</footer>", "<meta name=\"author\" content=\"Ann\">", "<meta property=\"og:title\" content=\"Sharpen a saw\">", ">Ugrás a szövegre<"] { expect(page.contains(part), "$part is not in $page") }
+    }
+}
+
+test "a template with a name of its own changes the page that asks for it" {
+    let text = ""
+    provide { std.sys.Host } { text = page_text("look.md")? }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put(files_in(blocks_in(text)))?
+        assert ran(["build", "/s", "--strict"])?.code == 0
+        let line = "<p>This page is no longer up to date.</p>\n<h1 id="
+        assert std.sys.Fs.read_text("/s/public/files/index.html")?.contains(line) && !std.sys.Fs.read_text("/s/public/saw/index.html")?.contains(line)
+    }
+}
+
+/// On the page about Markdown, the blocks behind each example are the HTML and the messages that a build gives.
+test "each example of Markdown gives what the documentation shows" {
+    let body = ""
+    provide { std.sys.Host } { body = page_text("markdown.md")? }
+    let blocks = [b.1.clone() for b in blocks_in(body)]
+    let examples: u64 = 0
+    for i in 0..blocks.len() {
+        if blocks[i].language != "markdown" { continue }
+        examples += 1
+        let (html, messages) = ("", "")
+        let k = i + 1
+        while k < blocks.len() && blocks[k].language != "markdown" {
+            if blocks[k].language == "html" { html = blocks[k].source.clone() } else { assert blocks[k].language == "text"; messages = blocks[k].source.clone() }
+            k += 1
+        }
+        assert k > i + 1
+        provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+            put([
+                ("/s/about.md", "About"), ("/s/files/plan.pdf", ""), ("/s/guide/_index.md", "Guide"), ("/s/guide/start.md", "# Install"), ("/s/guide/saw.jpg", "GIF89aX\u{2},\u{1}"),
+                ("/s/guide/example.md", blocks[i].source.clone()), ("/s/templates/page.html", "{{ page.content }}"),
+            ])?
+            let r = ran(["build", "/s"])?
+            // A broken link gives no page, so there the documentation shows the message only.
+            if html.is_empty() { expect(r.code == 1 && r.errors == "${messages}nothing was written: 1 error\n", r.errors); continue }
+            let got = std.sys.Fs.read_text("/s/public/guide/example/index.html")?
+            expect(r.code == 0 && r.errors == messages && got.trim() == html.trim(), "gave ${r.errors}$got\n expected $messages$html")
+        }
+    }
+    assert examples == body.count("markdown\n") && examples == 12
+}
+
+test "the settings on their page can be used, and the message is the one that is shown" {
+    let text = ""
+    provide { std.sys.Host } { text = page_text("settings.md")? }
+    let blocks = blocks_in(text)
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put(files_in(blocks))?
+        let r = ran(["build", "/s"])?
+        let shown_ = ""
+        for b in blocks { if b.1.language == "text" { shown_ = b.1.source.clone() } }
+        expect(r.code == 1 && r.errors == shown_, r.errors)
+        put([("/s/plan.md", "# Plan\n")])?
+        assert ran(["build", "/s", "--strict"])?.code == 0
+        assert std.sys.Fs.read_text("/s/public/index.html")?.contains("<a href=\"/docs/plan/\">")
+    }
+}
+
+test "the documentation has every option of a build and every command, and no other" {
+    let page = ""
+    provide { std.sys.Host } { page = page_text("settings.md")? }
+    let options: Vec<str> = []
+    for line in HELP.lines() { if line.starts_with("  --") { options.push("--${line.split("  --")[1].split("  ")[0]}") } }
+    assert [line.split("`")[1].clone() for line in page.lines() if line.starts_with("| `--")] == options && options.len() == 5
+    let commands = [part.split(" ")[0].trim().clone() for part in HELP.split("bloodbinder ")[1..]]
+    let there: Vec<str> = ["build"]
+    for line in page.lines() { if line.starts_with("| `bloodbinder ") { there.push(line.split("`")[1].split(" ")[1].clone()) } }
+    assert there == commands && commands.len() == 5
+}
+
+test "the documentation lists every language that comes with the program, with the names for a fence" {
+    let (languages, highlighting, status) = ("", "", "")
+    provide { std.sys.Host } { languages = page_text("languages.md")?; highlighting = page_text("highlighting.md")?; status = page_text("status.md")? }
+    let there = [line.clone() for line in languages.lines() if line.starts_with("| ") && line.contains("`")]
+    let known: Vec<str> = []
+    for g in built_in.grammars() {
+        // A name with a space cannot stand behind a fence.
+        let names = ["`$a`" for a in g.aliases if !a.contains(" ")]
+        if names.is_empty() { names.push("`${std.text.lower(g.name)}`") }
+        known.push("| ${g.name} | ${std.text.join(names, ", ")} |")
+    }
+    there.sort()
+    known.sort()
+    for line in known { expect(there.contains(line), "the page about languages has no line $line") }
+    assert there.len() == known.len()
+    for page in [languages, highlighting, status] { assert page.contains("${known.len()} languages") }
+}
+
+test "the phases on the page about the state are those of the roadmap" {
+    let (roadmap, status) = ("", "")
+    provide { std.sys.Host } { roadmap = std.sys.Fs.read_text("docs/roadmap.md")?; status = page_text("status.md")? }
+    let count: u64 = 0
+    for line in status.lines() {
+        if !line.contains("| phase ") { continue }
+        count += 1
+        let phase = line.split("| phase ")[1].split(" |")[0].replace(", ", ". ")
+        expect(roadmap.contains("\n### $phase\n"), "the roadmap has no phase $phase")
+    }
+    assert count == 5
+}

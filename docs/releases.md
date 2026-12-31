@@ -74,6 +74,19 @@ difference, it fails.
 ## Before the first release
 
 - `package.blood` and `src/main.blood` need the version.
+- `README.md` and, in `docs/site`, `index.md`, `quick-start.md` and `status.md` say that the first release is not out yet. Change them in the commit that is
+  released: the workflow `pages` publishes the pages of that commit. No check finds these sentences.
+
+## The documentation on the web
+
+The workflow `pages` publishes `docs/site` at https://blackfyre.github.io/bloodbinder/. It has never run. It starts when a release is published, and by hand on
+`main`. The first job builds the program from that commit, runs `tools/docs.sh` and can only read. The second one runs only GitHub's action for Pages.
+
+Before the first time, the maintainer sets two things in the settings of the repository:
+
+1. Under "Pages", the source "GitHub Actions".
+2. Under "Environments", for `github-pages`, a rule that allows tags such as `v*` beside `main`. A release starts the workflow on its tag, and GitHub's default rule
+   allows only the main branch.
 
 ## Making a release
 

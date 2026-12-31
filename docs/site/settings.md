@@ -1,0 +1,105 @@
+---
+description: The file bloodbinder.toml, all commands and options, and what the messages mean.
+weight: 8
+---
+# Settings and commands
+
+## Settings
+
+Settings are in the file `bloodbinder.toml` in the source folder. The file is optional, and so is every key in it:
+
+```toml {file="bloodbinder.toml"}
+title = "Workshop notes"
+description = "What I learn about wood"
+language = "en"
+base_url = "https://example.org/docs/"
+
+[params]
+author = "Ann"
+```
+
+The form is [TOML](https://toml.io): a text always stands in quotation marks.
+
+| Key | Value | Without it |
+|---|---|---|
+| `title` | text | the home page takes its title from its heading or the name of the folder |
+| `description` | text | empty |
+| `language` | code such as `"en"` or `"pt-BR"` | `"en"` |
+| `base_url` | address such as `"https://example.org/docs/"` | addresses start at `/` |
+| `output` | path of a folder, seen from the source folder | `"public"` |
+| `raw_html` | `true` or `false` | `false` |
+| `theme` | path of a theme file in the source folder | the built-in colours |
+| `params` | table with your own keys, for your [templates](templates.md) | empty |
+
+- **A key that is not in this table is an error.** Keys of your own go below `[params]`, which has to be the last part of the
+  file: every key below it counts as yours. A `title` there is not the title of the site, and there is no message about it.
+- **`raw_html`** allows [HTML in pages](markdown.md#html).
+- **`theme`** changes the [colours of code](highlighting.md#other-colours-for-code).
+
+## Build
+
+```sh
+bloodbinder build FOLDER
+```
+
+This makes the site of the source folder `FOLDER`. Without `FOLDER`, the present folder is the source folder. The site is then in the folder `public` inside
+it, unless you choose another one.
+
+| Option | Meaning |
+|---|---|
+| `--out FOLDER` | Writes the site into this folder, seen from the present one. It takes precedence over the setting `output` |
+| `--base-url URL` | The address at which the site will be. It takes precedence over the setting `base_url` |
+| `--drafts` | Builds drafts too |
+| `--strict` | Takes each warning as an error, and then writes nothing. Two warnings can show only after the site is written, and the last line then says so: about what an interrupted build left behind, and about an empty folder that cannot be removed |
+| `--clock TIME` | Builds as if it were this time, a date as in front matter. Nothing in a site depends on the time yet, so it changes nothing |
+
+## Messages
+
+A message names the file, the line, what was found and what was expected. This page links to a file that does not exist:
+
+```markdown {file="index.md"}
+# Notes
+
+See [my plan](plan.md).
+```
+
+```text
+index.md:3: error: the link to "plan.md" leads nowhere: the site publishes nothing from plan.md; expected the path of a Markdown file, another file or the folder of a page, seen from the folder of this page
+nothing was written: 1 error
+```
+
+- **An error** stops the build, and the site stays as it was before.
+- **A warning** does not, except with `--strict`.
+- **You may need more than one run** to see every error: the program looks for errors in links only when settings, front matter, grammars and the theme have none.
+
+The exit code is 0 when all is well, 1 when something is wrong with the site, and 2 when the command itself is.
+
+## The output folder
+
+- **Only the files of earlier builds are changed or removed.** Every other file in the output folder stays as it is, and a warning names it. When such a
+  file is at a place that the build needs, that is an error.
+- **A file such as `CNAME` or `.nojekyll` belongs in the source folder.** From there it is copied, and no warning names it.
+- **`.git` in the output folder** stays as it is too, without a warning, so that the folder can be a copy of the [branch that you publish](publish.md#into-a-branch-of-git).
+  A page cannot have an address in `.git`.
+- **The folder `.bloodbinder`** in the source folder has the list of the files that were written. Keep it, and do not publish it: without it, the next build takes
+  the files of the last one for yours. If you use Git, `.bloodbinder` belongs in `.gitignore` together with the output folder.
+
+### If you change the output folder
+
+The output folder is never read, even when it holds pages of yours. A warning names the folder when there are Markdown files in it.
+
+If you build into another folder than before, an old output folder inside the source folder is still not read. The program knows it from the lists in
+`.bloodbinder/`. A warning names it when it holds other files than those that the build wrote. To use such a folder for content, delete what the build
+wrote in it, and then the list that the warning names. An old output folder that you renamed or that came from another computer without
+`.bloodbinder/` is not known: its files are copied like any others, so remove it. If you make a
+folder for content where an old output folder was, remove the list too: until then, a file that is the same as one that the build wrote there is left out
+without a warning.
+
+## Other commands
+
+| Command | What it does |
+|---|---|
+| `bloodbinder explain FILE` | Says which address and which template a page gets, and why. There is an [example](templates.md#which-template-a-page-gets). With `--source FOLDER`, the page is in this source folder and not in the present one |
+| `bloodbinder licences` | Prints the licences of the program and of everything in it |
+| `bloodbinder version` | Prints the version |
+| `bloodbinder help` | Prints all commands and options |

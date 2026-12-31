@@ -1,12 +1,13 @@
-// Opens every page of a built site in Chromium and checks what the specification `default-look` asks for. Usage: check.js SITE BASE_PATH [PICTURES]
-// SITE is the folder of the finished site. With PICTURES, it also writes pictures into that folder.
+// Opens every page of a built site in Chromium and checks what the specification `default-look` asks for. Usage: check.js SITE BASE_PATH LONG [PICTURES]
+// SITE is the folder of the finished site. LONG is the page with wide code, wide tables and an empty marked line, seen from BASE_PATH, or - when the site
+// has none. With PICTURES, it also writes pictures into that folder.
 'use strict';
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { chromium } = require('playwright-core');
 
-const [site, base, pictures] = process.argv.slice(2);
+const [site, base, longPage, pictures] = process.argv.slice(2);
 const RULES = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'];
 const WIDTHS = [320, 1280];
 const SCHEMES = ['light', 'dark'];
@@ -107,7 +108,39 @@ async function main() {
     light.forEach((c, i) => expect(!c || c !== dark[i], `${address} at ${width} pixels: part ${i} has the same colours in both schemes`));
   }
 
-  const long = `${base}guide/elements/`;
+  // A style sheet of the site itself, as docs/site/look.md describes it, gives new values to the colours by their names.
+  if (fs.existsSync(path.join(site, 'own.css'))) {
+    const parts = fs.readFileSync(path.join(site, 'own.css'), 'utf8').split('@media');
+    for (const [i, scheme] of SCHEMES.entries()) {
+      const own = [...parts[i].matchAll(/(--[a-z]+): (#[0-9a-f]{6})/g)];
+      expect(own.length > 0, `own.css: expected colours for the scheme ${scheme}`);
+      await open(base, at(1280, scheme), async (page) => {
+        for (const [, name, value] of own) {
+          const used = await page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
+          expect(used === value, `own.css: ${name} is ${used} in the scheme ${scheme}; expected ${value}`);
+        }
+      });
+    }
+  }
+
+  const long = base + longPage;
+  if (longPage !== '-') await wide(open, at, origin, long);
+
+  if (pictures) {
+    const wanted = longPage === '-' ? { home: base, page: `${base}look/` } : { home: base, section: `${base}guide/joints/`, long };
+    for (const [name, address] of Object.entries(wanted)) for (const width of WIDTHS) for (const scheme of SCHEMES) {
+      await open(address, at(width, scheme), (page) => page.screenshot({ path: `${pictures}/${name}-${width}-${scheme}.png`, fullPage: true }));
+    }
+  }
+  await browser.close();
+  server.close();
+  for (const [rule, count] of Object.entries(undecided)) console.log(`the accessibility checker could not decide ${rule} for ${count} elements, counted once for each page, width and scheme`);
+  console.log(`${pages.length} pages, ${passed} checks passed, ${faults} failed`);
+  process.exitCode = faults || !pages.length ? 1 : 0;
+}
+
+// The page with every element that needs a look of its own.
+async function wide(open, at, origin, long) {
   await open(long, at(320, 'light'), async (page) => {
     const top = await page.evaluate(() => document.querySelector('h1').getBoundingClientRect().bottom);
     expect(top < 400, `${long} at 320 pixels: the title ends ${top} pixels below the top; expected the text on the first screen`);
@@ -160,18 +193,6 @@ async function main() {
     const after = await place();
     expect(before === after && !after.endsWith(' x 0'), `${long} at ${width} pixels: the place of the picture is ${before} before it is there and ${after} afterwards; expected the same`);
   });
-
-  if (pictures) {
-    const wanted = { home: base, section: `${base}guide/joints/`, long };
-    for (const [name, address] of Object.entries(wanted)) for (const width of WIDTHS) for (const scheme of SCHEMES) {
-      await open(address, at(width, scheme), (page) => page.screenshot({ path: `${pictures}/${name}-${width}-${scheme}.png`, fullPage: true }));
-    }
-  }
-  await browser.close();
-  server.close();
-  for (const [rule, count] of Object.entries(undecided)) console.log(`the accessibility checker could not decide ${rule} for ${count} elements, counted once for each page, width and scheme`);
-  console.log(`${pages.length} pages, ${passed} checks passed, ${faults} failed`);
-  process.exitCode = faults || !pages.length ? 1 : 0;
 }
 const undecided = {};
 main().catch((e) => { console.log(`error: ${e.stack}`); process.exit(1); });
