@@ -1,0 +1,210 @@
+# Threats
+
+What can go wrong in Bloodbinder, what prevents it, and which test shows that. A change that adds a new way in or out updates this page. How to
+report a fault privately is in [SECURITY.md](../SECURITY.md).
+
+The page describes the state of 31 December 2026. The program does not build a site yet: `explain` and `version` are its only commands, and nothing is
+released. What a test covers here is therefore the code that the later command will use.
+
+| State | Meaning |
+|---|---|
+| **Covered** | The named test or check passes and would fail without the protection. It covers the cases in it, not every case |
+| **Open** | No test shows the protection, even if the code looks right, or there is no protection |
+| **Accepted** | We know it and leave it so, for the reason given |
+
+Tests are named by their file and their text. `./dev blood test -k "TEXT"` runs one. Checks are parts of [`tools/check.sh`](../tools/check.sh), and
+[`tools/test-tools.sh`](../tools/test-tools.sh) shows that they can fail. Each pull request has to pass both.
+
+## What is trusted
+
+- **The author of a site**, who chooses its settings, files and output folder and starts the program with their own account.
+- **That author's templates.** A template can write any script into a page. What pages put into a template is not trusted.
+- **What builds the program:** the pinned Blood compiler with its packages, Debian's packages, Podman, and GitHub with its runners.
+
+Not trusted are the text and the front matter of a page, because an author may publish what others wrote. Grammars and themes from others are not
+trusted either: they are data and must not be able to run something, but they can make a page ugly.
+
+Nobody else has a way in: the program opens no network connection and is no server.
+
+## Front matter and settings
+
+| What happens, and who could cause it | What prevents it | Test or check | State |
+|---|---|---|---|
+| A page's YAML repeats itself until the memory is full | Limits for depth, number of values and repetition | `src/content/front_matter_tests.blood`: "YAML that repeats itself does not fill the memory" | Covered |
+| Values nested very deep in YAML or TOML exhaust the stack | YAML and TOML are refused beyond 64 levels, TOML by Blood's package | None. 100,000 levels were tried by hand in both, and gave an error with its line | Open |
+| Front matter with very many keys takes very long | A limit for the number of YAML values. Nothing limits the time | None | Open |
+| A mistake is taken for something else, and a page is published wrongly | Errors with file and line; warnings for unknown keys; an unknown setting is an error. A misspelt `draft` is only a warning, and the page is published | `src/content/front_matter_tests.blood`: "front matter that cannot be read names its line", "a value of the wrong kind names its line and what is expected", "an unknown key is a warning with its line, and a parameter"; `src/content/settings_tests.blood`: "a misspelt key is an error with its line and the nearest known key", "settings that cannot be read or used" | Covered |
+| A draft is published | Drafts are left out and counted, also below a section that is a draft | `src/content_tests.blood`: "drafts are left out and counted" | Covered |
+| `slug` or `url` leads out of the site, for example with `..` | Such addresses are refused | `src/content_tests.blood`: "slug and url" | Covered |
+| Two files get one address, and one page hides the other | An error that names both | `src/content_tests.blood`: "two sources with one address" | Covered |
+| The base address in the settings is none | It is refused | `src/content_tests.blood`: "base address"; `src/content/settings_tests.blood`: "base addresses" | Covered |
+
+## Markdown, raw HTML, links and addresses
+
+| What happens, and who could cause it | What prevents it | Test or check | State |
+|---|---|---|---|
+| The text of a page runs a script in the reader's browser through HTML | Raw HTML is off unless the settings allow it | `src/markdown/render_tests.blood`: "raw HTML", "a script that starts or ends inside a link or emphasis"; `src/markdown/links_tests.blood`: "raw HTML follows the setting of the site"; `src/markdown/safety_tests.blood`: "random pages stay safe, keep their words and always end" | Covered |
+| The same through an address such as `javascript:`, also written in unusual ways | Only known kinds of addresses are written | `src/markdown/safety_tests.blood`: "addresses that a browser would run" | Covered |
+| The same through attributes such as `onclick` or `style` | Only known attributes are written, and those whose names begin with `data-` or `aria-` | `src/markdown/safety_tests.blood`: "attributes that could run a script or change the page" | Covered |
+| Page text sets a `data-` attribute that a browser library runs as code. `{data-hx-on-click="..."}` is written, and htmx runs such attributes | Nothing. It needs a template that loads such a library | None | Open |
+| With `raw_html = true`, a page's author runs scripts | Nothing: the setting says that all authors of the site are trusted | `src/markdown/render_tests.blood`: "raw HTML" shows that it is off without the setting | Accepted: somebody who needs HTML in pages asks for it with one setting |
+| Text disappears without notice, for example after an unfinished `<script>` | What is left out is named with its line; code keeps its text | `src/markdown/safety_tests.blood`: "words are never lost", "code keeps its text"; `src/markdown/render_tests.blood`: "what is left out is named", "raw HTML" for the unfinished `<script>`; check `random` for code in all shipped languages | Covered |
+| A link leads to a file outside the site or to nothing | An error with file, line and target | `src/markdown/links_tests.blood`: "broken links name the file, the line and the target" | Covered |
+| A page links to a harmful site, or loads a picture from one that counts readers | Nothing | None | Accepted: whether an address on the web is good cannot be decided here |
+| A very large or very deep page takes all time or memory | Blood's parser keeps deep nesting off the stack. There is no limit for the size of a page or for the time | `src/markdown/render_tests.blood`: "code with a bar in a cell takes no more time than other code", for one case. By hand, 40,000 levels of quotes, 160,000 open brackets and 17 other patterns with 10,000 to 160,000 repetitions each took less than a second | Open |
+
+## Templates
+
+| What happens, and who could cause it | What prevents it | Test or check | State |
+|---|---|---|---|
+| A title or another value of a page runs a script | Values are escaped for the place where they stand, or refused there | `src/template/escaping_tests.blood`: "hostile values as text", "value in a script", "places that refuse a value", "the filter json in scripts, styles and attributes for events", "the filter json inside quotation marks and regular expressions is refused", "the place is known across conditions, includes and blocks" | Covered |
+| The same through an address in a value | The kind of address is checked where an attribute holds one | `src/template/escaping_tests.blood`: "address with a script", "addresses that run something, written in unusual ways", "an address in a style", "an address of several values" | Covered |
+| A value stands in an attribute that a browser library runs as code, such as `x-on:click` | Nothing: such attributes are not known to the program | None | Accepted: the names belong to libraries that a template chooses, and templates are trusted |
+| The filter `raw` lets a script of a page through | Nothing: this is what it is for | `src/template/escaping_tests.blood`: "raw writes anything anywhere, and what it writes is followed" | Accepted: templates are trusted |
+| A template never ends or takes all memory, by mistake | Limits for steps, nesting, memory and the size of a page | `src/template/language_tests.blood`: "loop of includes", "loop of base templates", "loops inside loops stop at the limit of steps", "very deep and very large templates end with an error", "the deepest templates that are allowed do not run out of stack", "large values count as memory and as steps", "a page that is too large" | Covered for each page |
+| Many pages that each stay just below the limits | Nothing: the limits hold for one page, not for a site | None | Accepted: templates are trusted |
+| A template reads a file of the computer | The language has no function for it; `include` finds only templates by name | `src/template/language_tests.blood`: "every mistake names its line and what was expected" covers an unknown name, not a path that leads out | Open |
+
+## Grammars and themes from others
+
+| What happens, and who could cause it | What prevents it | Test or check | State |
+|---|---|---|---|
+| A grammar never ends | A limit of steps for each block, also for grammars that use each other; then the block is plain text with a warning | `packages/highlight/src/engine_tests.blood`: "a rule that never moves forward ends, keeps the text and gives a warning", "a block has a limit of steps", "grammars that use each other for ever are plain text"; `src/markdown/colours_tests.blood`: "a grammar that never moves forward ends, keeps the text and gives a warning" | Covered |
+| One expression takes very long on certain text | Blood's `regex` limits the work of each search, and the engine notices it | `packages/highlight/src/engine_tests.blood`: "an expression that uses up its budget is not taken for one that does not fit"; `src/markdown/colours_tests.blood`: "an expression that uses up its limit gives plain text and a warning" | Covered |
+| Many searches that each stay just below their limit make a build slow | Only the limit of steps. There is none in seconds | None | Accepted: a limit in seconds would give other pages on another computer. The author can remove the grammar |
+| A grammar takes all memory while it is loaded | States are resolved once; nesting of XML is limited to 64. Neither the size of the file nor the number of rules has a limit | `packages/highlight/src/library_tests.blood`: "states that include each other many times over load at once" covers one way. 100,000 levels of XML were refused by hand | Open |
+| A faulty grammar gives wrong pages without notice | An error with file, line and reason | `packages/highlight/src/library_tests.blood`: "a faulty grammar names the file, the line and the reason", "a file that is no grammar is a fault"; `src/markdown/colours_tests.blood`: "a faulty grammar is an error with file, line and reason" | Covered |
+| A grammar or the code in a block writes HTML into the page | The text of code is escaped; the names of classes come from our list, not from the grammar | `packages/highlight/src/html_tests.blood`: "the text cannot become a tag, and carriage returns survive"; check `random` | Covered |
+| A grammar changes or loses the text of code | The text of the tokens has to be the source, or the block is plain | `packages/highlight/src/engine_tests.blood`: "a text that a group leaves out makes the block plain"; check `random` | Covered |
+| A theme writes other CSS than colours, or colours that nobody can read | Only known classes and colours such as `#1f2328` are taken, and the contrast is checked | `packages/highlight/src/theme_tests.blood`: "every other fault names its line and what was expected", "a pale colour is refused with class, scheme and contrast" | Covered |
+
+## Files and links in the source folder
+
+| What happens, and who could cause it | What prevents it | Test or check | State |
+|---|---|---|---|
+| A link in the folder publishes a file from outside, such as a private key. Whoever adds files to the site could place it | A link that leads out of the source folder is an error, for every kind of file | `src/content_tests.blood`: "a link to the outside is an error, wherever it stands", "on a real disk: links, names that are not UTF-8, and a folder that cannot be opened" | Covered |
+| The theme file in the settings lies outside | It is refused | `src/content_tests.blood`: "templates, grammars, extensions and the theme file are used and not copied" tries it, but only with files that do not exist, so it would pass without the protection. An existing file outside was refused by hand | Open |
+| A link inside the folder leads to a file that is not published, such as `notes.txt` to `.env` or `g` to `.git`, and is published under the name of the link | Nothing: only the name of the link itself is looked at | None | Open |
+| A file becomes a link between the check and the reading | Nothing for pages, templates and grammars. Whoever can do it can write to the source folder while a build runs | None | Open |
+| Links in a circle, or folders without end | Circles are errors, and so are more than 100 folders in each other | `src/content_tests.blood`: "links that lead nowhere, in a circle or into the output", "folders that are too deep are an error and not a crash" | Covered |
+| A pipe or a device in the folder makes the program wait for ever | It is refused as neither file nor folder | None. A pipe in the place of a page and of `bloodbinder.toml` was refused by hand | Open |
+| Output is read as content | The present output folder is never content | `src/content_tests.blood`: "the output folder is never content", "links and the output folder" | Covered |
+| The settings name another output folder than before, and the old one, with pages removed since, is published as content | Nothing: only the present output folder is known | None | Open |
+| A file that was not meant for readers is published | Files and folders whose names begin with a dot are left out, and so are templates, grammars and extensions | `src/content_tests.blood`: "other files are copied to the same path, and names with a dot are ignored", "templates, grammars, extensions and the theme file are used and not copied" | Covered for these |
+| Any other file in the source folder is published, also an HTML or SVG file with scripts | Nothing | The same test shows that they are copied | Accepted: everything in the source folder is published, as the documentation says |
+
+## Writing and removing files in the output folder
+
+Main does not write files yet. [Pull request 13](https://github.com/blackfyre/bloodbinder/pull/13) adds it, with tests in `src/output_tests.blood` and
+`src/output/steps_tests.blood`. **Every row here depends on that pull request and is open until it is merged.** The tests named exist there, not
+on main.
+
+| What happens, and who could cause it | What prevents it in the pull request | Test there | State |
+|---|---|---|---|
+| A build overwrites or removes a file that it did not write | A list of own files with their SHA-256; a foreign file stays or stops the build | "foreign files stay as they are and are named", "a foreign file at the place of a page stops the build before it changes anything", "our file that somebody changed is theirs" | Open, depends on 13 |
+| A damaged list makes the build remove other files | A list with a wrong form stops the build. A forged one with the right form and the right SHA-256 is believed, for files in the output folder | "without a list nothing is ours, and a list that cannot be trusted stops the build" | Open, depends on 13 |
+| The home folder, the root or the source is given as output folder | They are refused, the home folder when `HOME` is set | "folders that are refused as output", "an output folder that holds the source or home folder under another name" | Open, depends on 13 |
+| An address or a link leads the writing out of the output folder | Such addresses are refused, and links are not followed | "no files, and addresses that lead out of the output folder", "links in the output folder are never followed" | Open, depends on 13 |
+| A link outside is copied into the output | The path is resolved again before a file is copied | "files are copied, and only from the source folder" | Open, depends on 13 |
+| A full disk, an ended program or a power failure leaves half a site | Files are written beside the pages first; the next build completes the work | "a full disk", "after a power failure at any step, the next build works and keeps foreign files" (simulated) | Open, depends on 13 |
+| Two builds write at once | The second one is refused | "two builds at the same time" | Open, depends on 13 |
+| Somebody turns a folder into a link in the instant between check and step, or fills a file that only reserves a place | Partly nothing; the pull request lists these cases under "Gaps that stay" | "a file, a link or a folder that somebody puts in the place of a page while the build runs" covers others | Open, also after 13 |
+
+## Messages in the terminal
+
+| What happens, and who could cause it | What prevents it | Test or check | State |
+|---|---|---|---|
+| A name or a text of a page has control characters. They change what the terminal shows, or one message looks like two | Names of files with control characters of ASCII are quoted | `src/content_tests.blood`: "names that would break a message are quoted"; `src/explain_tests.blood`: "a name with control characters stays one line". They cover names of files and of templates, not every text that the program repeats | Open |
+| An error is lost, or names the wrong place | Messages are sorted and have file and line | `src/markdown/render_tests.blood`: "messages name the line, whatever stands before it"; `src/template/language_tests.blood`: "the error is in the file and line that has it"; `src/content_tests.blood`: "unknown key in front matter, and broken front matter" | Covered |
+
+## The build container
+
+| What happens, and who could cause it | What prevents it | Test or check | State |
+|---|---|---|---|
+| Another compiler than the reviewed one builds the program | Blood is pinned by version and SHA-256 | Check `pins` compares the versions in `workspace.blood`, the spikes and the Containerfile, not in `package.lock`. No test shows that a wrong checksum stops the build of the container | Open |
+| The base image or a Debian package changes | The image is pinned by digest. The packages come from one dated snapshot, over HTTP, and `apt` checks Debian's signature | None | Open |
+| The compiler, or a test that it runs, writes to files outside the project | Only the project folder and a cache volume are visible in the container | None | Open |
+| It changes the project folder itself, with the folder `.git` when that lies in it, so that something runs later on the computer | Nothing: the container has to write there, and it has the network | None | Open |
+| Code from one checkout changes the cache that another one uses later | Each checkout has a folder of its own in the volume, but every container sees the whole volume | None | Open |
+| A build takes all memory or processors of the computer | Limits of 6 GB and 6 processors | None | Open |
+
+## Dependencies and Chroma's files
+
+| What happens, and who could cause it | What prevents it | Test or check | State |
+|---|---|---|---|
+| A Blood package is replaced | `package.lock` holds the commit and a BLAKE3 hash of each | None of ours: we rely on Blood to compare them | Open |
+| A direct dependency with a new name comes in unnoticed | A list says which part of the program may use which package | Check `imports`; in `tools/test-tools.sh`: "package 'http' is not on the list", "package 'md' may not be used" | Covered |
+| A package gets access to files or the network, comes from another source under a known name, or brings further packages | `caps: []` in `package.blood`, which the compiler enforces; `package.lock` shows sources and further packages | None: check `imports` reads neither | Open |
+| Grammars of Chroma are changed, by mistake or on purpose | Each file is compared with Chroma's archive, whose SHA-256 is pinned in `tools/chroma.sh` and compared at the download | Check `chroma`; in `tools/test-tools.sh`: "expected the unchanged file" | Covered |
+| A grammar without known origin or licence is shipped | A table with origin, licence and notices | Check `grammars`; in `tools/test-tools.sh`: "its origin and licence are unknown", "expected the notice" | Covered |
+| A package of OpenSpec, which runs in the checks, is replaced or harmful | `package-lock.json` with hashes; scripts of packages are not run at installation. OpenSpec itself runs: on GitHub with a token that can only read, on a developer's computer with all rights of the user | None | Open |
+| We keep an old version with a known fault | Dependabot proposes updates of actions, OpenSpec and the base image once a month; Blood has its own daily trial | None. Blood's packages and Debian's snapshot are in none of the lists of known faults that we read | Open |
+
+## Workflows on GitHub
+
+| What happens, and who could cause it | What prevents it | Test or check | State |
+|---|---|---|---|
+| A pull request from a stranger runs its own code in `check` | It runs on GitHub's computer with a token that can only read, and no secret is used | None: a property of the file `.github/workflows/check.yml` | Open |
+| Somebody runs the checks on a stranger's branch on their own computer: `./dev` and `tools/` of that branch run there, outside the container | Nothing | None | Accepted: this is so for the scripts of any project. Read the branch first, or let GitHub run it |
+| An action that we use is replaced | It is pinned by its commit | None: nothing fails when somebody adds one without a commit | Open |
+| Somebody changes main without the checks | GitHub asks for a pull request and a passed `check`, and refuses to rewrite or delete main | None: a setting of the repository, read on 31 December 2026 | Open |
+
+## The daily trial of an unreviewed compiler
+
+The workflow `blood-newest` downloads the newest Blood release and runs it before anybody has read it.
+
+| What happens, and who could cause it | What prevents it | Test or check | State |
+|---|---|---|---|
+| The release changes something in the repository | It runs in a job that can only read. Another job writes the issue and runs nothing of the release | None: a property of the file `.github/workflows/blood-newest.yml` | Open |
+| Text from the release runs as a command, or becomes a mention or link in the issue | Each field is checked, and the error stands in a block of code | `tools/test-tools.sh`: "a release's text stays in a code block", "a release's text is not run", "a version that is none is refused", "a step that is none is refused", "a status that is none is refused" | Covered |
+| Text from the release is taken by GitHub for a command of the workflow | Such commands are switched off while the trial runs, with a random word | None | Open |
+| The release changes a script in the copy, and the script then runs outside the container | Only scripts of the original run outside | None | Open |
+| The release is a forged one | Nothing: the checksum comes from the release itself | None | Accepted: the trial shows that a release works, not where it comes from. Nothing of it is published, and the pin moves only by a reviewed commit |
+| A trial goes back to an old version with known faults | Older versions are refused | `tools/test-tools.sh`: "the trial refuses to go back" | Covered |
+
+## The files of a release
+
+Nothing is released yet. The specification
+[`release-package`](../openspec/changes/folder-to-site/specs/release-package/spec.md) asks for a SHA-256 checksum and for trials in bare images;
+tasks 7.2 and 7.3 build them.
+
+| What happens, and who could cause it | What prevents it | Test or check | State |
+|---|---|---|---|
+| A download is damaged | A checksum | None yet | Open |
+| Somebody replaces the program and the checksum beside it | Nothing: a checksum in the same place does not show where a file comes from | None | Open |
+| The program differs from what its source gives | Nothing planned: the specification asks for equal bytes of sites, not of the program | None | Open |
+| Licences of what the program contains are missing | The table of origins. That the program itself holds them comes with task 6.2 | Check `grammars` for the files in the repository | Open |
+
+## Gaps in Blood's memory safety
+
+Bloodbinder is written in safe Blood, but Blood is early pre-alpha. [Its security
+policy](https://github.com/anomalyco/blood/blob/v0.0.28/.github/SECURITY.md)
+for version 0.0.28 says:
+
+- "the ownership checker is early pre-alpha and still accepts some unsafe programs"
+- safety "also depends on the compiler, the runtime, `std`, LLVM and any native code you link"
+- "`std.Map` has a predictable hash", and `std.SecureMap` is for keys that are not trusted
+
+| What happens, and who could cause it | What prevents it | Test or check | State |
+|---|---|---|---|
+| A page or grammar meets such a gap: the program crashes, writes a wrong page or, at worst, runs something | Nothing certain. The pinned compiler checks ownership, and the parts that read foreign text have tests with random text | `src/markdown/safety_tests.blood`: "random pages stay safe, keep their words and always end" and the check `random` show no such fault. They run without Blood's address checks (`blood test --asan`). The design of phase 1 names those, but no check uses them, and the build container has no library for them: tried on 31 December 2026, no test started | Open |
+| Chosen names or keys make maps slow | Nothing: we use `std.Map` also for names from pages | None, and not tried | Open |
+| A fault in Blood's cryptography or TLS | The program uses no network and no TLS. The list of own files in pull request 13 uses SHA-256 to recognise files, not to keep somebody out | None: check `imports` refuses packages that are not on our list, but does not look at what Blood's `std` offers | Open |
+
+## Extensions, phase 2
+
+Extensions do not exist yet. These are questions that their design must answer; nothing is decided here.
+
+- **Access:** a separate program can do whatever the user's account can do. How does an author learn that before the first run, and can the
+  system limit it?
+- **Somebody else's site:** what happens when a person builds a folder that they downloaded, and its settings start a program?
+- **The sandbox of Lua:** which test shows that a function cannot reach files, the network, the environment or the program's memory?
+- **No end:** which limits of time, steps and memory hold for each call and for a whole build, and what remains of a program that was ended?
+- **Answers:** an answer is foreign input. Is HTML in it trusted, and who escapes the rest? What happens to an answer that is too large,
+  incomplete or in the wrong order?
+- **Files:** may an extension name files to read, write or remove, and do the rules for links and for the output folder hold there too?
+- **Names:** what happens when two extensions, or an extension and a part of ours, have the same name?
+- **Messages:** can the text of an extension change the terminal or look like a message of ours?
+- **Secrets:** what does an extension see of the environment and the settings, and can it reach a published page or a log?
+- **Origin:** how does an author know that an extension is the one they reviewed, and what tells them about an update?
+- **Same result:** how is a page noticed that differs from build to build because of an extension?

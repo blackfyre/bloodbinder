@@ -77,11 +77,19 @@ Each code block in a page SHALL be written by the template `code.html`, which ge
 - **THEN** every code block of the site has numbers, and the rest of each page is as before
 
 ### Requirement: Dates
-The filter `date` SHALL write a date in a form that the template gives, with numbers only. A form that asks for the name of a month or a day SHALL fail the build with file and line.
+The filter `date` SHALL write a date in a form that the template gives, with numbers only. A form that asks for the name of a month or a day SHALL fail the build with file and line. A form that asks for a part of the time or for the time zone of a date without a time SHALL fail the build with file and line, because nobody wrote that time. A template SHALL be able to ask whether a date has a time. For comparing and sorting, a date without a time counts as the start of its day in UTC.
 
 #### Scenario: Another form
 - **WHEN** a page has the date 2026-12-31 and a template has `{{ page.date | date("%d.%m.%Y") }}`
 - **THEN** the result is `31.12.2026`
+
+#### Scenario: Time that nobody wrote
+- **WHEN** a page has the date 2026-12-31 and line 2 of `page.html` has `{{ page.date | date("%d.%m.%Y %H:%M") }}`
+- **THEN** the build fails and the message has `page.html:2`, the date, `%H` and how to write a date with a time
+
+#### Scenario: One template for both kinds of date
+- **WHEN** a template writes the hour only inside `{% if page.date | has_time %}`
+- **THEN** a page with the date 2026-12-31 gets no hour, and a page with the date 2026-12-31T18:30 gets `18`
 
 ### Requirement: Choice of template
 A page SHALL use the template that its front matter names, or else `home.html`, `section.html` or `page.html` by its kind. A template in the site's `templates` folder SHALL come before the built-in one of the same name.
