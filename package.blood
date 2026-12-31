@@ -2,5 +2,10 @@ Package {
     name: "bloodbinder"
     version: "0.0.0"
     entry: "bloodbinder.main"
-    deps: [Dep { name: "highlight", source: .Path { path: "packages/highlight" }, caps: [] }]
+    deps: [
+        Dep { name: "highlight", source: .Path { path: "packages/highlight" }, caps: [] }
+        Dep { name: "md", source: .Blood, caps: [] }
+        Dep { name: "toml", source: .Blood, caps: [] }
+        Dep { name: "yaml", source: .Blood, caps: [] }
+    ]
 }

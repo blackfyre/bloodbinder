@@ -1,0 +1,76 @@
+/// Dates in front matter and settings.
+namespace content
+
+priv const DATE_FORMS: str = "a date such as 2026-12-31, 2026-12-31T18:30 or 2026-12-31T18:30:00+01:00"
+
+/// Reads `2026-12-31`, with a time after `T` or a space, and `Z` or an offset after the time. Without an offset it is UTC, on every
+/// machine. Parts of a second are accepted and left out.
+priv fn date_of(text: str) -> Option<pages.Date> {
+    let b: [u8] = text
+    if b.len() < 10 || b[4] != '-' || b[7] != '-' { return .None }
+    let year = number(b, 0, 4)?
+    let month = number(b, 5, 2)?
+    let day = number(b, 8, 2)?
+    if month < 1 || month > 12 || day < 1 || day > days_in(year, month) { return .None }
+    let hour: i64 = 0
+    let minute: i64 = 0
+    let second: i64 = 0
+    let offset: i64 = 0
+    let has_time = b.len() > 10
+    if has_time {
+        if b.len() < 16 || !(b[10] == 'T' || b[10] == 't' || b[10] == ' ') || b[13] != ':' { return .None }
+        hour = number(b, 11, 2)?
+        minute = number(b, 14, 2)?
+        let at: u64 = 16
+        if at < b.len() && b[at] == ':' {
+            second = number(b, 17, 2)?
+            at = 19
+            if at < b.len() && b[at] == '.' {
+                at += 1
+                let from = at
+                while at < b.len() && std.text.is_ascii_digit(b[at]) { at += 1 }
+                if at == from { return .None }
+            }
+        }
+        if hour > 23 || minute > 59 || second > 59 { return .None }
+        if at < b.len() {
+            if b[at] == 'Z' || b[at] == 'z' {
+                if at + 1 != b.len() { return .None }
+            } else {
+                if !(b[at] == '+' || b[at] == '-') || b.len() != at + 6 || b[at + 3] != ':' { return .None }
+                let hours = number(b, at + 1, 2)?
+                let minutes = number(b, at + 4, 2)?
+                if hours > 23 || minutes > 59 { return .None }
+                offset = hours * 60 + minutes
+                if b[at] == '-' { offset = 0 - offset }
+            }
+        }
+    }
+    let seconds = days_since_1970(year, month, day) * 86400 + hour * 3600 + minute * 60 + second - offset * 60
+    .Some(pages.Date { year, month, day, has_time, hour, minute, second, offset, seconds })
+}
+
+priv fn number(b: [u8], from: u64, len: u64) -> Option<i64> {
+    if from + len > b.len() { return .None }
+    let n: i64 = 0
+    for i in from..from + len {
+        if !std.text.is_ascii_digit(b[i]) { return .None }
+        n = n * 10 + (b[i] - '0').to_i64()
+    }
+    .Some(n)
+}
+
+priv fn days_in(year: i64, month: i64) -> i64 {
+    match month {
+        2 => if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { 29 } else { 28 },
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+/// Counts years from March, so that a leap day is the last day of its year, and shifts them by 400 so that no number is negative.
+priv fn days_since_1970(year: i64, month: i64, day: i64) -> i64 {
+    let y = 400 + if month <= 2 { year - 1 } else { year }
+    let m = if month <= 2 { month + 9 } else { month - 3 }
+    y * 365 + y / 4 - y / 100 + y / 400 + (m * 153 + 2) / 5 + day - 1 - 719468 - 146097
+}

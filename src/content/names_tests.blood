@@ -1,0 +1,28 @@
+namespace content
+
+test "an address has small letters and hyphens, and a link to it is percent-encoded" {
+    assert segment("Első Lépés") == "első-lépés"
+    assert segment("A \t b") == "a-b"
+    assert encoded("/guide/első-lépés/") == "guide/els%C5%91-l%C3%A9p%C3%A9s/"
+    assert encoded("/a b/50%?#&.html") == "a%20b/50%25%3F%23%26.html"
+}
+
+test "different Unicode forms of a name are one name" {
+    // "Első" with marks of their own, a Hangul syllable in parts, and two marks in the order that Unicode does not prefer.
+    assert composed("Elso\u{30B}") == "Első"
+    assert composed("\u{1112}\u{1161}\u{11AB}") == "\u{D55C}"
+    assert composed("a\u{301}\u{323}") == composed("a\u{323}\u{301}")
+    assert composed("a\u{301}\u{323}") == "\u{1EA1}\u{301}"
+    // The sign for ångström is another character for the same letter.
+    assert composed("\u{212B}") == "\u{C5}"
+    assert segment("E\u{301}tude") == segment("\u{C9}tude")
+    assert segment("\u{130}") == segment("I\u{307}")
+}
+
+test "a title made from a name" {
+    assert title_from_name("first-steps") == "First steps"
+    assert title_from_name("első_lépés") == "Első lépés"
+    assert title_from_name("2026-12-31-party") == "2026-12-31 party"
+    assert title_from_name("iPhone") == "iPhone"
+    assert title_from_name("-") == "-"
+}

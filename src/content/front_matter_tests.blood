@@ -1,0 +1,114 @@
+namespace content
+
+priv fn lines(messages: [bloodbinder.Message]) -> str {
+    let out = ""
+    for m in messages { out.push(m.line_of_text()); out.push("\n") }
+    out
+}
+
+/// What a file with this text makes the program say, or "" when it says nothing.
+priv fn said(text: str) -> str {
+    let messages: Vec<bloodbinder.Message> = []
+    let _ = read_front("a.md", text, mut messages)
+    lines(messages)
+}
+
+test "all keys in YAML and in TOML" {
+    let yaml = "---\ntitle: 1984\ndescription: |\n  Two\n  lines\ndate: 2026-12-31\nupdated: 2027-01-01T10:00:00+01:00\ndraft: true\nweight: -3\nslug: x\nurl: /y/\ntemplate: wide.html\nparams:\n  author: Ann\n  list: [1, 2.5, true, ~]\n---\nBody\n"
+    let toml = "+++\ntitle = '1984'\ndescription = \"Two\\nlines\\n\"\ndate = 2026-12-31\nupdated = 2027-01-01T10:00:00+01:00\ndraft = true\nweight = -3\nslug = 'x'\nurl = '/y/'\ntemplate = 'wide.html'\n[params]\nauthor = 'Ann'\nlist = [1, 2.5, true]\n+++\nBody\n"
+    for text in [yaml, toml] {
+        let messages: Vec<bloodbinder.Message> = []
+        let f = read_front("a.md", text, mut messages)
+        assert lines(messages) == ""
+        assert f.title == "1984" && f.description == "Two\nlines\n" && f.draft && f.template == "wide.html"
+        assert f.weight is .Some(w) && w == -3
+        assert f.date is .Some(d) && d.seconds == 1798675200
+        assert f.updated is .Some(d) && d.seconds == 1798794000
+        assert f.slug is .Some(s) && s == "x"
+        assert f.url is .Some(u) && u == "/y/"
+        assert f.params.len() == 2 && f.params[0].name == "author" && f.params[0].value is .Text(t) && t == "Ann"
+        assert f.params[1].value is .List(items) && items[0] is .Whole(1) && items[1] is .Decimal(half) && half == 2.5 && items[2] is .Flag(true)
+        assert f.body == "Body\n"
+    }
+}
+
+test "where the text of a page starts" {
+    let messages: Vec<bloodbinder.Message> = []
+    let f = read_front("a.md", "\u{FEFF}---\r\ntitle: A\r\n---\r\n\r\nText\r\n", mut messages)
+    assert lines(messages) == "" && f.title == "A" && f.body == "\r\nText\r\n" && f.body_line == 4
+    let bare = read_front("a.md", "\u{FEFF}Text", mut messages)
+    assert bare.body == "Text" && bare.body_line == 1
+    let empty = read_front("a.md", "---\n---", mut messages)
+    assert empty.body == "" && empty.title == "" && lines(messages) == ""
+    let no_yaml = read_front("a.md", "--- \n# only a comment\n---\nText", mut messages)
+    assert no_yaml.body == "Text" && lines(messages) == ""
+    assert read_front("a.md", "", mut messages).body == ""
+    assert read_front("a.md", "----\nText", mut messages).body == "----\nText"
+}
+
+test "an unknown key is a warning with its line, and a parameter" {
+    let messages: Vec<bloodbinder.Message> = []
+    let f = read_front("a.md", "---\ntitle: author\n# author: no\nauthor: Ann\n---\n", mut messages)
+    assert lines(messages) == "a.md:4: warning: unknown key `author`. Put keys of your own below `params`. Templates find it in the page's parameters\n"
+    assert f.params[0].name == "author" && f.params[0].value is .Text(t) && t == "Ann"
+    assert said("+++\n\n[titel]\nx = 1\n+++\n").starts_with("a.md:3: warning: unknown key `titel`. Did you mean `title`?")
+    assert said("---\ntext: |\n  a\n\n  color: red\n\"color\" : red\n---\n").contains("a.md:6: warning: unknown key `color`")
+    assert said("---\n{title: x,\n size: 3}\n---\n").contains("a.md:3: warning: unknown key `size`")
+    assert said("---\ntitle: A\n? size\n: 3\n---\n").contains("a.md:3: warning: unknown key `size`")
+    assert said("---\ntitle: A\n\"dr\\u0061ft\": 3\n---\n").starts_with("a.md:3: error: `draft`")
+    assert said("---\n!!str draft: 3\n---\n").starts_with("a.md:2: error: `draft`")
+    assert said("---\n&k titel: x\n---\n").starts_with("a.md:2: warning: unknown key `titel`")
+    assert said("---\n# c\n  title: A\n  params:\n  - 1\n  size: 3\n---\n") == said("---\n\n  title: A\n  params:\n  - 1\n  size: 3\n---\n")
+    assert said("---\n  title: A\n  description: |\n    size: 1\n  size: 3\n---\n").starts_with("a.md:5: warning: unknown key `size`")
+    assert said("---\n\"a\\nb\": 1\n---\n").split("\n").len() == 2
+    assert said("---\nsize: 1\nparams: {size: 2}\n---\n").contains("a.md:3: error: `size` is there twice")
+}
+
+test "a key that looks like the start of a later one keeps its line" {
+    for text in ["\"dr\\u0061ft\": 3\nother: 1\ndraft_note: x", "!!str draft: 3\nother: 1\ndraft_note: 1", ":x: 1\nother: 3\nx: 1"] {
+        let said_lines = said("---\n$text\n---\n").lines()
+        assert said_lines.len() == 3
+        for i in 0..3 { assert said_lines[i].starts_with("a.md:${i + 2}: ") }
+    }
+    for start in ["!!map", "&all", "!!map &all # both\r", "# c\n!!map"] {
+        let line = start.split("\n").len() + 3
+        assert said("---\n$start\ntitle: A\ndraft: 3\n---\n").starts_with("a.md:$line: error: `draft`")
+    }
+    assert said("---\n!!map {title: A,\n draft: 3}\n---\n").starts_with("a.md:3: error: `draft`")
+    assert said("---\n? date\n: x\ntitle: A\ndate2: 1\n---\n").starts_with("a.md:2: error: `date`")
+}
+
+test "front matter that cannot be read names its line" {
+    assert said("---\ntitle: A\ndescription: \"x\nweight: 1\n---\n").starts_with("a.md:")
+    assert said("---\ntitle: A\n  bad: [\n---\n").contains("error: the front matter cannot be read: this is not valid YAML")
+    assert said("+++\ntitle = 'A'\nbad\n+++\n").starts_with("a.md:3: error: the front matter cannot be read: this is not valid TOML")
+    assert said("---\ntitle: A\ntitle: B\n---\n").starts_with("a.md:3: error: ")
+    assert said("+++\ntitle = 'A'\ntitle = 'B'\n+++\n").starts_with("a.md:3: error: ")
+    assert said("---\n- a\n---\n").starts_with("a.md:2: error: the front matter cannot be read: expected keys")
+    assert said("---\n\n\n- a\n---\n").starts_with("a.md:4: error: ")
+    assert said("---\ntitle: A\n").starts_with("a.md:1: error: the front matter starts with `---` and does not end")
+}
+
+test "a value of the wrong kind names its line and what is expected" {
+    assert said("---\ntitle: A\ndraft: maybe\n---\n") == "a.md:3: error: `draft` is the text \"maybe\"; expected `true` or `false`\n"
+    assert said("---\ndate: yesterday\n---\n").contains("a.md:2: error: `date` is the text \"yesterday\"; expected a date such as 2026-12-31")
+    assert said("---\nweight: 1.5\n---\n") == "a.md:2: error: `weight` is the number `1.5`; expected a whole number\n"
+    assert said("---\ntitle: [a]\n---\n") == "a.md:2: error: `title` is a list; expected text\n"
+    assert said("+++\n\ntitle = 1984\n+++\n") == "a.md:3: error: `title` is the number `1984`; expected text\n"
+    assert said("+++\ndate = 10:00:00\n+++\n").contains("a.md:2: error: `date`")
+    assert said("---\nparams: x\n---\n").contains("a.md:2: error: `params` is the text \"x\"; expected a map")
+    // Two mistakes are two messages.
+    assert said("---\ndraft: 1\nweight: x\n---\n").split("\n").len() == 3
+}
+
+test "YAML that repeats itself does not fill the memory" {
+    let text = "---\nparams:\n  a: &a [x, x, x, x, x, x, x, x, x, x]\n"
+    for i in 0..9 {
+        let (name, last) = (std.text.from_scalar(98 + i.to_u32()), std.text.from_scalar(97 + i.to_u32()))
+        text.push("  $name: &$name [*$last, *$last, *$last, *$last, *$last, *$last, *$last, *$last, *$last, *$last]\n")
+    }
+    text.push("---\n")
+    assert said(text).contains("a.md:2: error: ")
+    assert said("---\nparams: &a\n  b: *a\n---\n").contains("a.md:2: error: ")
+    assert said("---\nparams:\n  b: *none\n---\n").contains("error: ")
+}

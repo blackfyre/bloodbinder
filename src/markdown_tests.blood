@@ -1,0 +1,23 @@
+namespace markdown
+
+priv fn title(body: str) -> str { first_heading(body) ?? "-" }
+
+test "the first level-one heading gives the title" {
+    assert title("# First steps\n\nText\n") == "First steps"
+    assert title("Text\n\n## Two\n\nOne\n===\n\n# Later\n") == "One"
+    assert title("# A *good* `code` [link](x.md) &amp; ![map](m.png)\n") == "A good code link & map"
+    assert title("# Setup {#setup .wide}\n") == "Setup"
+    assert title("# The set {a, b}\n") == "The set {a, b}"
+    assert title("# One #\r\n") == "One"
+}
+
+test "what looks like a heading and is none" {
+    assert title("```\n# comment\n```\n") == "-"
+    assert title("    # code\n") == "-"
+    assert title("> # Quoted\n") == "-"
+    assert title("- # In a list\n- two\n\n# After\n") == "After"
+    assert title("> - # a\n>   - b\n\n# After\n") == "After"
+    assert title("#hashtag\n") == "-"
+    assert title("#\n") == "-"
+    assert title("") == "-"
+}

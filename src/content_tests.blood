@@ -1,0 +1,487 @@
+/// The scenarios of the specification `content-tree`, and those of `site-build` about settings, drafts and the base address, on folders in memory.
+namespace content
+
+priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+/// Reads the folder `/s` that holds `files`.
+priv fn site_of(files: [(str, str)], options: Options) -> Reading needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/s")?
+    for f in files { put("/s/${f.0}", f.1)? }
+    read("/s", options)
+}
+
+/// One line for each page and file: what lies where. A page shows its place in the tree by its indent.
+priv fn outline(reading: Reading) -> str {
+    let out = lines(reading.messages)
+    if reading.site is .Some(site) {
+        push_outline(site, 0, "", mut out)
+        for f in site.files { out.push("+ ${f.file} -> ${f.address}\n") }
+        if site.drafts_left_out > 0 { out.push("drafts left out: ${site.drafts_left_out}\n") }
+    }
+    out
+}
+
+priv fn push_outline(site: pages.Site, at: u64, indent: str, mut out: str) {
+    let p = site.pages[at]
+    let kind = match p.kind { .Home => "home", .Section => "section", .Page => "page" }
+    out.push("$indent$kind ${p.address} \"${p.title}\" ${p.file}\n")
+    for f in p.files { out.push("$indent  + ${f.file} -> ${f.address}\n") }
+    for i in p.pages { push_outline(site, i, "$indent  ", mut out) }
+    for i in p.sections { push_outline(site, i, "$indent  ", mut out) }
+}
+
+test "plain file, and a section without its own file" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("index.md", "# Notes"), ("guide/first-steps.md", ""), ("guide/more.md", "")], Options { })?
+        assert outline(r) == "home / \"Notes\" index.md\n  section /guide/ \"Guide\" guide/\n    page /guide/first-steps/ \"First steps\" guide/first-steps.md\n    page /guide/more/ \"More\" guide/more.md\n"
+        let .Some(site) = r.site else { assert false; return }
+        assert site.pages[1].parent is .Some(0) && site.pages[2].parent is .Some(1) && site.pages[0].parent is .None
+        assert !site.pages[1].has_file && site.pages[2].has_file
+    }
+}
+
+test "name with spaces, capitals and accents" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("Guide/Első Lépés.md", "")], Options { })?
+        let .Some(site) = r.site else { assert false; return }
+        assert site.pages[2].address == "/guide/első-lépés/" && site.pages[2].url == "/guide/els%C5%91-l%C3%A9p%C3%A9s/"
+        assert pages.output_path(site.pages[2].address) == "guide/első-lépés/index.html"
+        assert site.pages[2].title == "Első Lépés"
+    }
+}
+
+test "a page folder owns every file in it, and they stay as they are" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("Trip/index.md", "![Map](Map.png)"), ("Trip/Map.png", ""), ("Trip/raw/A b.gpx", "")], Options { })?
+        assert outline(r) == "home / \"S\" /\n  page /trip/ \"Trip\" Trip/index.md\n    + Trip/Map.png -> /trip/Map.png\n    + Trip/raw/A b.gpx -> /trip/raw/A b.gpx\n"
+        let .Some(site) = r.site else { assert false; return }
+        assert site.pages[1].files[1].url == "/trip/raw/A%20b.gpx"
+    }
+}
+
+test "second Markdown file in a page folder" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("trip/index.md", ""), ("trip/notes.md", ""), ("trip/day/one.md", "")], Options { })?
+        assert r.site is .None && r.messages.len() == 2
+        assert r.messages[0].file == "trip/day/one.md" && r.messages[1].file == "trip/notes.md"
+        assert r.messages[1].text.contains("`_index.md`") && r.messages[1].text.contains("several pages")
+    }
+    provide { std.sys.MemFs } {
+        let r = site_of([("trip/index.md", ""), ("trip/_index.md", "")], Options { })?
+        assert r.messages.len() == 1 && r.messages[0].file == "trip/_index.md"
+    }
+}
+
+test "index.md of the source folder is the home page and the others are pages of their own" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("index.md", "# H"), ("about.md", ""), ("guide/start.md", "")], Options { })?
+        assert outline(r) == "home / \"H\" index.md\n  page /about/ \"About\" about.md\n  section /guide/ \"Guide\" guide/\n    page /guide/start/ \"Start\" guide/start.md\n"
+    }
+    provide { std.sys.MemFs } {
+        let r = site_of([("index.md", ""), ("_index.md", "")], Options { })?
+        assert r.site is .None && r.messages[0].file == "index.md" && r.messages[0].text.contains("_index.md")
+    }
+}
+
+test "_index.md gives a section its title and text, and folders between are sections too" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("a/b/_index.md", "---\ntitle: Deep\n---\nText"), ("a/b/x.md", ""), ("c/_index.md", "# Alone"), ("d/file.txt", "")], Options { })?
+        assert outline(r) == "home / \"S\" /\n  section /a/ \"A\" a/\n    section /a/b/ \"Deep\" a/b/_index.md\n      page /a/b/x/ \"X\" a/b/x.md\n  section /c/ \"Alone\" c/_index.md\n+ d/file.txt -> /d/file.txt\n"
+        let .Some(site) = r.site else { assert false; return }
+        assert site.pages[2].body == "Text"
+    }
+}
+
+test "unknown key in front matter, and broken front matter" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("a.md", "---\nmood: good\n---\n")], Options { })?
+        assert r.messages.len() == 1 && r.messages[0].level is .Warning && r.messages[0].file == "a.md" && r.messages[0].line == 2
+        assert r.messages[0].text.contains("`params`")
+        let .Some(site) = r.site else { assert false; return }
+        assert site.pages[1].params[0].name == "mood"
+    }
+    provide { std.sys.MemFs } {
+        let r = site_of([("z.md", "---\ntitle: A\nx: [\n---\n"), ("b/c.md", "+++\nq\n+++\n"), ("d.md", "---\ndraft: 7\n---\n")], Options { })?
+        // Three pages with one error each are three messages, in the order of their paths.
+        assert r.site is .None && r.messages.len() == 3
+        assert r.messages[0].file == "b/c.md" && r.messages[0].line == 2
+        assert r.messages[1].file == "d.md" && r.messages[1].line == 2
+        assert r.messages[2].file == "z.md" && r.messages[2].line == 4
+    }
+}
+
+test "heading as title" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("a.md", "# First steps\n\nText\n"), ("b.md", "---\ntitle: Own\n---\n# Other\n")], Options { })?
+        let .Some(site) = r.site else { assert false; return }
+        assert site.pages[1].title == "First steps" && site.pages[1].title_in_body && site.pages[1].body == "# First steps\n\nText\n"
+        assert site.pages[2].title == "Own" && !site.pages[2].title_in_body
+    }
+}
+
+test "drafts are left out and counted" {
+    let files = [("index.md", "# H"), ("a.md", "---\ndraft: true\n---\n"), ("b/x.md", "---\ndraft: true\n---\n"), ("c/_index.md", "---\ndraft: true\n---\n"), ("c/y.md", ""),
+        ("c/z.txt", ""), ("d/index.md", "---\ndraft: true\n---\n"), ("d/p.png", "")]
+    provide { std.sys.MemFs } {
+        assert outline(site_of(files, Options { })?) == "home / \"H\" index.md\ndrafts left out: 5\n"
+    }
+    provide { std.sys.MemFs } {
+        let r = site_of(files, Options { drafts: true })?
+        let .Some(site) = r.site else { assert false; return }
+        assert site.pages.len() == 7 && site.drafts_left_out == 0 && site.files.len() == 1
+    }
+    provide { std.sys.MemFs } {
+        // A mistake in a draft is still a mistake, and a draft takes no address away.
+        let r = site_of([("a.md", ""), ("A.md", "---\ndraft: true\n---\n"), ("c/_index.md", "---\ndraft: true\n---\n"), ("c/y.md", "---\nweight: x\n---\n")], Options { })?
+        assert lines(r.messages) == "c/y.md:2: error: `weight` is the text \"x\"; expected a whole number\n"
+    }
+    provide { std.sys.MemFs } {
+        let r = site_of([("index.md", "---\ndraft: true\n---\n")], Options { })?
+        assert r.messages.len() == 1 && r.messages[0].text.contains("home page") && r.messages[0].line == 2
+    }
+}
+
+priv fn titles_of_home(r: Reading) -> str {
+    let .Some(site) = r.site else { return lines(r.messages) }
+    let out = ""
+    for i in site.pages[0].pages { out.push("${site.pages[i].title} ") }
+    out
+}
+
+test "order by weight, then date, then title" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("a.md", "---\ndate: 2025-01-01\n---\n"), ("b.md", "---\ndate: 2026-01-01\n---\n"), ("z.md", "---\nweight: 1\n---\n")], Options { })?
+        assert titles_of_home(r) == "Z B A "
+    }
+    provide { std.sys.MemFs } {
+        let r = site_of([("a.md", "---\ntitle: zebra\n---\n"), ("b.md", "---\ntitle: Élan\n---\n"), ("c.md", "---\ntitle: elf\n---\n"), ("d.md", "---\ntitle: Ace\n---\n"),
+            ("e.md", "---\nweight: 0\ntitle: nought\n---\n"), ("f.md", "---\nweight: -1\ntitle: minus\n---\n"),
+            ("g.md", "---\ndate: 2026-01-01T01:00:00+02:00\ntitle: older\n---\n"), ("h.md", "---\ndate: 2026-01-01\ntitle: newer\n---\n")], Options { })?
+        assert titles_of_home(r) == "minus nought newer older Ace Élan elf zebra "
+    }
+    provide { std.sys.MemFs } {
+        // Sections are ordered the same way.
+        let r = site_of([("a/x.md", ""), ("b/_index.md", "---\nweight: 1\n---\n")], Options { })?
+        assert outline(r).starts_with("home / \"S\" /\n  section /b/")
+    }
+}
+
+test "other files are copied to the same path, and names with a dot are ignored" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("index.md", "# H"), ("files/data.csv", "1"), ("Guide/B c.PDF", ""), ("Guide/a.md", ""), (".git/config", ""), (".hidden.md", "---\nx"), ("a/.b/c", ""),
+            ("bloodbinder.toml", ""), ("sub/bloodbinder.toml", ""), ("sub/templates/x.html", "")], Options { })?
+        assert outline(r) == "home / \"H\" index.md\n  section /guide/ \"Guide\" Guide/\n    page /guide/a/ \"A\" Guide/a.md\n+ Guide/B c.PDF -> /Guide/B c.PDF\n+ files/data.csv -> /files/data.csv\n+ sub/bloodbinder.toml -> /sub/bloodbinder.toml\n+ sub/templates/x.html -> /sub/templates/x.html\n"
+    }
+}
+
+test "templates, grammars, extensions and the theme file are used and not copied" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("index.md", "# H"), ("grammars/recipe.xml", ""), ("templates/a/page.html", ""), ("extensions/x/README.md", "---\nbroken"), ("look/colours.toml", ""),
+            ("bloodbinder.toml", "theme = './look/colours.toml'")], Options { })?
+        assert outline(r) == "home / \"H\" index.md\n"
+        let .Some(site) = r.site else { assert false; return }
+        assert std.text.join(site.parts, " ") == "extensions/x/README.md grammars/recipe.xml templates/a/page.html"
+        assert site.settings.theme == "look/colours.toml"
+    }
+    for theme in ["none.toml", "../colours.toml", "/s/a.toml", "look"] {
+        provide { std.sys.MemFs } {
+            let r = site_of([("index.md", ""), ("look/a", ""), ("bloodbinder.toml", "\ntheme = '$theme'")], Options { })?
+            assert r.messages.len() == 1 && r.messages[0].file == "bloodbinder.toml" && r.messages[0].line == 2 && r.site is .None
+        }
+    }
+}
+
+test "the output folder is never content" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("index.md", "# H"), ("public/index.html", ""), ("public/old.md", ""), ("a/public/x.txt", "")], Options { })?
+        assert outline(r) == "home / \"H\" index.md\n+ a/public/x.txt -> /a/public/x.txt\n"
+        let .Some(site) = r.site else { assert false; return }
+        assert site.settings.output == "/s/public"
+    }
+    provide { std.sys.MemFs } {
+        let r = site_of([("index.md", "# H"), ("out/site/index.html", ""), ("bloodbinder.toml", "output = 'out/site/'")], Options { })?
+        assert outline(r) == "home / \"H\" index.md\n"
+    }
+    provide { std.sys.MemFs } {
+        let r = site_of([("index.md", "# H"), ("x/index.html", ""), ("bloodbinder.toml", "output = 'other'")], Options { output: "/s/x" })?
+        assert outline(r) == "home / \"H\" index.md\n"
+    }
+    provide { std.sys.MemFs } {
+        let r = site_of([("index.md", "# H"), ("bloodbinder.toml", "\noutput = '.'")], Options { })?
+        assert lines(r.messages) == "bloodbinder.toml:2: error: the output folder is the source folder itself; expected another folder\n"
+    }
+    provide { std.sys.MemFs } {
+        // A mistake in the settings hides no mistake in a page.
+        let r = site_of([("a.md", "---\ndraft: 1\n---\n"), ("bloodbinder.toml", "output = '.'\ntheme = 'no'")], Options { })?
+        assert r.messages.len() == 3 && r.messages[0].file == "a.md"
+        put("/s/guide/b.md", "---\ndraft: 1\n---\n")?
+        assert read("/s", Options { output: "/s/guide/.." }).messages.len() == 4
+    }
+}
+
+test "two sources with one address" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("about.md", ""), ("about/index.md", "")], Options { })?
+        assert r.site is .None && r.messages.len() == 1
+        assert lines(r.messages) == "about/index.md: error: about.md and about/index.md have the same address /about/; expected one address for each\n"
+    }
+    provide { std.sys.MemFs } {
+        let r = site_of([("guide.md", ""), ("guide/a.md", "")], Options { })?
+        assert r.messages.len() == 1 && r.messages[0].text.starts_with("guide.md and guide/ have the same address /guide/") && r.messages[0].text.contains("`_index.md`")
+    }
+    provide { std.sys.MemFs } {
+        // The same name with a composed and with a separate accent, and in capitals.
+        let r = site_of([("\u{E9}.md", ""), ("e\u{301}.md", ""), ("\u{C9}.md", "")], Options { })?
+        assert r.messages.len() == 2 && r.messages[0].text.contains("how accents are stored")
+    }
+    provide { std.sys.MemFs } {
+        let r = site_of([("a.md", "---\nurl: /b/c/\n---\n"), ("b/c/index.html", ""), ("d/index.md", ""), ("d/index.html", "")], Options { })?
+        assert r.messages.len() == 2 && r.messages[0].file == "b/c/index.html" && r.messages[0].text.starts_with("a.md:2 and b/c/index.html have the same address /b/c/index.html") && r.messages[1].text.contains("d/index.html and d/index.md")
+    }
+    provide { std.sys.MemFs } {
+        // A file without an extension stands where the page needs a folder.
+        let r = site_of([("About.md", ""), ("about", "")], Options { })?
+        assert r.messages.len() == 1 && r.messages[0].text.starts_with("about is published as a file at /about, where About.md needs a folder")
+    }
+}
+
+test "slug and url" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("a/_index.md", "---\nslug: Új Név\n---\n"), ("a/b.md", ""), ("a/c.md", "---\nurl: /old/C.html\n---\n"), ("a/f.txt", ""), ("t/index.md", "---\nurl: /trips/one\n---\n"), ("t/p.png", "")], Options { })?
+        assert outline(r) == "home / \"S\" /\n  page /trips/one/ \"T\" t/index.md\n    + t/p.png -> /trips/one/p.png\n  section /új-név/ \"A\" a/_index.md\n    page /új-név/b/ \"B\" a/b.md\n    page /old/C.html \"C\" a/c.md\n+ a/f.txt -> /a/f.txt\n"
+    }
+    for bad in ["slug: a/b", "slug: ''", "slug: ..", "slug: \"x\\0y\"", "url: about", "url: /../x/", "url: /a//b/", "url: /a?b", "url: /", "url: /%41/"] {
+        provide { std.sys.MemFs } {
+            let r = site_of([("a.md", "---\ntitle: A\n$bad\n---\n")], Options { })?
+            assert r.messages.len() == 1 && r.messages[0].file == "a.md" && r.messages[0].line == 3 && r.site is .None
+        }
+    }
+    provide { std.sys.MemFs } {
+        let r = site_of([("a/_index.md", "---\nurl: /sec.html\n---\n"), ("a/b.md", "")], Options { })?
+        assert r.messages.len() == 1 && r.messages[0].line == 2 && r.messages[0].text.contains("below a section")
+    }
+    provide { std.sys.MemFs } {
+        let r = site_of([("index.md", "---\nslug: x\n---\n"), ("b.md", "---\nslug: x\nurl: /y/\n---\n")], Options { })?
+        assert r.messages.len() == 2 && r.messages[0].line == 2 && r.messages[1].line == 2
+    }
+}
+
+test "base address" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("a.md", ""), ("t/index.md", ""), ("t/p.png", ""), ("f.txt", ""), ("bloodbinder.toml", "base_url = 'https://example.com/'")], Options { base_url: "https://example.org/docs/" })?
+        let .Some(site) = r.site else { assert false; return }
+        assert site.base_path == "/docs/" && site.settings.base_url == "https://example.org/docs/"
+        assert site.pages[0].url == "/docs/" && site.pages[1].url == "/docs/a/" && site.pages[2].files[0].url == "/docs/t/p.png" && site.files[0].url == "/docs/f.txt"
+        assert site.pages[1].address == "/a/"
+    }
+    provide { std.sys.MemFs } {
+        let r = site_of([("a.md", "")], Options { base_url: "docs" })?
+        assert r.messages.len() == 1 && r.messages[0].text.contains("--base-url")
+    }
+}
+
+test "misspelt key in the configuration" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("a.md", ""), ("bloodbinder.toml", "titel = \"Notes\"")], Options { })?
+        assert r.site is .None && r.messages[0].file == "bloodbinder.toml" && r.messages[0].line == 1
+        assert r.messages[0].text.contains("`titel`") && r.messages[0].text.contains("`title`")
+    }
+}
+
+test "nothing to build" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("a.txt", ""), ("templates/README.md", "")], Options { })?
+        assert lines(r.messages) == "error: found no content in /s; expected at least one Markdown file, with a name that ends with .md\n"
+        assert lines(read("/none", Options { }).messages) == "error: the source folder /none cannot be read: it does not exist\n"
+        assert lines(read("/s/a.txt", Options { }).messages) == "error: /s/a.txt is not a folder; expected the folder with your content\n"
+    }
+}
+
+test "a file that is not UTF-8 names its line" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s")?
+        std.sys.Fs.write("/s/a.md", [97, 10, 10, 233, 10])?
+        assert lines(read("/s", Options { }).messages).starts_with("a.md:3: error: this file is not text in UTF-8")
+    }
+}
+
+test "links that stay inside are followed" {
+    provide { std.sys.MemFs } {
+        put("/s/a.md", "# A")?
+        put("/s/data/x.csv", "")?
+        std.sys.Fs.symlink("a.md", "/s/b.md")?
+        std.sys.Fs.symlink("/s/data", "/s/more")?
+        assert outline(read("/s", Options { })) == "home / \"S\" /\n  page /a/ \"A\" a.md\n  page /b/ \"A\" b.md\n+ data/x.csv -> /data/x.csv\n+ more/x.csv -> /more/x.csv\n"
+    }
+}
+
+/// What the program says about the link `/s/$name` to `target`.
+priv fn about_link(name: str, target: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    put("/s/a.md", "")?
+    put("/s/public/x", "")?
+    put("/outside/secret.md", "# Secret")?
+    put("/s2/x.md", "")?
+    std.sys.Fs.make_dir_all("/s/d/grammars")?
+    std.sys.Fs.make_dir_all("/s/grammars")?
+    std.sys.Fs.symlink(target, "/s/$name")?
+    let r = read("/s", Options { })
+    assert r.site is .None && r.messages.len() == 1 && r.messages[0].file == name
+    r.messages[0].text.clone()
+}
+
+test "a link to the outside is an error, wherever it stands" {
+    for (name, target) in [("l.md", "/outside/secret.md"), ("l.txt", "../outside/secret.md"), ("d/l", "/outside"), ("l", "/"), ("l", "/s2"), ("l", "../s2/x.md"),
+        ("grammars/x.xml", "/outside/secret.md"), ("templates", "/outside"), ("bloodbinder.toml", "/outside/secret.md"), ("l", "/s/../outside")] {
+        provide { std.sys.MemFs } { assert about_link(name, target)?.starts_with("this link leads outside the source folder, to /") }
+    }
+    provide { std.sys.MemFs } {
+        // A link to a link to the outside.
+        put("/outside/x", "")?
+        put("/s/a.md", "")?
+        std.sys.Fs.symlink("/outside/x", "/s/.hop")?
+        std.sys.Fs.symlink(".hop", "/s/l")?
+        assert lines(read("/s", Options { }).messages).starts_with("l: error: this link leads outside the source folder, to /outside/x")
+    }
+}
+
+test "links and the output folder" {
+    provide { std.sys.MemFs } {
+        // The settings can be a link that stays inside.
+        put("/s/a.md", "")?
+        put("/s/config/site.toml", "title = 'Linked'")?
+        std.sys.Fs.symlink("config/site.toml", "/s/bloodbinder.toml")?
+        let r = read("/s", Options { })
+        assert lines(r.messages) == "" && r.site is .Some(site) && site.settings.title == "Linked"
+    }
+    provide { std.sys.MemFs } {
+        // An output folder above the source folder takes nothing away from it.
+        put("/r/s/a.md", "")?
+        put("/r/s/data/x", "")?
+        std.sys.Fs.symlink("data", "/r/s/more")?
+        for options in [Options { output: "/r" }, Options { output: "/r/s/../" }] {
+            assert outline(read("/r/s", options)).ends_with("+ data/x -> /data/x\n+ more/x -> /more/x\n")
+        }
+    }
+    provide { std.sys.MemFs } {
+        // The output folder can be a link to the outside. What is there is not read.
+        put("/s/a.md", "# A")?
+        put("/www/old.md", "")?
+        std.sys.Fs.symlink("/www", "/s/public")?
+        assert outline(read("/s", Options { })) == "home / \"S\" /\n  page /a/ \"A\" a.md\n"
+    }
+    provide { std.sys.MemFs } { assert about_link("l", "public")?.contains("into the output folder") }
+    provide { std.sys.MemFs } {
+        let r = site_of([("a.md", ""), ("public", "")], Options { })?
+        assert lines(r.messages).starts_with("public: error: the output folder has this name")
+    }
+}
+
+test "the path of the output folder, relative and through links, on a real disk" {
+    provide { std.sys.Host } {
+        // The tests run in the project's folder, so a relative path starts there. `out` is not part of the repository.
+        std.sys.Fs.make_dir_all("out")?
+        let dir = std.r#test.TempDir.new_in(std.sys.Fs.resolve("out")?, "links")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        let near = std.path.relative(std.sys.Fs.resolve(".")?, root)
+        put("$root/s/a.md", "# A")?
+        put("$root/www/old.md", "")?
+        put("$root/s/deep/inner/x", "")?
+        put("$root/s/deep/public/old.md", "")?
+        std.sys.Fs.symlink("../www", "$root/s/public")?
+        let rest = "home / \"S\" /\n  page /a/ \"A\" a.md\n+ deep/inner/x -> /deep/inner/x\n"
+        let with_old = read("$near/s", Options { output: "$near/s/public/" })
+        assert with_old.site is .Some(site) && site.settings.output == "$root/www" && site.pages.len() == 5
+        std.sys.Fs.symlink("s/deep/inner", "$root/l")?
+        // `l/..` is `s/deep`.
+        std.sys.Fs.remove("$root/s/public")?
+        let r = read("$near/s", Options { output: "$near/l/../public" })
+        assert outline(r) == rest
+    }
+}
+
+test "an output folder without a folder in its path" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("a.md", std.bytes.of_str("# A"))?
+        put("/www/old.md", "")?
+        std.sys.Fs.symlink("/www", "public")?
+        for options in [Options { }, Options { output: "public" }, Options { output: "./public/" }, Options { output: "public/." }] {
+            let r = read(".", options)
+            assert lines(r.messages) == "" && r.site is .Some(site) && site.pages.len() == 2 && site.files.is_empty()
+        }
+    }
+}
+
+test "a link in the place of the output folder that leads to a file" {
+    provide { std.sys.MemFs } {
+        put("/s/a.md", "")?
+        std.sys.Fs.symlink("a.md", "/s/public")?
+        assert lines(read("/s", Options { }).messages).starts_with("public: error: the output folder has this name, but this link")
+    }
+    provide { std.sys.MemFs } {
+        put("/s/a.md", "")?
+        std.sys.Fs.symlink("/later", "/s/public")?
+        assert lines(read("/s", Options { }).messages) == ""
+    }
+}
+
+test "folders that are too deep are an error and not a crash" {
+    provide { std.sys.MemFs } {
+        put("/s/${std.text.repeat("a/", 100)}x.md", "")?
+        assert lines(read("/s", Options { }).messages) == ""
+        put("/s/${std.text.repeat("a/", 101)}x.md", "")?
+        let r = read("/s", Options { })
+        assert r.messages.len() == 1 && r.messages[0].file.len() == 201 && r.messages[0].text.contains("more than 100 folders deep")
+    }
+}
+
+test "links that lead nowhere, in a circle or into the output" {
+    provide { std.sys.MemFs } { assert about_link("l.md", "gone.md")?.contains("does not exist") }
+    provide { std.sys.MemFs } { assert about_link("l", "l")?.starts_with("this link cannot be followed") }
+    provide { std.sys.MemFs } { assert about_link("d/up", "..")?.contains("back to a folder that holds it") }
+    provide { std.sys.MemFs } { assert about_link("l", "/s")?.contains("back to a folder that holds it") }
+    provide { std.sys.MemFs } { assert about_link("l", "public/x")?.contains("into the output folder") }
+}
+
+test "a source folder that is itself a link" {
+    provide { std.sys.MemFs } {
+        put("/real/a.md", "")?
+        std.sys.Fs.symlink("/real", "/s")?
+        std.sys.Fs.symlink("/real/a.md", "/real/b.md")?
+        let r = read("/s", Options { })
+        assert lines(r.messages) == ""
+    }
+}
+
+test "names that would break a message are quoted" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("a\nb.md", ""), ("a b/index.md", "")], Options { })?
+        assert r.messages.len() == 1 && r.messages[0].text.starts_with("\"a\\nb.md\" and a b/index.md have the same address /a-b/")
+    }
+}
+
+test "on a real disk: links, names that are not UTF-8, and a folder that cannot be opened" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("content")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        put("$root/s/a.md", "# A")?
+        put("$root/s/data/x.csv", "1")?
+        put("$root/out.md", "")?
+        std.sys.Fs.symlink("data", "$root/s/more")?
+        assert outline(read("$root/s", Options { })) == "home / \"S\" /\n  page /a/ \"A\" a.md\n+ data/x.csv -> /data/x.csv\n+ more/x.csv -> /more/x.csv\n"
+        std.sys.Fs.symlink("../out.md", "$root/s/b.md")?
+        std.sys.Fs.symlink("..", "$root/s/up")?
+        std.sys.Fs.write_os(std.path.OsPath.from_str("$root/s").join([99, 233]), [])?
+        std.sys.Fs.create_dir_mode("$root/s/shut", 0)?
+        let r = read("$root/s", Options { })
+        assert r.messages.len() == 4
+        assert r.messages[0].file == "b.md" && r.messages[0].text.starts_with("this link leads outside the source folder")
+        assert r.messages[1].file == "c\u{FFFD}" && r.messages[1].text.contains("not valid UTF-8")
+        assert r.messages[2].file == "shut" && r.messages[2].text.contains("cannot be read")
+        assert r.messages[3].file == "up"
+    }
+}
