@@ -191,14 +191,26 @@ A failure in step 4 can leave a mix of old and new files; the command says so, a
 
 ### 7. Built-in files become Blood source
 
-A script turns the built-in templates, theme and grammars into a Blood file of text constants, and a check fails when that file is
-out of date. When Blood can embed files, the script goes.
+`tools/built-in.pl` turns the built-in templates, theme and grammars, and the notices that the grammars need, into Blood files of text constants
+in `src/built_in/`. They are part of the repository, so that `blood build` is enough to build the program, and a check fails when they are out of
+date. When Blood can embed files, the script goes.
+
+- **Exact text:** each file is a raw text with more `#` than any quote inside it, so nothing in it is escaped, and a test compares each constant with
+  its file.
+- **One place for each file:** templates and style are in `built-in/`, grammars and notices stay in `packages/grammars`. The generated files are never edited.
+- *Reading the files from a folder beside the program* would end "one file to download". *Making the constants during each build* would need a
+  step before `blood build`, also for those who only want to compile the program.
 
 ### 8. What people download
 
 A static program for `x86_64-unknown-linux-musl`, built with `BLOOD_CPU=generic`, and a container image that holds only this program.
 The image is the way for Podman and Docker users on Linux; on macOS and Windows it runs in their Linux machine, which we have not
 tried. Building from source stays possible with `./dev`.
+
+`tools/release.sh` builds the program once; the image, the list of parts and the checks take that file, so what is released is what was tested. The image
+names no user: Podman without root maps root in the container to the user who started it, and Docker gets `--user`. A user in the image would own the output
+under a number that is nobody's. The list of parts (SPDX) is made from the lock file and the list of grammars, and a check compares it with what the program itself
+shows. `docs/releases.md` has the details.
 
 ### 9. How Blood's releases are followed
 

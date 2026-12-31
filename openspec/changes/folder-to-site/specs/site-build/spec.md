@@ -27,7 +27,8 @@ The output SHALL go to `public` inside the source folder unless `--out` or the c
 - **THEN** its files are never read as content or copied into the output
 
 #### Scenario: Folder that holds more than a site
-- **WHEN** the output folder is the root of the file system, the home folder, the source folder, or a folder that holds one of the last two, also under a second name, or `.bloodbinder` in the source folder
+- **WHEN** the output folder is the root of the file system, the home folder, the source folder, or a folder that holds one of the last two, also under a second name, or `.bloodbinder` in the source folder,
+  or when the source or home folder is mounted from inside the output folder and the build would write into it
 - **THEN** the build changes nothing, names the folder and says why it is refused, and the exit code is 1
 
 ### Requirement: Only own files are changed

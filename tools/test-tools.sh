@@ -81,7 +81,59 @@ expect() {
   mistake grammars 'expected the notice' "rm packages/grammars/notices/pygments.txt"
   mistake grammars "needs the notice 'pygments'" "sed -i 's/chroma pygments/chroma/' packages/grammars/origins.tsv"
   mistake grammars 'there is no file' "rm packages/grammars/chroma/go.xml"
+  mistake built_in 'src/built_in/grammars.blood: is not what' "sed -i 's/Keyword/Name/' packages/grammars/chroma/go.xml"
+  mistake built_in 'src/built_in/notices.blood: is not what' "sed -i 's/2017/2018/' packages/grammars/notices/chroma.txt"
+  mistake built_in 'src/built_in/look.blood: is not what' "mkdir -p built-in/templates && echo x > built-in/templates/new.html"
+  mistake built_in 'src/built_in/look.blood: is not what' "echo '// more' >> src/built_in/look.blood"
+  mistake built_in 'does not make this file' "echo 'fn f() { md.parse() }' > src/built_in/more.blood"
+  mistake built_in 'expected a file in templates or style' "echo x > built-in/new.html"
+  mistake built_in 'expected text in UTF-8' "mkdir -p built-in/style && printf '\\355\\240\\200' > built-in/style/new.css"
+  mistake built_in "Can't stat" "rm -r built-in"
 } > "$work/7.out" &
+{
+  # One release, and copies of its files with one mistake each. The checksums are made again, so that they are not what fails.
+  copy="$work/release"; fresh "$copy"
+  files() { rm -rf "$copy/changed"; cp -r "$copy/out/release" "$copy/changed"; }
+  tried() { (cd "$copy/changed" && sha256sum bloodbinder* > SHA256SUMS); BLOODBINDER_ROOT="$copy" "$root/tools/check-release.sh" "$copy/changed"; }
+  program="$copy/changed/bloodbinder-linux-x86_64"
+  # As a Blood release that is tried could leave the copy: with a link to another folder, and with a program that Git would run.
+  mkdir "$work/elsewhere"; ln -s "$work/elsewhere" "$copy/out"
+  expect 'a release is not made through a link' 1 'expected a folder with files, without links' env BLOODBINDER_ROOT="$copy" "$root/tools/release.sh"
+  rm "$copy/out"; git init -q "$copy"; git -C "$copy" config core.fsmonitor "touch $work/git-ran"
+  expect 'the files of a release are made' 0 'bloodbinder-linux-x86_64-image.tar' env BLOODBINDER_ROOT="$copy" "$root/tools/release.sh"
+  if [ -e "$work/git-ran" ]; then bad 'a release runs no program that the copy names' /dev/null; else ok 'a release runs no program that the copy names'; fi
+  files; expect 'the files of a release pass' 0 'ok    container image with podman: explain' tried
+  files; echo >> "$program"
+  expect 'release notices a changed file' 1 'FAIL  checksum of bloodbinder-linux-x86_64' env BLOODBINDER_ROOT="$copy" "$root/tools/check-release.sh" "$copy/changed"
+  expect 'release notices an image with another program' 1 'FAIL  container image: expected the released program and nothing else' tried
+  expect 'release notices a list for another program' 1 'the checksum is another one' tried
+  files; sed -i '/relatedSpdxElement/s/"SPDXRef-musl"/"SPDXRef-other"/' "$program.spdx.json"
+  expect 'release notices a part that is not on the list' 1 "contains 'musl', which is not on the list" tried
+  files; sed -i '/"versionInfo"/s/0\.0\.28/0.0.27/' "$program.spdx.json"
+  expect 'release notices a part with another version' 1 'is not what tools/parts.pl makes' tried
+  image="$work/image"; mkdir "$image"
+  files; tar -xf "$program-image.tar" -C "$image"; chmod u+w "$image"/*.tar
+  for layer in "$image"/*.tar; do tar -rf "$layer" -C "$copy" README.md; done
+  (cd "$image" && tar -cf "$program-image.tar" -- *)
+  expect 'release notices another file in the image' 1 'FAIL  container image: expected the released program and nothing else' tried
+  files; sed -i 's,"localhost/bloodbinder:[^"]*",&\,"localhost/other:1",' "$image/manifest.json"; (cd "$image" && tar -cf "$program-image.tar" -- *)
+  expect 'release does not load an image with another name' 1 'FAIL  container image: expected one image with the name' tried
+  files; tar -xf "$program-image.tar" -C "$image" manifest.json; mkdir "$image/x"; cp "$image/manifest.json" "$image/x"
+  (cd "$image/x" && tar -rf "$program-image.tar" ./manifest.json)
+  expect 'release does not load an image with two descriptions' 1 'FAIL  container image: expected one image with the name' tried
+  files; mv "$program" "$work/program"; ln -s "$work/program" "$program"
+  expect 'release does not read through a link' 1 'expected a file and not a link' env BLOODBINDER_ROOT="$copy" "$root/tools/check-release.sh" "$copy/changed"
+  files; sed -i.before 's/^\( *version: *\)"[^"]*"/\1"9.9.9"/' "$copy/package.blood"
+  expect 'release notices a program with another version' 1 "expected 'bloodbinder 9.9.9' as in package.blood" tried
+  mv "$copy/package.blood.before" "$copy/package.blood"
+  files; printf '<config>\n    <name>New</name>' >> "$program"
+  expect 'release notices a grammar that is not on the list' 1 "contains 'grammar New', which is not on the list" tried
+  files; printf 'bloodbinder build' >> "$program"
+  expect 'release notices a command that it does not try' 1 'add it to commands' tried
+  files
+  expect 'a program for newer processors is built' 0 'ok: built' env BLOODBINDER_ROOT="$copy" "$root/dev" blood build --release --target x86_64-unknown-linux-musl -o changed/bloodbinder-linux-x86_64
+  expect 'release notices a program for newer processors' 1 'FAIL  expected a program for generic x86-64' tried
+} > "$work/8.out" &
 {
   mistake spikes 'FAIL  theme does not build' "echo 'nonsense' >> spikes/theme/main.blood"
   mistake spikes 'FAIL  a table goes through its hook' "sed -i 's/scroll/other/' spikes/markdown/hooks/table.html"
@@ -94,6 +146,8 @@ expect() {
   expect 'a passed trial is recorded with its checksum' 0 "\`$sum\`" issue "$passed"
   expect 'a failed trial names its step' 0 'Title: Blood 9.9.9: the trial failed at "lint"' issue "$failed"
   # shellcheck disable=SC2016 # the text must appear as it is
+  every_step() { for part in $("$root/tools/check.sh" --list); do issue "version=9.9.9\nstatus=failed\nsha256=$sum\nstep=$part\nerror=x\n" > /dev/null || return 1; done; echo "all named"; }
+  expect 'every part of the checks can be the step that failed' 0 'all named' every_step
   expect "a release's text stays in a code block" 0 '    @all `x` $(touch' issue "$failed"
   if [ -e "$work/ran" ]; then bad "a release's text is not run" /dev/null; else ok "a release's text is not run"; fi
   expect 'a version that is none is refused' 2 'no valid version' issue "version=9.9.9;id\nstatus=passed\n"
@@ -138,9 +192,9 @@ END
   expect 'a closed issue is opened again' 0 'gh issue reopen 7' post "$failed" 7
 } > "$work/5.out" &
 wait
-cat "$work"/[1-7].out
-count=$(cat "$work"/[1-7].out | grep -c '^ok ')
+cat "$work"/[1-8].out
+count=$(cat "$work"/[1-8].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=60
+expected=87
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]

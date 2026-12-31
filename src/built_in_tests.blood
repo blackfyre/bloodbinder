@@ -1,0 +1,47 @@
+/// The files that are part of the program are the same as those in the repository, and none is missing.
+namespace built_in
+
+test "the built-in grammars are the files, and all can be used" {
+    let all = grammars()
+    assert all.len() == 241
+    let returns: u64 = 0
+    provide { std.sys.Host } { for g in all { assert g.text == std.sys.Fs.read_text("packages/grammars/${g.file}")?; returns += g.text.count("\r") } }
+    // One of Chroma's files has them, and a text in the source of a program could lose them.
+    assert returns > 0
+    let library = highlight.Library.load(all)
+    assert library.faults.is_empty() && library.languages().len() == 241
+}
+
+test "each language has its notices, which are the files" {
+    let all = notices()
+    let list = ""
+    provide { std.sys.Host } {
+        list = std.sys.Fs.read_text("packages/grammars/origins.tsv")?
+        for n in all { assert !n.text.trim().is_empty() && n.text == std.sys.Fs.read_text("packages/grammars/notices/${n.name}.txt")? }
+    }
+    let rows = list.trim().split("\n")
+    assert rows.len() == 242
+    let needed: Set<str> = Set.new<str>()
+    for n in all {
+        let languages: Vec<str> = []
+        for row in rows[1..] { let cells = row.split("\t"); if cells[3].split(" ").contains(n.name) { languages.push(cells[1].clone()) } }
+        assert !languages.is_empty() && n.languages == std.text.join(languages, ", ")
+    }
+    for row in rows[1..] { for name in row.split("\t")[3].split(" ") { let _ = needed.insert(name.clone()) } }
+    assert needed.len() == all.len()
+}
+
+test "the files of the look are the files" {
+    provide { std.sys.Host } {
+        let count: u64 = 0
+        for folder in ["templates", "style"] { if std.sys.Fs.exists("built-in/$folder")? { count += count_files("built-in/$folder")? } }
+        assert look().len() == count
+        for f in look() { assert f.text == std.sys.Fs.read_text("built-in/${f.path}")? }
+    }
+}
+
+priv fn count_files(folder: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let count: u64 = 0
+    for e in std.sys.Fs.list(folder)? { count += if e.kind is .Dir { count_files("$folder/${e.name}")? } else { 1 } }
+    count
+}
