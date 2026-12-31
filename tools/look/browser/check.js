@@ -1,0 +1,131 @@
+// Opens every page of a built site in Chromium and checks what the specification `default-look` asks for. Usage: check.js SITE BASE_PATH [PICTURES]
+// SITE is the folder of the finished site. With PICTURES, it also writes pictures into that folder.
+'use strict';
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const { chromium } = require('playwright-core');
+
+const [site, base, pictures] = process.argv.slice(2);
+const RULES = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'];
+const WIDTHS = [320, 1280];
+const SCHEMES = ['light', 'dark'];
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
+
+let faults = 0;
+let passed = 0;
+const expect = (ok, what) => { if (ok) passed++; else { faults++; console.log(`error: ${what}`); } };
+
+const pages = fs.readdirSync(site, { recursive: true }).filter((f) => f.endsWith('.html')).sort()
+  .map((f) => base + f.replace(/(^|\/)index\.html$/, '$1'));
+
+const server = http.createServer((request, response) => {
+  const address = decodeURIComponent(new URL(request.url, 'http://x').pathname);
+  const file = path.join(site, address.slice(base.length), address.endsWith('/') ? 'index.html' : '');
+  if (!address.startsWith(base) || !fs.existsSync(file)) { response.writeHead(404).end(); return; }
+  response.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' }).end(fs.readFileSync(file));
+});
+
+// Everything in the page that a reader sees and that is wider than its place without a way to scroll it.
+const tooWide = () => document.scrollingElement.scrollWidth > innerWidth;
+const colours = () => ['body', '.navigation a', '.code', '.tok-keyword'].map((s) => {
+  const e = document.querySelector(s);
+  return e ? getComputedStyle(e).color + getComputedStyle(e).backgroundColor : '';
+});
+
+async function main() {
+  await new Promise((done) => { server.listen(0, '127.0.0.1', done); });
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch({ executablePath: '/usr/bin/chromium-headless-shell' });
+  // `run` gets an open page. A new one for each case, so that no focus or scrolling is left from another.
+  const open = async (address, options, run) => {
+    const context = await browser.newContext({ javaScriptEnabled: false, ...options });
+    const page = await context.newPage();
+    const requests = [];
+    page.on('request', (r) => requests.push(r));
+    await page.goto(origin + address);
+    await run(page, requests);
+    await context.close();
+  };
+  const at = (width, scheme, more) => ({ viewport: { width, height: 800 }, colorScheme: scheme, ...more });
+
+  const axe = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+  const seen = {};
+  const cases = [];
+  for (const address of pages) for (const width of WIDTHS) for (const scheme of SCHEMES) cases.push([address, width, scheme]);
+  await Promise.all([0, 1, 2, 3].map(async () => {
+    for (let c = cases.shift(); c; c = cases.shift()) {
+      const [address, width, scheme] = c;
+      const name = `${address} at ${width} pixels, ${scheme}`;
+      await open(address, at(width, scheme), async (page, requests) => {
+        for (const r of requests) {
+          expect(r.url().startsWith(origin + base), `${name}: a request to ${r.url()}; expected only addresses below ${base}`);
+          expect(r.resourceType() !== 'script', `${name}: a request for the script ${r.url()}; expected none`);
+          const answer = await r.response();
+          expect(answer && answer.ok(), `${name}: ${r.url()} was not found`);
+        }
+        expect(requests.some((r) => r.resourceType() === 'stylesheet'), `${name}: expected a style sheet`);
+        expect(!await page.evaluate(tooWide), `${name}: the page scrolls sideways; expected that only code and tables do`);
+        seen[`${address} ${width} ${scheme}`] = await page.evaluate(colours);
+      });
+      // The checker is a script itself, so it gets a page of its own in which scripts may run. The closed parts are opened: it skips what is hidden.
+      await open(address, at(width, scheme, { javaScriptEnabled: true }), async (page) => {
+        await page.evaluate(() => { for (const d of document.querySelectorAll('details')) d.open = true; });
+        await page.evaluate(axe);
+        const found = await page.evaluate((values) => globalThis.axe.run({ runOnly: { type: 'tag', values } }), RULES);
+        expect(found.passes.length > 5, `${name}: the accessibility checker found nothing to check`);
+        for (const v of found.violations) for (const n of v.nodes) expect(false, `${name}: ${v.id}: ${v.help}: ${n.html.slice(0, 160)}`);
+        for (const v of found.incomplete) undecided[v.id] = (undecided[v.id] || 0) + v.nodes.length;
+      });
+    }
+  }));
+  for (const address of pages) for (const width of WIDTHS) {
+    const [light, dark] = SCHEMES.map((s) => seen[`${address} ${width} ${s}`]);
+    light.forEach((c, i) => expect(!c || c !== dark[i], `${address} at ${width} pixels: part ${i} has the same colours in both schemes`));
+  }
+
+  const long = `${base}guide/elements/`;
+  await open(long, at(320, 'light'), async (page) => {
+    const top = await page.evaluate(() => document.querySelector('h1').getBoundingClientRect().bottom);
+    expect(top < 400, `${long} at 320 pixels: the title ends ${top} pixels below the top; expected the text on the first screen`);
+    // With the keyboard alone: Tab until each wide part has the focus, then the arrow key.
+    const scrolled = {};
+    for (let i = 0; i < 80; i++) {
+      await page.keyboard.press('Tab');
+      const kind = await page.evaluate(() => { const e = document.activeElement; return e.scrollWidth > e.clientWidth + 20 ? (e.matches('.table') ? 'table' : e.matches('pre') ? 'code' : '') : ''; });
+      if (!kind || scrolled[kind]) continue;
+      await page.keyboard.press('ArrowRight');
+      await page.waitForTimeout(300);
+      scrolled[kind] = await page.evaluate(() => document.activeElement.scrollLeft);
+    }
+    for (const kind of ['code', 'table']) expect(scrolled[kind] > 0, `${long}: wide ${kind} does not scroll with the keyboard`);
+  });
+  await open(long, at(1280, 'light'), async (page) => {
+    for (const part of ['.navigation li a', '.contents li a', 'main h1']) {
+      expect(await page.locator(part).first().isVisible(), `${long} at 1280 pixels: ${part} is not visible`);
+    }
+  });
+  for (const forcedColors of ['none', 'active']) await open(long, at(1280, 'light', { forcedColors }), async (page) => {
+    const lines = await page.evaluate(() => [...document.querySelectorAll('.line')].map((e) => {
+      const s = getComputedStyle(e);
+      return { marked: e.matches('.marked'), empty: !e.textContent.trim(), height: e.getBoundingClientRect().height, bar: parseFloat(s.borderLeftWidth), colour: s.borderLeftColor, back: getComputedStyle(e.closest('.code')).backgroundColor };
+    }));
+    const marked = lines.filter((l) => l.marked);
+    expect(marked.some((l) => l.empty), `${long}: expected an empty line that is marked`);
+    for (const l of lines) expect(l.marked === (l.bar >= 3 && l.height >= 15 && l.colour !== l.back), `${long}, forced colours ${forcedColors}: expected a bar beside each marked line and no other: ${JSON.stringify(l)}`);
+  });
+
+  if (pictures) {
+    const wanted = { home: base, section: `${base}guide/joints/`, long };
+    for (const [name, address] of Object.entries(wanted)) for (const width of WIDTHS) for (const scheme of SCHEMES) {
+      await open(address, at(width, scheme), (page) => page.screenshot({ path: `${pictures}/${name}-${width}-${scheme}.png`, fullPage: true }));
+    }
+  }
+  await browser.close();
+  server.close();
+  for (const [rule, count] of Object.entries(undecided)) console.log(`the accessibility checker could not decide ${rule} for ${count} elements, counted once for each page, width and scheme`);
+  console.log(`${pages.length} pages, ${passed} checks passed, ${faults} failed`);
+  process.exitCode = faults || !pages.length ? 1 : 0;
+}
+const undecided = {};
+main().catch((e) => { console.log(`error: ${e.stack}`); process.exit(1); });

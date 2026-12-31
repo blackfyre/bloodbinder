@@ -1,0 +1,24 @@
+# The browser and the accessibility checker of tools/look.sh. They are for the checks only: nothing of them is in the program or in this repository.
+# Licences: Chromium BSD-3-Clause and those of its parts, Node.js MIT and those of its parts, Playwright Core Apache-2.0, axe-core MPL-2.0,
+# Liberation fonts OFL-1.1, DejaVu fonts Bitstream Vera and public domain.
+# The base image is pinned by digest, the Debian packages by archive snapshot, the other two by SHA-256.
+FROM docker.io/library/debian:trixie-slim@sha256:110eb7328fd5fe79e6ffe98b9049db1d444f645f6978f5b3575aefdf998d4dea
+
+ARG DEBIAN_SNAPSHOT=20261230T000000Z
+RUN rm -f /etc/apt/sources.list.d/* \
+ && printf 'deb [check-valid-until=no] http://snapshot.debian.org/archive/%s %s main\n' \
+      "debian/$DEBIAN_SNAPSHOT" trixie \
+      "debian/$DEBIAN_SNAPSHOT" trixie-updates \
+      "debian-security/$DEBIAN_SNAPSHOT" trixie-security > /etc/apt/sources.list \
+ && apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends chromium-headless-shell nodejs fonts-dejavu-core fonts-liberation \
+ && rm -rf /var/lib/apt/lists/* /usr/share/doc /usr/share/man
+
+ADD --checksum=sha256:278b23535e0c0047aba3e773dc6733320afcc029d045664ee56b6e0d272ec743 https://registry.npmjs.org/playwright-core/-/playwright-core-1.66.1.tgz /tmp/playwright-core.tgz
+ADD --checksum=sha256:e6b0ce02b84d892e2e33e403485e7f3d6c29e2be6df65daf44d89ba564139745 https://registry.npmjs.org/axe-core/-/axe-core-4.14.1.tgz /tmp/axe-core.tgz
+RUN for name in playwright-core axe-core; do \
+      mkdir -p "/opt/look/node_modules/$name" \
+      && tar -xzf "/tmp/$name.tgz" -C "/opt/look/node_modules/$name" --strip-components=1 --no-same-owner \
+      && rm "/tmp/$name.tgz" || exit 1; \
+    done
+ENV NODE_PATH=/opt/look/node_modules

@@ -11,6 +11,7 @@ export BLOODBINDER_CACHE_VOLUME="bloodbinder-test-$$"
 trap 'rm -rf "$work"; podman volume rm "$BLOODBINDER_CACHE_VOLUME" > /dev/null 2>&1 || :' EXIT
 (cd "$root" && git ls-files -co --exclude-standard -z | tar --null -T - -cf "$work/files.tar")
 "$root/dev" true
+"$root/tools/look.sh" --image > /dev/null
 
 ok() { echo "ok    $1"; }
 bad() { echo "FAIL  $1"; sed 's/^/      /' "$2"; echo "$1" >> "$work/failed"; }
@@ -85,6 +86,10 @@ expect() {
 {
   mistake spikes 'FAIL  theme does not build' "echo 'nonsense' >> spikes/theme/main.blood"
   mistake spikes 'FAIL  a table goes through its hook' "sed -i 's/scroll/other/' spikes/markdown/hooks/table.html"
+  mistake look 'color-contrast: ' "sed -i 's/--quiet: #59636e/--quiet: #9aa4b2/' src/look.blood"
+  mistake look 'the page scrolls sideways' "sed -i 's/^pre { overflow-x: auto }/pre { overflow: visible }/' src/look.blood"
+  mistake look 'expected a bar beside each marked line' "sed -i 's/border-inline-start: .3125rem solid; font/font/' src/look.blood"
+  mistake look 'a request for the script http://other.example/x.js' "sed -i 's|^    (\"head.html\", r##\"|&<script src=\"http://other.example/x.js\"></script>|' src/template/built_in.blood"
 } > "$work/4.out" &
 {
   sum=$(printf '%064d' 0)
@@ -141,6 +146,6 @@ wait
 cat "$work"/[1-7].out
 count=$(cat "$work"/[1-7].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=60
+expected=64
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]
