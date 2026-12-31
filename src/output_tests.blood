@@ -99,6 +99,16 @@ test "a foreign file at the place of a page stops the build before it changes an
     }
 }
 
+test "a foreign folder at the place of a page" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        let _ = build([("/", "home")])?
+        put_file("/s/public/map.png/thesis.txt", "thesis")?
+        let r = build([("/", "home 2"), ("/map.png", "map")])?
+        assert r.messages.len() == 1 && r.messages[0].level is .Error && r.messages[0].file == "public/map.png/"
+        assert tree("/s/public") == "index.html: home\nmap.png/thesis.txt: thesis\n"
+    }
+}
+
 test "in strict mode, a foreign file stops the build" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
         let _ = build([("/", "home")])?

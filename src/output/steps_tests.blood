@@ -44,23 +44,26 @@ test "after a power failure at any step, the next build works and keeps foreign 
 
 /// The program is ended, and what it did so far stays.
 test "after an end at any step, the next build works, also when that one is ended too" {
-    provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Env.Test, std.tasks.PoolTasks } {
-        let steps = 0u64
-        for first in 1u64..200 {
-            let _ = std.sim.Disk.run(.Reset)?
-            begin()?
-            let _ = std.sim.Disk.run(.Cut { at: first, before: false })?
-            let _ = write("/s", "/s/public", after(), false)
-            let hit = std.sim.Disk.run(.CutState)? is .Cut { hit: true, .. }
-            if !hit { steps = first - 1; break }
-            // Then a build of the old site, ended somewhere else.
-            let _ = std.sim.Disk.run(.Cut { at: 1 + first * 7 % 31, before: true })?
-            let _ = write("/s", "/s/public", before(), false)
-            let _ = std.sim.Disk.run(.Cut { at: 0, before: false })?
-            assert is_repaired()
-        }
-        assert steps > 30
+    provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Env.Test, std.tasks.PoolTasks } { ended_anywhere()? }
+    provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Env.Test, std.tasks.PoolTasks, Plain } { ended_anywhere()? }
+}
+
+priv fn ended_anywhere() needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks, std.sim.Disk } fails { std.sys.IoError } {
+    let steps = 0u64
+    for first in 1u64..200 {
+        let _ = std.sim.Disk.run(.Reset)?
+        begin()?
+        let _ = std.sim.Disk.run(.Cut { at: first, before: false })?
+        let _ = write("/s", "/s/public", after(), false)
+        let hit = std.sim.Disk.run(.CutState)? is .Cut { hit: true, .. }
+        if !hit { steps = first - 1; break }
+        // Then a build of the old site, ended somewhere else.
+        let _ = std.sim.Disk.run(.Cut { at: 1 + first * 7 % 31, before: true })?
+        let _ = write("/s", "/s/public", before(), false)
+        let _ = std.sim.Disk.run(.Cut { at: 0, before: false })?
+        assert is_repaired()
     }
+    assert steps > 30
 }
 
 test "a file that somebody makes after an interrupted build at the place of a new page" {
@@ -96,7 +99,7 @@ test "a full disk" {
             if bloodbinder.has_errors(r.messages) {
                 refused += 1
                 let text = told(r)
-                assert text.contains("No space left on device")
+                assert text.contains("No space left on device") && (text.starts_with("public/") || text.starts_with(".bloodbinder/"))
                 if text.contains("The output is incomplete: nothing in it has changed") { met += 1; assert tree("/s/public") == BEFORE }
             }
             std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: 0 })
@@ -111,12 +114,14 @@ priv layer Meddling: std.sys.Fs needs { std.sys.Fs } {
     fn exchange(from: str, to: str) fails { std.sys.IoError } { meddle(to)?; std.sys.Fs.exchange(from, to)? }
     fn link_os(from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } { meddle(to.display_safe())?; std.sys.Fs.link_os(from, to)? }
     fn rename(from: str, to: str) fails { std.sys.IoError } { meddle(from)?; std.sys.Fs.rename(from, to)? }
+    fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } { if how is .CreateNew { meddle("new $path")? }; std.sys.Fs.open(path, how)? }
     ..
 }
 
-priv fn meddle(place: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn meddle(at: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     let order = (std.sys.Fs.read_text("/meddle") catch { std.sys.IoError { .. } | std.Malformed { .. } => return }).lines()
-    if order[0] != place { return }
+    if order[0] != at { return }
+    let place = if at.starts_with("new ") { at[4..].clone() } else { at.clone() }
     std.sys.Fs.remove("/meddle")?
     match order[1] {
         "file" => { if std.sys.Fs.exists(place)? { std.sys.Fs.remove(place)? }; put_file(place, "thesis")? },
@@ -135,12 +140,14 @@ priv layer Plain: std.sys.Fs needs { std.sys.Fs } {
 
 priv fn meddled(place: str, what: str) needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     put_file("/docs/thesis.txt", "thesis")?
-    put_file("/docs/index.html", "docs")?
+    // With the content of our old page, which the hash alone would take for ours.
+    let twin = if place.contains("/guide/") { "guide" } else if place.contains("/old/") { "old" } else { "docs" }
+    put_file("/docs/index.html", twin)?
     put_file("/meddle", "$place\n$what")?
     let r = write("/s", "/s/public", after(), false)
     assert bloodbinder.has_errors(r.messages) && told(r).contains("The output is incomplete")
     assert !std.sys.Fs.exists("/meddle")?
-    assert std.sys.Fs.read_text("/docs/thesis.txt")? == "thesis" && std.sys.Fs.read_text("/docs/index.html")? == "docs"
+    assert std.sys.Fs.read_text("/docs/thesis.txt")? == "thesis" && std.sys.Fs.read_text("/docs/index.html")? == twin
     if what != "holder" {
         let there = if what == "folder" { "$place/thesis.txt" } else { place.clone() }
         assert std.sys.Fs.read_text(std.sys.Fs.resolve(there)?)? == "thesis"
@@ -156,14 +163,101 @@ test "a file, a link or a folder that somebody puts in the place of a page while
             // The output folder itself cannot be exchanged in this way: the notes of this test are beside it.
             if what == "holder" && (place == "/s/public/index.html" || place == "/s/public/x") { continue }
             provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Meddling } { begin()?; meddled(place, what)? }
-            // A new page behind a link lands in the other folder there, because the moment between the look and the step cannot be closed. It overwrites nothing.
-            provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Plain, Meddling } { begin()?; if what != "holder" { meddled(place, what)? } }
+            provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Plain, Meddling } { begin()?; meddled(place, what)? }
         }
     }
 }
 
 test "a disk that can neither exchange files nor link them" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Plain } { begin()?; assert is_repaired() }
+}
+
+test "a file that somebody makes in the last moment, on a disk that cannot link" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Meddling, Plain } {
+        begin()?
+        put_file("/meddle", "new /s/public/new/page/index.html\nfile")?
+        let r = write("/s", "/s/public", after(), false)
+        assert bloodbinder.has_errors(r.messages) && !std.sys.Fs.exists("/meddle")?
+        assert std.sys.Fs.read_text("/s/public/new/page/index.html")? == "thesis"
+        std.sys.Fs.remove("/s/public/new/page/index.html")?
+        assert is_repaired()
+    }
+}
+
+/// `/s/public/guide` is a mounted folder.
+priv layer Mounted: std.sys.Fs needs { std.sys.Fs } {
+    fn rename(from: str, to: str) fails { std.sys.IoError } {
+        if from.starts_with("/s/public/guide/") != to.starts_with("/s/public/guide/") { fail std.sys.io(.Other { code: std.os.EXDEV }, to) }
+        std.sys.Fs.rename(from, to)?
+    }
+    ..
+}
+
+test "a folder that is mounted inside the output folder" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        begin()?
+        provide { Mounted } {
+            let r = write("/s", "/s/public", after(), false)
+            assert told(r).contains("public/guide: error: another disk or folder is mounted here") && told(r).contains("nothing in it has changed")
+            assert tree("/s/public") == BEFORE
+            // It does no harm while nothing in it changes.
+            let files = site([("/", "home 2"), ("/guide/", "guide"), ("/old/page/", "old"), ("/x", "file"), ("/same.txt", "same")])
+            assert !bloodbinder.has_errors(write("/s", "/s/public", files, false).messages)
+        }
+        assert is_repaired()
+    }
+}
+
+/// The folder `/s/public/old` is in use, so it cannot be removed.
+priv layer Busy: std.sys.Fs needs { std.sys.Fs } {
+    fn remove(path: str) fails { std.sys.IoError } { if path == "/s/public/old" { fail std.sys.io(.Other { code: std.os.EBUSY }, path) }; std.sys.Fs.remove(path)? }
+    ..
+}
+
+test "an empty folder that cannot be removed does not stop the build" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Busy } {
+        begin()?
+        let r = write("/s", "/s/public", after(), false)
+        assert !bloodbinder.has_errors(r.messages) && told(r).contains("public/old: warning: this folder held pages that are gone, and it cannot be removed")
+        assert tree("/s/public") == AFTER.replace("same.txt", "old/\nsame.txt")
+        assert write("/s", "/s/public", after(), false).messages.len() == 3
+    }
+}
+
+/// `/alias` is a second name of `/data`, as a bind mount gives.
+priv layer Alias: std.sys.Fs needs { std.sys.Fs } {
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } { std.sys.Fs.stat(if path == "/alias" { "/data" } else { path })? }
+    ..
+}
+
+test "an output folder that holds the source or home folder under another name" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Alias } {
+        put_file("/data/s/a.md", "")?
+        put_file("/data/home/me/thesis.txt", "x")?
+        put_file("/other/a.md", "")?
+        std.sys.Fs.make_dir_all("/alias")?
+        std.sys.Env.TestControl.set("HOME", "/data/home/me")
+        for (source, why) in [("/data/s", "holds the source folder"), ("/other", "is your home folder or holds it")] {
+            let r = write(source, "/alias", site([("/", "home")]), false)
+            assert r.messages.len() == 1 && r.messages[0].text.contains(why) && tree("/alias") == ""
+        }
+    }
+}
+
+/// Finds a file whatever way its accents are stored, but tells capitals apart.
+priv layer AccentsAlike: std.sys.Fs needs { std.sys.Fs } {
+    fn exists(path: str) -> bool fails { std.sys.IoError } { std.sys.Fs.exists(path)? || std.sys.Fs.exists(bloodbinder.composed(path))? }
+    ..
+}
+
+test "names that differ only in how accents are stored" {
+    let files = [("/caf\u{E9}.png", "1"), ("/cafe\u{301}.png", "2"), ("/", "home")]
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } { assert told(build(files)?) == "" }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, AccentsAlike } {
+        let r = build(files)?
+        assert r.messages.len() == 1 && r.messages[0].text.contains("how accents are stored") && tree("/s/public") == ""
+        assert told(build([("/Map.png", "1"), ("/map.png", "2")])?) == ""
+    }
 }
 
 /// Finds a file whatever the capitals of the name are.

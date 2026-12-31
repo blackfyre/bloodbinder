@@ -6,6 +6,9 @@ priv const STAGE: str = ".bloodbinder-"
 
 priv const FORMAT: u64 = 1
 
+/// The hash of an empty file.
+priv const EMPTY: str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
 /// `stage` is empty when the last build came to its end. `placing` says that all files in the stage were complete when the list was saved, so that one
 /// with an unknown hash is not ours.
 @derive(std.Json)

@@ -27,7 +27,7 @@ The output SHALL go to `public` inside the source folder unless `--out` or the c
 - **THEN** its files are never read as content or copied into the output
 
 #### Scenario: Folder that holds more than a site
-- **WHEN** the output folder is the root of the file system, the home folder, the source folder, or a folder that holds one of the last two
+- **WHEN** the output folder is the root of the file system, the home folder, the source folder, or a folder that holds one of the last two, also under a second name, or `.bloodbinder` in the source folder
 - **THEN** the build changes nothing, names the folder and says why it is refused, and the exit code is 1
 
 ### Requirement: Only own files are changed
@@ -55,10 +55,22 @@ command SHALL write no file through a link inside the output folder.
 - **WHEN** a folder in the output folder was replaced by a link to another folder
 - **THEN** nothing in that other folder is changed or removed
 
+#### Scenario: Folder mounted inside the output folder
+- **WHEN** another disk or folder is mounted inside the output folder and a file in it has to change
+- **THEN** no file in the output folder has changed, an error names the mounted folder, and the exit code is 1
+
+#### Scenario: Foreign file with the right content
+- **WHEN** a foreign file already has the content that the build would write there
+- **THEN** the build succeeds, and the file stays foreign
+
+#### Scenario: No file to write
+- **WHEN** the site has no file at all
+- **THEN** nothing is removed, and the build fails with an error
+
 ### Requirement: List of own files
 The command SHALL keep the paths and the hashes of the files that it wrote in `.bloodbinder/` in the source folder, one list for each output folder. Without a
 list, every file in the output folder is foreign. A list that is damaged, or that names a place outside the output folder, SHALL stop the build before it changes
-anything.
+anything. So SHALL a source folder in which the list cannot be saved.
 
 #### Scenario: List names a file outside
 - **WHEN** the list was edited and names `../thesis.txt`
@@ -83,8 +95,8 @@ When a build fails because of its content, templates, grammars or settings, the 
 - **WHEN** a build is ended or the power fails at any moment, and the site is built again
 - **THEN** the output is that of the second build, nothing of the first is left, and foreign files are unchanged
 
-#### Scenario: Names that differ only in capitals
-- **WHEN** two output paths differ only in capitals and the disk of the output folder keeps only one of them
+#### Scenario: Names that a disk takes for one
+- **WHEN** two output paths differ only in capitals, or in how an accent is stored, and the disk of the output folder keeps only one of them
 - **THEN** no file in the output folder has changed, an error names both, and the exit code is 1
 
 ### Requirement: Messages name the place

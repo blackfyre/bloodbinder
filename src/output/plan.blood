@@ -12,7 +12,7 @@ priv struct Plan {
 }
 
 /// What the output folder holds. A folder in which no build has or wants a file is one entry of `foreign`, with a slash at its end, and is not opened.
-priv struct Found { priv kinds: Map<str, std.sys.FileKind>, priv foreign: Vec<str>, priv other_disks: Vec<str> }
+priv struct Found { priv kinds: Map<str, std.sys.FileKind>, priv foreign: Vec<str> }
 
 /// More errors than this about places that are taken are counted and not listed.
 priv const MAX_TAKEN: u64 = 10
@@ -90,8 +90,6 @@ priv fn make_plan(place: Place, files: [File], wanted: [str], list: List, mut re
         let why = if changed.contains(path) { "this file was changed after the build that wrote it" } else if path.ends_with("/") { "no build of this source folder wrote anything in this folder" } else { "no build of this source folder wrote this file" }
         report.messages.push(bloodbinder.Message { level: .Warning, file: shown(place, path), line: 0, text: "$why, so it stays as it is" })
     }
-    for s in plan.steps { on_one_disk(place, s.path, found)? }
-    for s in plan.gone { on_one_disk(place, s.path, found)? }
     for path in found.kinds.keys_view() { plan.names.push(path.clone()) }
     for path in found.foreign { if path.ends_with("/") { plan.names.push(path[0..path.len() - 1].clone()) } }
     for path in wanted { plan.names.push(path.clone()) }
@@ -101,11 +99,9 @@ priv fn make_plan(place: Place, files: [File], wanted: [str], list: List, mut re
 
 /// Lists the output folder and those of its folders that are in `opened`. Links are not followed.
 priv fn look(place: Place, stage: str, opened: Set<str>) -> Found needs { std.sys.Fs } fails { Fault } {
-    let found = Found { kinds: Map.new<str, std.sys.FileKind>(), foreign: [], other_disks: [] }
-    let root = std.sys.Fs.stat(place.root) catch {
-        std.sys.IoError { kind: .NotFound, .. } => return found,
-        std.sys.IoError { kind, .. } => fail fault(place, "", "this folder cannot be read", kind),
-    }
+    let found = Found { kinds: Map.new<str, std.sys.FileKind>(), foreign: [] }
+    let there = kind_at(place.root) catch { std.sys.IoError { kind, .. } => fail fault(place, "", "this folder cannot be read", kind) }
+    if there is .None { return found }
     let todo: Vec<str> = [""]
     while !todo.is_empty() {
         let folder = todo.pop() ?? ""
@@ -118,7 +114,6 @@ priv fn look(place: Place, stage: str, opened: Set<str>) -> Found needs { std.sy
             let stat = std.sys.Fs.stat(on_disk(place, path)) catch { std.sys.IoError { kind, .. } => fail fault(place, path, "this cannot be read", kind) }
             if stat.kind is .Dir {
                 if !opened.contains(path) { found.foreign.push("$path/"); continue }
-                if stat.dev != root.dev { found.other_disks.push(path.clone()) }
                 todo.push(path.clone())
             }
             found.kinds.insert(path, stat.kind)
@@ -133,11 +128,4 @@ priv fn in_the_way(path: str, found: Found, ours: Map<str, str>) -> Option<str> 
     if found.kinds.lookup(path) is .Some(kind) && !(kind is .Dir) { return .Some(path.clone()) }
     for other in found.foreign { if other.starts_with("$path/") { return .Some(other.clone()) } }
     .None
-}
-
-/// A file cannot be moved from one disk to another in one step, so this is said before anything changes.
-priv fn on_one_disk(place: Place, path: str, found: Found) fails { Fault } {
-    for folder in found.other_disks {
-        if is_below(path, folder) { fail Fault { file: shown(place, folder), text: "another disk is mounted at this folder, so files in it cannot be replaced safely; expected an output folder on one disk. Nothing was changed" } }
-    }
 }

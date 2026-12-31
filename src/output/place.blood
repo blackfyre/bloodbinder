@@ -19,12 +19,12 @@ priv fn find_place(folder: str, to: str) -> Place needs { std.sys.Fs, std.sys.En
     }
     if root == "/" { fail Fault { file: "", text: "$name is the root of the file system; expected a folder for the site alone" } }
     if is_same(root, source) { fail Fault { file: "", text: "$name is the source folder itself; expected another folder" } }
-    if is_below(source, root) { fail Fault { file: "", text: "$name holds the source folder; expected a folder for the site alone" } }
-    if is_below(root, "$source/$NOTES") { fail Fault { file: "", text: "$name is where Bloodbinder keeps its notes; expected another folder" } }
+    if is_held(source, root) { fail Fault { file: "", text: "$name holds the source folder; expected a folder for the site alone" } }
+    if is_held(root, "$source/$NOTES") { fail Fault { file: "", text: "$name is where Bloodbinder keeps its notes; expected another folder" } }
     let home = std.sys.home_dir() ?? ""
     if !home.is_empty() {
         let real = std.sys.Fs.resolve(home) ?? home.clone()
-        if is_below(real, root) || is_same(root, real) { fail Fault { file: "", text: "$name is your home folder or holds it; expected a folder for the site alone" } }
+        if is_held(real, root) { fail Fault { file: "", text: "$name is your home folder or holds it; expected a folder for the site alone" } }
     }
     let is_inside = is_below(root, source)
     let key = if is_inside { std.path.relative(source, root) } else { root.clone() }
@@ -41,6 +41,13 @@ priv fn is_same(a: str, b: str) -> bool needs { std.sys.Fs } {
     let one = std.sys.Fs.stat(a) catch { std.sys.IoError { .. } => return false }
     let other = std.sys.Fs.stat(b) catch { std.sys.IoError { .. } => return false }
     one.file_id() is .Some(x) && other.file_id() is .Some(y) && x == y
+}
+
+/// Whether `path` is `folder` or lies in it, also when the folder has a second name.
+priv fn is_held(path: str, folder: str) -> bool needs { std.sys.Fs } {
+    if is_below(path, folder) || is_same(path, folder) { return true }
+    for h in holders(path) { if !h.is_empty() && is_same(h, folder) { return true } }
+    false
 }
 
 /// What stands at `path`, without following a link. Nothing when the place is free.

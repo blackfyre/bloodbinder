@@ -27,7 +27,10 @@ priv fn carry_out(place: Place, files: [File], plan: Plan, before: List, mut rep
         let .Ok(hashes) = made else { return }
         for i in 0..plan.steps.len() { list.files.push(Entry { path: plan.steps[i].path.clone(), hashes: [hashes[i].clone()] }) }
         now.placing = true
-        now.files = joined(before.files, list.files)
+        // A disk without links has an empty file for a moment where a new one goes, see `put`.
+        let planned = list.files.clone()
+        for i in plan.kept.len()..planned.len() { planned[i].hashes.push(EMPTY.clone()) }
+        now.files = joined(before.files, planned)
         let done = 0u64
         try {
             save_list(now, place)?
@@ -35,11 +38,11 @@ priv fn carry_out(place: Place, files: [File], plan: Plan, before: List, mut rep
             finish(place, touched)?
         } catch { Fault { file, text } => {
             clean_stage(place, now, mut report.messages)
-            fail Fault { file, text: "$text. The output is incomplete: $done of $total changes were made. The next build completes it" }
+            fail Fault { file, text: "$text. The output is incomplete: $done of $total changes were made. When the cause is gone, the next build completes it" }
         } }
         clean_stage(place, now, mut report.messages)
     } else {
-        drop_folders(place, plan, mut touched)?
+        drop_folders(place, plan, mut touched, mut report.messages)?
         finish(place, touched)?
     }
     list.files.sort_by { (a: Entry, b: Entry) -> Ordering => a.path.cmp(b.path) }
@@ -61,6 +64,7 @@ priv fn joined(old: [Entry], new: [Entry]) -> Vec<Entry> {
 priv fn prepare(place: Place, files: [File], plan: Plan, list: List, stage: Stage) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks } fails { Fault } {
     save_list(list, place)?
     std.sys.Fs.create_dir_mode(stage.path, 448) catch { std.sys.IoError { kind, .. } => fail fault(place, "", "no folder can be made here", kind) }
+    require_one_disk(place, plan, stage)?
     let hashes: Vec<str> = []
     for i in 0..plan.steps.len() {
         let step = plan.steps[i]
@@ -78,12 +82,39 @@ priv fn prepare(place: Place, files: [File], plan: Plan, list: List, stage: Stag
     hashes
 }
 
-/// Two names that differ only in capitals are one file on some disks.
+/// A file can be moved in one step only on one disk, and on Linux not into a mounted folder either, even if that is on the same disk. The system says so
+/// also for a file that does not exist, so this changes nothing.
+priv fn require_one_disk(place: Place, plan: Plan, stage: Stage) needs { std.sys.Fs } fails { Fault } {
+    let folders: Set<str> = Set.new<str>()
+    for s in plan.steps { for h in holders(s.path) { let _ = folders.insert(h.clone()) } }
+    for s in plan.gone { for h in holders(s.path) { let _ = folders.insert(h.clone()) } }
+    for folder in folders.items_view() {
+        std.sys.Fs.rename("${stage.path}/none", "${on_disk(place, folder)}/none") catch {
+            std.sys.IoError { kind: .Other { code }, .. } => {
+                if code == std.os.EXDEV { fail Fault { file: shown(place, folder), text: "another disk or folder is mounted here, so files in it cannot be replaced safely; expected an output folder without mounted folders in it" } }
+            },
+            std.sys.IoError { .. } => continue,
+        }
+    }
+}
+
+/// A name of a file in the stage that shows whether the disk tells the two ways to store an accent apart: `é` as one character.
+priv const ACCENT: str = "\u{E9}"
+
+/// Two names that differ only in capitals, or in how an accent is stored, are one file on some disks.
 priv fn require_different_names(place: Place, plan: Plan, stage: Stage) needs { std.sys.Fs } fails { Fault } {
-    if !(std.sys.Fs.exists("${stage.path}/N0") ?? false) { return }
+    let folds_capitals = std.sys.Fs.exists("${stage.path}/N0") ?? false
+    let folds_accents = try {
+        let _ = write_new("${stage.path}/$ACCENT", .Bytes([]))?
+        let found = std.sys.Fs.exists("${stage.path}/e\u{301}")?
+        std.sys.Fs.remove("${stage.path}/$ACCENT")?
+        found
+    } catch { std.sys.IoError { kind, .. } => fail fault(place, "", "this folder cannot be written to", kind) }
+    if !folds_capitals && !folds_accents { return }
     let seen: Map<str, str> = Map.new<str, str>()
     for name in plan.names {
-        let small = bloodbinder.composed(std.text.lower(name))
+        let small = if folds_capitals { std.text.lower(name) } else { name.clone() }
+        if folds_accents { small = bloodbinder.composed(small) }
         if seen.lookup(small) is .Some(other) {
             if other != name { fail Fault { file: shown(place, name), text: "this name differs from ${bloodbinder.shown(shown(place, other))} only in capitals or in how accents are stored, and the disk of the output folder keeps only one of them; expected different names. If one is from an earlier build, delete it" } }
         } else { seen.insert(small, name.clone()) }
@@ -100,7 +131,7 @@ priv fn put_in_place(place: Place, plan: Plan, hashes: [str], mut stage: Stage, 
         report.removed += 1
         done += 1
     }
-    drop_folders(place, plan, mut touched)?
+    drop_folders(place, plan, mut touched, mut report.messages)?
     // A power failure must not bring back an old file whose name is a folder by then.
     if !plan.gone.is_empty() { finish(place, touched)? }
     for i in 0..plan.steps.len() {
@@ -110,6 +141,8 @@ priv fn put_in_place(place: Place, plan: Plan, hashes: [str], mut stage: Stage, 
         require_real(place, folder)?
         let new = "${stage.path}/n$i"
         if step.old.is_empty() { put(place, new, step.path)? } else { replace(place, new, step, mut stage)? }
+        // A new file may have gone behind a link that was made in the last moment. This is at least said.
+        require_real(place, folder)?
         let _ = touched.insert(folder)
         report.written += 1
         done += 1
@@ -134,14 +167,27 @@ priv fn make_folders(place: Place, path: str, mut touched: Set<str>) needs { std
 
 priv fn changed(place: Place, path: str) -> Fault { Fault { file: shown(place, path), text: "somebody else changed this while the build was running, so it stays as it is" } }
 
-/// Moves `from`, a file of the stage, to a place that is free. A file that is there is never overwritten.
+/// Whether `step` moved our own old file, which is now at `moved`. When its folder has become a link, even a file with the right content is not ours.
+priv fn was_ours(place: Place, step: Step, moved: str) -> bool needs { std.sys.Fs } {
+    let folder = on_disk(place, holder_of(step.path))
+    (hash_of(moved) ?? "") == step.old && (std.sys.Fs.resolve(folder) ?? "") == folder
+}
+
+/// Moves `from`, a file of the stage, to a place that is free. A file that is there is not overwritten. A disk without links has no single step
+/// for this: there an empty file or folder takes the place first, which fails when something is there, and `from` then replaces that.
 priv fn put(place: Place, from: str, path: str) needs { std.sys.Fs } fails { Fault } {
     let to = on_disk(place, path)
     try {
         std.sys.Fs.link_os(std.path.OsPath.from_str(from), std.path.OsPath.from_str(to)) catch {
             std.sys.IoError { kind, .. } => {
                 if !is_missing(kind) { fail std.sys.io(kind, to) }
-                if std.sys.Fs.exists(to)? { fail std.sys.io(.Exists, to) }
+                if kind_at(from)? is .Some(.Dir) {
+                    // The system does not replace a folder that holds something.
+                    std.sys.Fs.create_dir_mode(to, 448)?
+                } else {
+                    std.sys.Fs.close_quiet(std.sys.Fs.open(to, .CreateNew)?)
+                    if hash_of(to)? != EMPTY { fail std.sys.io(.Exists, to) }
+                }
                 std.sys.Fs.rename(from, to)?
                 return
             },
@@ -170,7 +216,7 @@ priv fn replace(place: Place, new: str, step: Step, mut stage: Stage) needs { st
             return
         },
     }
-    if (hash_of(new) ?? "") != step.old {
+    if !was_ours(place, step, new) {
         std.sys.Fs.exchange(new, to) catch { std.sys.IoError { kind, .. } => fail lost(place, step.path, new, kind) }
         fail changed(place, step.path)
     }
@@ -184,7 +230,7 @@ priv fn take_out(place: Place, step: Step, mut stage: Stage) needs { std.sys.Fs 
         std.sys.IoError { kind: .NotFound, .. } => return,
         std.sys.IoError { kind, .. } => fail fault(place, step.path, "this file cannot be removed", kind),
     }
-    if (hash_of(spare) ?? "") != step.old {
+    if !was_ours(place, step, spare) {
         put(place, spare, step.path) catch { Fault { text, .. } => fail Fault { file: shown(place, step.path), text: "this file is not ours and was moved to ${bloodbinder.shown(spare)}, and could not be moved back: $text" } }
         fail changed(place, step.path)
     }
@@ -194,13 +240,14 @@ priv fn lost(place: Place, path: str, now: str, kind: std.sys.IoKind) -> Fault {
     Fault { file: shown(place, path), text: "this file is not ours and was moved to ${bloodbinder.shown(now)}, and could not be moved back: ${kind.message()}" }
 }
 
-/// Removes the folders that held our files and are empty now. An interrupted build can have left some.
-priv fn drop_folders(place: Place, plan: Plan, mut touched: Set<str>) needs { std.sys.Fs } fails { Fault } {
+/// Removes the folders that held our files and are empty now. An interrupted build can have left some. One that cannot be removed stays, because the site
+/// is right with it too.
+priv fn drop_folders(place: Place, plan: Plan, mut touched: Set<str>, mut messages: Vec<bloodbinder.Message>) needs { std.sys.Fs } fails { Fault } {
     for path in plan.stale {
         let folder = holder_of(path)
         while !folder.is_empty() && !plan.needed.contains(folder) && (std.sys.Fs.resolve(on_disk(place, folder)) ?? "") == on_disk(place, folder) {
             let is_there = kind_at(on_disk(place, folder)) catch { std.sys.IoError { kind, .. } => fail fault(place, folder, "this folder cannot be used", kind) }
-            if is_there is .Some(_) && !remove_empty(place, folder)? { break }
+            if is_there is .Some(_) && !remove_empty(place, folder, mut messages) { break }
             folder = holder_of(folder)
             let _ = touched.insert(folder.clone())
         }
@@ -208,7 +255,7 @@ priv fn drop_folders(place: Place, plan: Plan, mut touched: Set<str>) needs { st
 }
 
 /// Whether the folder was empty and is removed.
-priv fn remove_empty(place: Place, folder: str) -> bool needs { std.sys.Fs } fails { Fault } {
+priv fn remove_empty(place: Place, folder: str, mut messages: Vec<bloodbinder.Message>) -> bool needs { std.sys.Fs } {
     let path = on_disk(place, folder)
     try {
         if !(kind_at(path)? is .Some(.Dir)) { return false }
@@ -219,7 +266,10 @@ priv fn remove_empty(place: Place, folder: str) -> bool needs { std.sys.Fs } fai
     } catch {
         // Somebody put a file into it just now.
         std.sys.IoError { kind: .NotEmpty, .. } => false,
-        std.sys.IoError { kind, .. } => fail fault(place, folder, "this empty folder cannot be removed", kind),
+        std.sys.IoError { kind, .. } => {
+            messages.push(bloodbinder.Message { level: .Warning, file: shown(place, folder), line: 0, text: "this folder held pages that are gone, and it cannot be removed: ${kind.message()}" })
+            false
+        },
     }
 }
 
@@ -259,8 +309,9 @@ priv fn empty_stage(place: Place, list: List, mut messages: Vec<bloodbinder.Mess
     sync_folder(place.root)?
 }
 
-/// `n12`
+/// `n12`, or the file that tries accents.
 priv fn is_new(name: str) -> bool {
+    if bloodbinder.composed(name) == ACCENT { return true }
     if name.len() < 2 || name.byte(0) != 'n' { return false }
     for b in std.bytes.of_str(name[1..].clone()) { if b < '0' || b > '9' { return false } }
     true
