@@ -59,7 +59,7 @@ priv fn why_no_page(folder: str, site: pages.Site, wanted: str) -> str needs { s
     let name = if wanted.is_empty() { "the source folder" } else { shown(wanted) }
     if site.drafts_left_out > 0 {
         if content.read(folder, content.Options { drafts: true }).site is .Some(all) && page_from(all, wanted) is .Some(_) {
-            return "$name is a draft, or lies in a section that is one, so it has no address and no template"
+            return "$name is a draft, lies in a section that is one, or holds only drafts, so it has no address and no template"
         }
     }
     let nearest = site.pages[0].file.clone()

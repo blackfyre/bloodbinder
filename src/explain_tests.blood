@@ -21,7 +21,7 @@ test "the reason for a template is visible" {
         for (folder, file) in [("trip", "trip/index.md"), ("notes/", "notes/_index.md")] {
             assert explained([("trip/index.md", ""), ("trip/a.png", ""), ("notes/_index.md", ""), ("notes/a.md", "")], folder)?.starts_with("$file\n")
         }
-        assert explained(files, "wip.md")? == "error: wip.md is a draft, or lies in a section that is one, so it has no address and no template\n"
+        assert explained(files, "wip.md")? == "error: wip.md is a draft, lies in a section that is one, or holds only drafts, so it has no address and no template\n"
         assert explained(files, "guide/strat.md")? == "error: guide/strat.md is no page of the folder /s; expected the path of a Markdown file in it. The nearest is guide/start.md\n"
     }
 }

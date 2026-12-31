@@ -122,7 +122,6 @@ test "a mistake in a template is reported once, with the first page and the numb
         files[4] = ("templates/page.html", "{{ page.no }}")
         assert page_of_site(files, "index.md")? == "templates/page.html:1: error: unknown name `no`; the nearest known name is `kind` (in the page a.md and 2 more pages)\n"
         // Two blocks and the page itself are one page.
-        files[4] = ("templates/code.html", "{% include \"p\" %}")
         assert page_of_site([("index.md", ""), ("c.md", "```\nx\n```\n\n```\ny\n```"), ("templates/code.html", "{% include \"p.html\" %}"), ("templates/page.html", "{% include \"p.html\" %}"), ("templates/p.html", "{{ page.no }}")], "c.md")?.contains("(in the code block at c.md:1 and 2 more pages)")
         // The template for code runs before the content of any page is finished.
         files[4] = ("templates/code.html", "{{ page.title }}{{ page.content }}")
