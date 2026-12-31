@@ -74,6 +74,12 @@ test "broken links name the file, the line and the target" {
     }
 }
 
+test "an image that leads to a folder" {
+    provide { std.sys.MemFs } {
+        assert in_site([("index.md", "![x](f/)\n"), ("f/index.html", "")], "")? == "index.md:1: error: the image to \"f/\" leads to a folder; expected a picture\n"
+    }
+}
+
 test "links in footnotes, tables, headings and pictures" {
     provide { std.sys.MemFs } {
         let html = in_site([("index.md", "# [a](p.md)\n\n|[b](p.md#t)|\n|-|\n\n[![c](x.png)](p.md) n[^1]\n\n[^1]: [d](p.md)\n[^2]: [e](none.md)\n"), ("p.md", "# T"), ("x.png", "")], "index.md")?

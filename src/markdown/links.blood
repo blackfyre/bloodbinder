@@ -145,7 +145,10 @@ priv fn url_of(site: pages.Site, index: Index, drafts: [Draft], from: u64, link:
         }
     }
     match goal {
-        .Some(.File { at }) => "${index.urls[at]}${encoded_address("$query$fragment")}",
+        .Some(.File { at }) => if link.is_image && index.urls[at].ends_with("/") {
+            messages.push(broken(page.file, link.line, "$what leads to a folder; expected a picture"))
+            encoded_address(address)
+        } else { "${index.urls[at]}${encoded_address("$query$fragment")}" },
         .Some(.Page { at }) => {
             if link.is_image {
                 messages.push(broken(page.file, link.line, "$what leads to a page; expected a picture"))

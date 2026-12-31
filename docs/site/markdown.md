@@ -231,7 +231,7 @@ PNG, GIF, JPEG, WebP or AVIF. Any other scheme could run a script, so the addres
 ## HTML
 
 HTML in a page is left out with a warning. The words between the tags stay. Comments are left out, and so is what stands in
-`<script>` and `<style>`, unless a link or emphasis starts inside and ends outside of them:
+`<script>` and `<style>`, unless a link or emphasis crosses their start or end:
 
 ```markdown
 Press <kbd>Esc</kbd>.
