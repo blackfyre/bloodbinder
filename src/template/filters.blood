@@ -34,12 +34,12 @@ priv fn check_filter(name: str, count: u64, line: u64) fails { Fault } {
 }
 
 /// Applies any filter but `default`, which is about missing values. A warning goes to `warnings`.
-priv fn filtered(name: str, move v: Value, args: [Value], line: u64, mut warnings: Vec<str>) -> Value fails { Fault } {
+priv fn filtered(name: str, v: Value, args: [Value], line: u64, mut warnings: Vec<str>) -> Value fails { Fault } {
     match name {
         "raw" => .Marked { text: text_of(v, line)?, form: .Raw },
         "json" => { let out = ""; push_json(mut out, v, line)?; .Marked { text: out, form: .Json } },
         "url" => {
-            if v is .Marked { form: .Address, .. } { return v }
+            if v is .Marked { form: .Address, .. } { return v.clone() }
             .Marked { text: address_of(filter_text(name, v, line)?, mut warnings), form: .Address }
         },
         // For one part of an address, such as a value after `?q=`. Everything but letters, digits and `-._~` is encoded.
@@ -87,7 +87,7 @@ priv fn filtered(name: str, move v: Value, args: [Value], line: u64, mut warning
             items[if name == "first" { 0 } else { items.len() - 1 }].clone()
         },
         _ => {
-            let .List(items) = move v else { fail Fault { line, text: "the filter `reverse` is for lists; expected a list before it" } }
+            let .List(items) = v else { fail Fault { line, text: "the filter `reverse` is for lists; expected a list before it" } }
             let out: Vec<Value> = []
             let i = items.len()
             while i > 0 { i -= 1; out.push(items[i].clone()) }
