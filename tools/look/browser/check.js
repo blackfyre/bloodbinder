@@ -69,7 +69,8 @@ async function main() {
       const name = `${address} at ${width} pixels, ${scheme}`;
       await open(address, at(width, scheme), async (page, requests) => {
         await checkRequests(name, requests);
-        expect(await page.locator('script').count() === 0, `${name}: the page holds a script; expected none`);
+        const scripts = await page.evaluate(() => [...document.querySelectorAll('*')].filter((e) => e.matches('script') || /^\s*javascript:/i.test(e.getAttribute('href') || '') || [...e.attributes].some((a) => a.name.startsWith('on'))).length);
+        expect(scripts === 0, `${name}: the page holds a script; expected none`);
         expect(requests.some((r) => r.resourceType() === 'stylesheet'), `${name}: expected a style sheet`);
         const found = await page.evaluate(() => ({ links: [...document.links].map((a) => a.href), ids: [...document.querySelectorAll('[id]')].map((e) => e.id) }));
         ids[address] = found.ids;

@@ -116,6 +116,8 @@ test "the head says what the page knows and nothing else" {
         files[0] = ("bloodbinder.toml", "title = 'S'\nlanguage = '$language'")
         assert metadata(page_of_site(files, "a/b.md")?)? == "<meta property=\"og:title\" content=\"B\">\n<meta property=\"og:type\" content=\"article\">\n<meta property=\"og:site_name\" content=\"S\">\n"
     }
+    // A word that is a number is written like the other words.
+    assert not_found_title([pages.Entry { name: "words", value: .Map { entries: [pages.Entry { name: "not_found", value: .Whole { n: 404 } }] } }]) == "404"
     // A template of the site adds a line and keeps the others.
     files.push(("templates/page.html", "{% extends \"base.html\" %}{% block meta %}{{ super() }}<meta name=\"author\" content=\"Ann\">\n{% endblock %}"))
     let more = metadata(page_of_site(files, "a/b.md")?)?
@@ -142,7 +144,8 @@ test "a section with very many pages is not listed in the navigation of each" {
         let end = page.find("</nav>")?
         let navigation = page[start..end].clone()
         assert navigation.contains("<a href=\"/s/p7/\" aria-current=\"page\">P7</a>") && std.text.count(navigation, "<a href=\"/s/p") == others + 1
-        assert std.text.count(page_of_site(files, "s/")?, "<a href=\"/s/p") >= count
+        let section = page_of_site(files, "s/")?
+        assert std.text.count(section, "<a href=\"/s/p") >= count && !section.contains("<ul>\n</ul>")
     }
 }
 

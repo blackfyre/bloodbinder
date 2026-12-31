@@ -85,10 +85,10 @@ The page `404.html` has none of them. There is no picture for previews yet. To a
 
 ```html
 {% extends "base.html" %}
-{% block meta %}{{ super() }}<meta name="author" content="{{ page.params.author | default(site.params.author) }}">
-{% endblock %}
-{% block main %}<h1>{{ page.title }}</h1>
-{{ page.content }}{% endblock %}
+{% block meta %}{{ super() }}{% if page.params.author is defined %}<meta name="author" content="{{ page.params.author }}">
+{% endif %}{% endblock %}
+{% block main %}{% if not page.title_in_content %}<h1>{{ page.title }}</h1>
+{% endif %}{{ page.content }}{% endblock %}
 ```
 
 ### A style of your own
@@ -252,7 +252,7 @@ there, but has no value on some pages.
 | `site.title` | the title in the settings, or else the title of the home page |
 | `site.description` | text, from the settings |
 | `site.language` | code of the language, for `<html lang="...">` |
-| `site.locale` | language and region as `pt_BR`, when `language` is a code with both, such as `pt-BR`. Can be empty: a region is not guessed |
+| `site.locale` | language and region as `pt_BR`, when `language` is exactly these two, such as `pt-BR`. Can be empty: a region is not guessed |
 | `site.base_url` | the base address in the settings with a slash at the end, or an empty text |
 | `site.base_path` | its path: `/`, or for example `/docs/`. Put it before the address of a file of yours: `{{ site.base_path }}style.css` |
 | `site.style` | the address of the style sheet, for `<link rel="stylesheet" href="...">` |

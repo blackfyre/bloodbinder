@@ -76,7 +76,7 @@ priv fn not_found_page(site: pages.Site) -> pages.Page {
 priv fn not_found_title(params: [pages.Entry]) -> str {
     for e in params {
         if e.name != "words" { continue }
-        if e.value is .Map { entries } { for word in entries { if word.name == "not_found" && word.value is .Text { text: t } { return t.clone() } } }
+        if e.value is .Map { entries } { for word in entries { if word.name == "not_found" { return try { text_of(from_page_value(word.value), 0)? } catch { Fault { .. } => "Page not found" } } } }
     }
     "Page not found"
 }
