@@ -70,13 +70,13 @@ test "attributes for each element" {
 }
 
 test "a code block with a file name" {
-    let r = render("```go {file=\"main.go\" .big mark=\"2,4-5\"}\npackage main\n\n\tx := \"<\"\n```\n{#c}\n", "p.md", 5, Options { })
+    let r = render("```go {file=\"main.go\" .big mark=\"1,3\"}\npackage main\n\n\tx := \"<\"\n```\n{#c}\n", "p.md", 5, Options { })
     assert r.messages.is_empty() && r.content.parts.len() == 2
     let .Code { block } = r.content.parts[0] else { assert false; return }
     assert block.language == "go" && block.id == "c" && block.classes == ["big"] && block.line == 5
-    assert block.attributes == [pages.Attribute { name: "file", value: "main.go" }, pages.Attribute { name: "mark", value: "2,4-5" }]
-    assert block.source == "package main\n\n\tx := \"<\"\n" && block.lines.len() == 3
-    assert code_html(block) == "<div id=\"c\" class=\"code big\"><p class=\"code-file\">main.go</p><pre><code class=\"language-go\"><span class=\"line\">package main\n</span><span class=\"line\">\n</span><span class=\"line\">\tx := &quot;&lt;&quot;\n</span></code></pre></div>"
+    assert block.attributes == [pages.Attribute { name: "file", value: "main.go" }, pages.Attribute { name: "mark", value: "1,3" }]
+    assert block.source == "package main\n\n\tx := \"<\"\n" && block.lines.len() == 3 && block.marks == [1, 3]
+    assert code_html(block) == "<div id=\"c\" class=\"code big\"><p class=\"code-file\">main.go</p><pre><code class=\"language-go\"><strong class=\"line marked\">package main\n</strong><span class=\"line\">\n</span><strong class=\"line marked\">\tx := &quot;&lt;&quot;\n</strong></code></pre></div>"
     assert notices("```js {1,3}\nx\n```\n") == "1: `{1,3}` after the language of this code block is not understood"
 }
 

@@ -4,8 +4,8 @@
 /// other pages. Their places in the output hold a zero byte, a letter, a number and a zero byte until `finish` fills them. No other zero byte reaches the output.
 namespace markdown
 
-/// The attributes of one element. `line` is where they are written, for messages.
-priv struct Slot { priv id: str, priv classes: Vec<str>, priv others: Vec<pages.Attribute>, priv element: Element, priv line: u64 }
+/// The attributes of one element. `line` is where the last of them are written and `mark_line` where `mark` is, for messages.
+priv struct Slot { priv id: str, priv classes: Vec<str>, priv others: Vec<pages.Attribute>, priv element: Element, priv line: u64, priv mark_line: u64 = 0 }
 
 /// A quote, list or item whose end has not come. A footnote's item collects its text apart from the page.
 @derive(Copy)
@@ -170,6 +170,7 @@ priv fn give(mut s: State, slot: u64, list: [pages.Attribute], line: u64) {
         let twice = false
         for other in s.slots[slot].others { if other.name == a.name { twice = true } }
         if twice { warn(mut s, line, "the attribute `${a.name}` is given twice; expected it once. The first one is used"); continue }
+        if a.name == "mark" { s.slots[slot].mark_line = line }
         s.slots[slot].others.push(a.clone())
     }
 }

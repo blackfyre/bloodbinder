@@ -1,0 +1,5 @@
+/// What an address may start with, for pages and for templates.
+namespace bloodbinder
+
+/// The schemes that cannot run a script. An address without a scheme is inside the site or on the same kind of connection.
+pub const SCHEMES: [str; 12] = ["http", "https", "mailto", "tel", "sms", "ftp", "geo", "xmpp", "irc", "ircs", "matrix", "magnet"]

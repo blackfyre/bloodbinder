@@ -4,9 +4,9 @@ namespace highlight
 /// A grammar file as the caller read it. `file` appears in messages only.
 pub struct Source { pub file: str, pub text: str }
 
-/// Why a grammar cannot be used, and where.
+/// Why a grammar cannot be used, and where. When the place is in a part that the grammar imports, `importer` is the grammar's own file; otherwise it is empty.
 @derive(Eq, Show)
-pub struct BadGrammar { pub file: str, pub line: u64, pub why: str }
+pub struct BadGrammar { pub file: str, pub line: u64, pub why: str, pub importer: str = "" }
 
 @derive(Copy)
 priv struct Swap { priv from: Kind, priv to: Kind }
@@ -40,7 +40,7 @@ priv enum Test {
 /// A rule as the file has it.
 priv struct RawRule { priv file: str, priv line: u64, priv when: Test, priv emit: Emit, priv moves: Vec<Move> }
 
-priv struct RawState { priv name: str, priv line: u64, priv rules: Vec<RawRule> }
+priv struct RawState { priv file: str, priv name: str, priv line: u64, priv rules: Vec<RawRule> }
 
 priv struct RawGrammar {
     priv file: str,
@@ -322,7 +322,7 @@ priv fn read_grammar(source: Source) -> RawGrammar fails { BadGrammar } {
                 if s.tag == "import" {
                     g.imports.push((need_attr(s, "lexer", file)?, s.line))
                 } else if s.tag == "state" {
-                    let state = RawState { name: need_attr(s, "name", file)?, line: s.line, rules: [] }
+                    let state = RawState { file: file.clone(), name: need_attr(s, "name", file)?, line: s.line, rules: [] }
                     for k in 0..s.inner.len() {
                         let r: view Node = s.inner[k]
                         if r.tag != "rule" { fail BadGrammar { file: file.clone(), line: r.line, why: "unknown element <${r.tag}> in <state>" } }

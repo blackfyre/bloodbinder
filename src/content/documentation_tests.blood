@@ -59,3 +59,21 @@ test "the documentation folder can be read" {
         assert r.site is .Some(_)
     }
 }
+
+test "the grammar and the theme in the documentation" {
+    let page = ""
+    provide { std.sys.Host } { page = std.sys.Fs.read_text("docs/site/content.md")? }
+    provide { std.sys.MemFs } {
+        for file in ["grammars/recipe.xml", "colours.txt"] {
+            let from = page.find_from("\n", page.find("{file=\"$file\"}")?)? + 1
+            put("/s/$file", page[from..page.find_from("\n```", from)? + 1].clone())?
+        }
+        put("/s/bloodbinder.toml", "theme = \"colours.txt\"")?
+        put("/s/a.md", "```rcp\nmix 2 eggs # fast\n```\n")?
+        let .Some(site) = read("/s", Options { }).site else { assert false; return }
+        let c = colours.load("/s", site, [])
+        let texts = markdown.render_site(site, c.library)
+        assert lines(c.messages) == "" && lines(texts.messages) == "" && c.theme is .Some(_)
+        assert markdown.html_of(texts.contents[1]).contains("<span class=\"tok-keyword\">mix</span> <span class=\"tok-number\">2</span> eggs <span class=\"tok-comment\"># fast</span>\n")
+    }
+}

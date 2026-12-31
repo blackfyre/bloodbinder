@@ -37,7 +37,7 @@ depends on highlighting because it decides whether the plan holds (design, decis
 - [x] 4.2 Add attributes and footnotes in full; verify the scenarios and that attributes cannot carry scripts
 - [x] 4.3 Add alerts, images without a paragraph and the raw HTML setting with its warning; verify the scenarios
 - [x] 4.4 Resolve and check links, images and headings between pages; verify the scenarios with broken and correct links
-- [ ] 4.5 Connect code blocks to the highlighter with warnings and marked lines, and load grammars and the theme from the site; verify the scenarios that need a page, including a new, a replaced and a faulty grammar
+- [x] 4.5 Connect code blocks to the highlighter with warnings and marked lines, and load grammars and the theme from the site; verify the scenarios that need a page, including a new, a replaced and a faulty grammar
 - [x] 4.6 Document the supported Markdown in `docs/site/markdown.md`; verify that each example is rendered by a test
 
 ## 5. Templates
@@ -49,7 +49,7 @@ depends on highlighting because it decides whether the plan holds (design, decis
 
 ## 6. Built-in look and output
 
-- [ ] 6.1 Write the built-in templates and style; verify in a browser at 320 and 1280 pixels, in both schemes, without scripts, and with an accessibility checker that becomes part of the checks
+- [ ] 6.1 Write the built-in templates and style, with a sign for marked lines of code that also shows on an empty line; verify in a browser at 320 and 1280 pixels, in both schemes, without scripts, and with an accessibility checker that becomes part of the checks
 - [ ] 6.2 Turn built-in files into Blood source with a script; verify that the checks fail when the result is out of date
 - [ ] 6.3 Write output in one step with the list of own files; verify the scenarios for failed builds, foreign files and removed pages
 - [ ] 6.4 Connect the commands `build`, `explain`, `licences` and `version`; verify exit codes, `--strict`, `--clock` and two builds with the same bytes; remove `blood-lint.json`, which allows functions that no command uses yet

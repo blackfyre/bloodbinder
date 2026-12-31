@@ -73,3 +73,18 @@ test "a later grammar replaces one with the same name, and priority decides betw
 priv fn with_rule(name: str, rule: str) -> Source {
     Source { file: "$name.xml", text: "<lexer><config><name>$name</name></config><rules><state name=\"root\">$rule</state></rules></lexer>" }
 }
+
+test "an import takes a grammar by its name before one by its alias" {
+    let base = Source { file: "base.xml", text: r#"<lexer><config><name>Base</name></config><rules><state name="root"/><state name="s"/></rules></lexer>"# }
+    let user = Source { file: "user.xml", text: "<lexer><config><name>User</name></config>\n<rules><import lexer=\"Base\"/><state name=\"root\"><rule><include state=\"s\"/></rule></state></rules></lexer>" }
+    let other = Source { file: "other.xml", text: r#"<lexer><config><name>Other</name><alias>Base</alias></config><rules><state name="root"/></rules></lexer>"# }
+    assert Library.load([base, user.clone(), other.clone()]).faults.is_empty()
+    assert Library.load([user, other]).faults[0].why == "includes the state 's', which does not exist"
+}
+
+test "a circle through an imported state names the file of that state" {
+    let base = Source { file: "base.xml", text: "<lexer><config><name>Base</name></config><rules>\n\n\n<state name=\"root\"><rule><include state=\"x\"/></rule></state><state name=\"x\"/></rules></lexer>" }
+    let user = Source { file: "user.xml", text: r#"<lexer><config><name>User</name></config><rules><import lexer="Base"/><state name="x"><rule><include state="root"/></rule></state></rules></lexer>"# }
+    let lib = Library.load([base, user])
+    assert lib.faults.len() == 1 && lib.faults[0].file == "base.xml" && lib.faults[0].line == 4 && lib.faults[0].why.ends_with("; the grammar 'User' (user.xml) imports this")
+}

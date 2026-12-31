@@ -1,7 +1,7 @@
 /// Code blocks as data, and the HTML for them until templates write it.
 namespace markdown
 
-/// The one place where a block gets its tokens. The highlighter comes in here (task 4.5); until then each line is one token without a class.
+/// Code without colours: each line is one token without a class.
 priv fn lines_of_code(source: str) -> Vec<Vec<pages.Token>> {
     let lines: Vec<Vec<pages.Token>> = []
     let from: u64 = 0
@@ -11,6 +11,108 @@ priv fn lines_of_code(source: str) -> Vec<Vec<pages.Token>> {
         from = i + 1
     }
     lines
+}
+
+/// Gives the code of a page its colours. Whatever the grammar does, the text and the lines stay the same.
+priv fn colour(mut content: pages.Content, file: str, library: highlight.Library, mut messages: Vec<bloodbinder.Message>) {
+    let parts: Vec<pages.Part> = []
+    let before = std.mem.take(mut content.parts)
+    for part in move before {
+        match move part {
+            .Html { html } => parts.push(.Html { html }),
+            .Code { block } => {
+                let found = library.highlight(block.language, block.source)
+                if found.warning is .Some(w) { messages.push(bloodbinder.Message { level: .Warning, file: file.clone(), line: block.line, text: colour_warning(library, w) }) }
+                block.lines = [tokens_of(line) for line in found.lines]
+                parts.push(.Code { block })
+            },
+        }
+    }
+    content.parts = move parts
+}
+
+/// The tokens of one line. Neighbours with one class are joined, and the line break has none.
+priv fn tokens_of(line: [highlight.Token]) -> Vec<pages.Token> {
+    let out: Vec<pages.Token> = []
+    for t in line {
+        let end = if t.text.ends_with("\n") { t.text.len() - 1 } else { t.text.len() }
+        let name = t.kind.class()
+        push_token(mut out, if name.is_empty() { "" } else { "tok-$name" }, t.text[0..end].clone())
+        push_token(mut out, "", t.text[end..].clone())
+    }
+    out
+}
+
+priv fn push_token(mut out: Vec<pages.Token>, class: str, text: str) {
+    if text.is_empty() { return }
+    let n = out.len()
+    if n > 0 && out[n - 1].class == class { out[n - 1].text.push(text) } else { out.push(pages.Token { class: class.clone(), text: text.clone() }) }
+}
+
+priv fn colour_warning(library: highlight.Library, w: highlight.Warning) -> str {
+    match w.trouble {
+        .Language => {
+            let names = similar_languages(library, w.grammar)
+            let like = if names.is_empty() { "a known language" } else { "a known language such as ${std.text.join(["`$n`" for n in names], ", ")}" }
+            "there is no grammar for the language `${bloodbinder.shown(w.grammar)}`, so this code has no colours; expected $like, or `text` for code without colours. A file in the folder `grammars` adds a language"
+        },
+        .Idle => "${w.message()}; expected rules that take some text or change the state. The code keeps the colours that were found",
+        _ => "${w.message()}, so this code has no colours; expected a grammar that can read it",
+    }
+}
+
+/// Up to three names of languages that differ from `language` in few letters, the most similar one first. Each grammar gives one name.
+priv fn similar_languages(library: highlight.Library, language: str) -> Vec<str> {
+    if language.len() > 40 { return [] }
+    let wanted = std.text.lower(language)
+    let most = (wanted.len() + 2) / 3
+    let found: Vec<(u64, str)> = []
+    for k in library.known() {
+        let best: Option<(u64, str)> = .None
+        let names = k.aliases.clone()
+        names.push(k.name.clone())
+        for name in names {
+            // A name with a space cannot stand behind a fence.
+            if name.contains(" ") { continue }
+            let small = std.text.lower(name)
+            let d = std.text.damerau_levenshtein(wanted, small, 1000) ?? continue
+            if d > most { continue }
+            if best is .Some(b) && b.0 <= d { continue }
+            best = .Some((d, small))
+        }
+        if best is .Some(b) { found.push(b.clone()) }
+    }
+    found.sort_by { (a: (u64, str), b: (u64, str)) -> Ordering => match a.0.cmp(b.0) { .Equal => a.1.cmp(b.1), other => other } }
+    found.truncate(3)
+    [f.1.clone() for f in found]
+}
+
+/// The lines that `mark` names, such as 2, 4 and 5 for `2,4-5`. What is no line, or not in this code, gets a warning; the others are marked.
+priv fn marked_lines(mut s: State, list: str, count: u64, line: u64) -> Vec<u64> {
+    let is_marked: Vec<bool> = [false for _ in 0..count]
+    let (faulty, missing): (Vec<str>, Vec<str>) = ([], [])
+    for part in list.split(",") {
+        let ends = part.split("-")
+        let first = line_number(ends[0]) ?? 0
+        let last = if ends.len() == 1 { first } else { line_number(ends[1]) ?? 0 }
+        if ends.len() > 2 || first == 0 || last < first { faulty.push(std.text.fmt_quoted(part.trim())); continue }
+        if last > count { missing.push(part.trim()) }
+        for n in first..=std.num.min(last, count) { is_marked[n - 1] = true }
+    }
+    if !faulty.is_empty() { warn(mut s, line, "`mark` holds ${std.text.join(faulty, ", ")}, which names no line; expected numbers of lines and ranges, as in mark=\"2,4-5\"") }
+    if !missing.is_empty() {
+        let size = match count { 0 => "no lines", 1 => "one line", _ => "$count lines" }
+        warn(mut s, line, "`mark` names ${std.text.join(missing, ", ")}, but this code has $size; expected only lines that exist")
+    }
+    [i + 1 for i in 0..count if is_marked[i]]
+}
+
+/// A number too large to count with is a line that does not exist.
+priv fn line_number(text: str) -> Option<u64> {
+    let digits = text.trim()
+    if digits.is_empty() { return .None }
+    for b in std.bytes.of_str(digits) { if !std.text.is_ascii_digit(b) { return .None } }
+    .Some(std.text.parse_u64(digits) ?? std.u64.MAX)
 }
 
 /// The language and the attributes that follow the fence. What is neither is given back in the third place.
@@ -34,6 +136,7 @@ pub fn html_of(content: pages.Content) -> str {
     out
 }
 
+/// A marked line is a `<strong>`: a browser shows it in bold without a style sheet, and a copy holds only the code.
 pub fn code_html(b: pages.CodeBlock) -> str {
     let classes: Vec<str> = ["code"]
     for c in b.classes { classes.push(c.clone()) }
@@ -41,12 +144,15 @@ pub fn code_html(b: pages.CodeBlock) -> str {
     for a in b.attributes { if a.name == "file" { out.push("<p class=\"code-file\">${escaped(a.value)}</p>") } }
     let language = if b.language.is_empty() { "" } else { " class=\"language-${escaped(b.language)}\"" }
     out.push("<pre><code$language>")
-    for line in b.lines {
-        out.push("<span class=\"line\">")
-        for token in line {
+    let next: u64 = 0
+    for i in 0..b.lines.len() {
+        let is_marked = next < b.marks.len() && b.marks[next] == i + 1
+        if is_marked { next += 1 }
+        out.push(if is_marked { "<strong class=\"line marked\">" } else { "<span class=\"line\">" })
+        for token in b.lines[i] {
             if token.class.is_empty() { out.push(escaped(token.text)) } else { out.push("<span class=\"${escaped(token.class)}\">${escaped(token.text)}</span>") }
         }
-        out.push("</span>")
+        out.push(if is_marked { "</strong>" } else { "</span>" })
     }
     out.push("</code></pre></div>")
     out

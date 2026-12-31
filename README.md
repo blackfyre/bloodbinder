@@ -5,9 +5,10 @@ A static site generator written in [Blood](https://github.com/anomalyco/blood), 
 
 ## Status
 
-**The generator is not built yet.** The program prints its version and nothing else. The highlighting engine in `packages/highlight` exists and
-is measured against Chroma's test files; nothing uses it yet. The parts that read a folder of content and turn its Markdown into HTML
-exist too, see [docs/site/content.md](docs/site/content.md) and [docs/site/markdown.md](docs/site/markdown.md); no command uses them yet.
+**The generator is not built yet.** The program prints its version and nothing else. The parts that read a folder of content and turn its Markdown
+into HTML exist, see [docs/site/content.md](docs/site/content.md) and [docs/site/markdown.md](docs/site/markdown.md); no command uses them yet. Code
+gets its classes from the highlighting engine in `packages/highlight`, which is measured against Chroma's test files. The style sheet with the
+colours is still missing.
 
 What the first release will do, as specified in
 [`openspec/changes/folder-to-site`](openspec/changes/folder-to-site/proposal.md):

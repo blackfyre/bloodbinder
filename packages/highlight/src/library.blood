@@ -47,7 +47,7 @@ priv struct Grammar {
     priv state_ids: Map<str, u64>,
 }
 
-/// Loads grammars together, because one can take states from another. A later one replaces an earlier one with the same name.
+/// Loads grammars together, because one can take states from another. A later one replaces an earlier one with the same name, in capitals or not.
 pub fn Library.load(sources: [Source]) -> Library {
     let faults: Vec<BadGrammar> = []
     let raw: Vec<RawGrammar> = []
@@ -57,7 +57,7 @@ pub fn Library.load(sources: [Source]) -> Library {
             .Err(e) => faults.push(move e),
             .Ok(g) => {
                 let place: Option<u64> = .None
-                for j in 0..raw.len() { if raw[j].name == g.name { place = .Some(j) } }
+                for j in 0..raw.len() { if std.text.lower(raw[j].name) == std.text.lower(g.name) { place = .Some(j) } }
                 if place is .Some(j) { raw[j] = move g } else { raw.push(move g) }
             }
         }
@@ -66,7 +66,7 @@ pub fn Library.load(sources: [Source]) -> Library {
     for i in 0..raw.len() {
         let built: Result<Grammar, BadGrammar> = try build(raw, i)
         match move built {
-            .Err(e) => faults.push(move e),
+            .Err(e) => faults.push(with_importer(e, raw[i].name, raw[i].file)),
             .Ok(g) => grammars.push(move g),
         }
     }
@@ -77,7 +77,7 @@ pub fn Library.load(sources: [Source]) -> Library {
         let dropped = false
         for i in 0..lib.grammars.len() {
             if missing(lib, lib.grammars[i]) is .Some(bad) {
-                faults.push(move bad)
+                faults.push(with_importer(bad, lib.grammars[i].name, lib.grammars[i].file))
                 dropped = true
             } else {
                 kept.push(lib.grammars[i].clone())
@@ -89,6 +89,12 @@ pub fn Library.load(sources: [Source]) -> Library {
         }
         grammars = move kept
     }
+}
+
+/// A fault in an imported part has the place of that part, so its reason names the grammar that cannot be used.
+priv fn with_importer(bad: BadGrammar, name: str, file: str) -> BadGrammar {
+    if bad.file == file { return bad.clone() }
+    BadGrammar { file: bad.file.clone(), line: bad.line, why: "${bad.why}; the grammar '$name' ($file) imports this", importer: file.clone() }
 }
 
 priv fn index(move grammars: Vec<Grammar>) -> Library {
@@ -111,6 +117,14 @@ pub fn Library.languages(lib: Library) -> Vec<str> {
     let out: Vec<str> = []
     for g in lib.grammars { out.push(g.name.clone()) }
     out
+}
+
+/// Where a grammar comes from and what it is called.
+pub struct Known { pub file: str, pub name: str, pub aliases: Vec<str> }
+
+/// The grammars that can be used, in the order in which they were loaded.
+pub fn Library.known(lib: Library) -> Vec<Known> {
+    [Known { file: g.file.clone(), name: g.name.clone(), aliases: g.aliases.clone() } for g in lib.grammars]
 }
 
 /// The name of the grammar for `language`: a name, a short name such as `js`, or the end of a file name such as `yml`.
@@ -175,7 +189,9 @@ priv fn merge(all: [RawGrammar], at: u64, mut count: u64, mut out: Vec<RawState>
             fail BadGrammar { file: g.file.clone(), line, why: "grammars import each other in a circle, or more than $MAX_IMPORTS times" }
         }
         let from: Option<u64> = .None
-        for j in 0..all.len() { if all[j].name == name || all[j].aliases.contains(name) { from = .Some(j) } }
+        // A name comes before an alias, as in `find_grammar`.
+        for j in 0..all.len() { if all[j].aliases.contains(name) { from = .Some(j) } }
+        for j in 0..all.len() { if std.text.lower(all[j].name) == std.text.lower(name) { from = .Some(j) } }
         let .Some(j) = from else { fail BadGrammar { file: g.file.clone(), line, why: "imports the grammar '$name', which is not there" } }
         merge(all, j, mut count, mut out)?
     }
@@ -214,7 +230,7 @@ priv fn build(all: [RawGrammar], at: u64) -> Grammar fails { BadGrammar } {
         let marks: Map<u64, bool> = Map.new()
         if !flatten(direct, i, 0, mut marks, mut flat) {
             let why = "the state '${states[i].name}' includes itself, or states more than $MAX_INCLUDES deep"
-            fail BadGrammar { file: raw.file.clone(), line: states[i].line, why }
+            fail BadGrammar { file: states[i].file.clone(), line: states[i].line, why }
         }
         g.states.push(move flat)
     }
