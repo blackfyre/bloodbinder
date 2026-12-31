@@ -197,9 +197,9 @@ test "a warning that shows only after the files are written does not say that no
 
 test "a site below a path" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
-        put([("/s/index.md", "![p](p.png) [s](g/start.md#x) [o](https://other.example/)"), ("/s/p.png", "png"), ("/s/g/start.md", "# S\n## X")])?
+        put([("/s/index.md", "![p](p.png) [s](g/start.md#x) [o](https://other.example/)"), ("/s/p.png", "GIF89aX\u{2},\u{1}"), ("/s/g/start.md", "# S\n## X")])?
         assert ran(["build", "/s", "--base-url", "https://example.org/docs/", "--strict"])?.code == 0
-        assert std.sys.Fs.read_text("/s/public/p.png")? == "png"
+        assert std.sys.Fs.read_text("/s/public/p.png")? == "GIF89aX\u{2},\u{1}"
         let addresses: u64 = 0
         for page in ["index.html", "g/index.html", "g/start/index.html", "404.html"] {
             let html = std.sys.Fs.read_text("/s/public/$page")?

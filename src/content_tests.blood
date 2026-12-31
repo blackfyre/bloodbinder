@@ -820,3 +820,13 @@ test "links from and to the published names with a dot" {
         assert lines(read("/s", Options { }).messages).starts_with(".well-known: error: this link leads outside the source folder")
     }
 }
+
+test "a picture behind a link has the size of its target, and by its own name" {
+    provide { std.sys.MemFs } {
+        put("/s/a.md", "# A")?
+        put("/s/one.txt", "GIF89aX\u{2},\u{1}")?
+        std.sys.Fs.symlink("one.txt", "/s/two.gif")?
+        let .Some(site) = read("/s", Options { }).site else { assert false; return }
+        assert site.files.len() == 2 && site.files[0].size == .Unknown && site.files[1].size == pages.Size.Pixels { width: 600, height: 300 }
+    }
+}

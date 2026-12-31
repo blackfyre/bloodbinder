@@ -20,7 +20,7 @@ test "each example in the documentation" {
         assert k > i + 1
         provide { std.sys.MemFs } {
             let r = in_site_with([
-                ("about.md", ""), ("files/plan.pdf", ""), ("guide/_index.md", ""), ("guide/start.md", "# Install"), ("guide/saw.jpg", ""), ("guide/example.md", blocks[i].source.clone()),
+                ("about.md", ""), ("files/plan.pdf", ""), ("guide/_index.md", ""), ("guide/start.md", "# Install"), ("guide/saw.jpg", "GIF89aX\u{2},\u{1}"), ("guide/example.md", blocks[i].source.clone()),
             ], "guide/example.md", grammars)?
             // A broken link gives no page, so there the documentation shows the message only.
             if html.is_empty() { assert r.ends_with(messages) && messages.contains(" error: ") } else { assert r.trim() == "$html$messages".trim() }

@@ -91,7 +91,7 @@ priv fn finish(mut s: State) -> Draft {
                 ids.push(id.clone())
                 html.push_str("<sup id=\"$id\"><a href=\"#fn:$number\" class=\"footnote\" role=\"doc-noteref\">$number</a></sup>")
             },
-            'L' => html.push_bytes(text[place.start..place.end]),
+            'L' | 'S' => html.push_bytes(text[place.start..place.end]),
             _ => {
                 if !html.is_empty() { parts.push(.Html { html: string(html.view_of()) }) }
                 html.clear()
@@ -103,6 +103,12 @@ priv fn finish(mut s: State) -> Draft {
     }
     html.push_bytes(text[at..])
     if !html.is_empty() { parts.push(.Html { html: string(html.view_of()) }) }
+    for i in 0..s.links.len() {
+        for a in s.slots[s.links[i].image ?? continue].others {
+            if a.name == "width" { s.links[i].width = .Some(a.value.clone()) }
+            if a.name == "height" { s.links[i].height = .Some(a.value.clone()) }
+        }
+    }
     let messages = std.mem.take(mut s.messages)
     Draft { content: pages.Content { parts, headings }, messages, links: std.mem.take(mut s.links), ids }
 }

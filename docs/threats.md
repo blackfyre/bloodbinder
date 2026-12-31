@@ -99,6 +99,19 @@ Nobody else has a way in: the program opens no network connection and is no serv
 | A Markdown file in `.well-known` is published as it is, also with `draft: true` | Nothing: what is in this folder is public by its standard, and no page is made of it | The same test shows that it is copied | Accepted: the documentation says so |
 | Any other file in the source folder is published, also an HTML or SVG file with scripts | Nothing | The same test shows that they are copied | Accepted: everything in the source folder is published, as the documentation says |
 
+## Pictures
+
+The program reads the size of each picture file of a site from the file's head. It decodes no pixel. Readers' browsers decode the pictures; that is not covered here.
+
+| What happens, and who could cause it | What prevents it | Test or check | State |
+|---|---|---|---|
+| A picture file states lengths, places or numbers that make the program crash or read elsewhere | Each place is compared with the length of the file before it is read; numbers have 64 bits and come from at most 4 bytes | `src/picture_tests.blood`: "files that are clearly broken say why", "hostile files end soon, and Exif data that lead elsewhere turn nothing", "random damage never ends the program, and a size is one that HTML can hold" | Covered |
+| A picture file makes the program read for ever or fill the memory | At most 256 KB of each file are read, and no length in a file is the size of memory. The number of files has no limit | `src/picture_tests.blood`: "hostile files end soon, and Exif data that lead elsewhere turn nothing", "SVG with a size of its own" | Covered |
+| An SVG file reads other files or repeats itself through entities | Only the attributes of the first element are read. No entity is replaced and no address is followed | `src/picture_tests.blood`: "SVG with a size of its own" | Covered |
+| A picture file writes something else than a number into the page | Only numbers from 1 to 2147483647 are written | `src/picture_tests.blood`: "random damage never ends the program, and a size is one that HTML can hold" | Covered |
+| A sound picture is called broken, and a strict build fails | Only files that no browser could show are called so | `src/picture_tests.blood`: "files that a browser may still show are not called broken", "a GIF file whose first picture is larger than the file says has no known size" | Covered for these |
+| A file states a false size, and the page has a hole or a picture with another shape until it arrives | Nothing: the pixels are not read | None | Accepted: only the look of the page suffers |
+
 ## Writing and removing files in the output folder
 
 `build` writes into the output folder and into `.bloodbinder` in the source folder, nowhere else. The disk faults, and the disks other than an ordinary one on Linux, are

@@ -106,7 +106,7 @@ See ![a saw](saw.jpg){width=300} here.
 <li>Gloves</li>
 <li>Glasses</li>
 </ul>
-<p>See <img src="/guide/saw.jpg" alt="a saw" width="300"> here.</p>
+<p>See <img src="/guide/saw.jpg" alt="a saw" width="300" height="150"> here.</p>
 ```
 
 These attributes are possible:
@@ -225,8 +225,16 @@ An image that is alone in its paragraph is written without the paragraph around 
 ```
 
 ```html
-<img src="/guide/saw.jpg" alt="A saw">
+<img src="/guide/saw.jpg" alt="A saw" width="600" height="300">
 ```
+
+- **The width and height are those of the picture**, so that a browser keeps its place free and the text does not jump when the picture arrives. They are read
+  from PNG, JPEG, GIF and WebP files, and from SVG files that state both in a unit that does not depend on the page. A JPEG or PNG
+  picture that lies on its side counts as it is shown. A resolution in the Exif data, by which some browsers show a picture smaller, is not taken into account.
+- **A width or height of your own** stays. When it is a number of pixels, the other one is added, so that the picture keeps its shape.
+- **No size** is added to a picture on another server, to one with `#` in its address, or in raw HTML.
+- **A file that is clearly broken**, such as an empty one, gives a warning.
+- **A style sheet of your own** needs `height: auto` for `img` when it limits the width, as the built-in one does. Otherwise the picture loses its shape.
 
 ## Links
 
