@@ -132,6 +132,10 @@ The interpreter follows the trial: `{{ value | filter }}`, `{% if %}`, `{% for %
 for HTML always, provide the filters `url` and `json` for addresses and script data, and refuse values in unquoted attributes and
 inside `<script>` without `json`. Template authors are trusted; page content is not.
 
+To know the place of a value, the interpreter follows the HTML that it writes, as a browser reads it, and not the template. Includes, blocks and
+conditions therefore cannot hide a place. In scripts it only knows whether the place is inside quotation marks, a comment or a regular
+expression. It does not know attributes that a library in the browser runs as code, such as `x-on:click`.
+
 ### 5. Markdown through `md`, with our own renderer
 
 As in the trial: `md` gives events, `markdown` adds attributes and footnotes and writes HTML. Limits of the trial that this change

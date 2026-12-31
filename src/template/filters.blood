@@ -1,0 +1,237 @@
+/// The filters, and values as text.
+namespace template
+
+/// Name, the smallest and largest number of arguments, and how it is written.
+priv const FILTERS: [(str, u64, u64, str); 14] = [
+    ("default", 1, 2, "default(value) or default(value, true)"),
+    ("first", 0, 0, "first"),
+    ("join", 0, 1, "join(\", \")"),
+    ("json", 0, 0, "json"),
+    ("last", 0, 0, "last"),
+    ("length", 0, 0, "length"),
+    ("lower", 0, 0, "lower"),
+    ("raw", 0, 0, "raw"),
+    ("replace", 2, 2, "replace(\"old\", \"new\")"),
+    ("reverse", 0, 0, "reverse"),
+    ("trim", 0, 0, "trim"),
+    ("upper", 0, 0, "upper"),
+    ("url", 0, 0, "url"),
+    ("urlencode", 0, 0, "urlencode"),
+]
+
+priv fn check_filter(name: str, count: u64, line: u64) fails { Fault } {
+    let known: Vec<str> = []
+    for (filter, least, most, form) in FILTERS {
+        if filter == name {
+            if count >= least && count <= most { return }
+            fail Fault { line, text: "the filter `$name` has $count arguments here; expected `$form`" }
+        }
+        known.push(filter.clone())
+    }
+    fail Fault { line, text: "there is no filter `$name`${nearest_hint(name, known)}" }
+}
+
+/// Applies any filter but `default`, which is about missing values. A warning goes to `warnings`.
+priv fn filtered(name: str, move v: Value, args: [Value], line: u64, mut warnings: Vec<str>) -> Value fails { Fault } {
+    match name {
+        "raw" => .Marked { text: text_of(v, line)?, form: .Raw },
+        "json" => { let out = ""; push_json(mut out, v); .Marked { text: out, form: .Json } },
+        "url" => {
+            if v is .Marked { form: .Address, .. } { return v }
+            .Marked { text: address_of(filter_text(name, v, line)?, mut warnings), form: .Address }
+        },
+        // For one part of an address, such as a value after `?q=`. Everything but letters, digits and `-._~` is encoded.
+        "urlencode" => { let out = ""; std.url.encode_component(mut out, filter_text(name, v, line)?); .Marked { text: out, form: .Address } },
+        "upper" => .Text(std.text.upper(filter_text(name, v, line)?)),
+        "lower" => .Text(std.text.lower(filter_text(name, v, line)?)),
+        "trim" => .Text(filter_text(name, v, line)?.trim()),
+        "replace" => {
+            let t = filter_text(name, v, line)?
+            let old = filter_text(name, args[0], line)?
+            let new = filter_text(name, args[1], line)?
+            if old.is_empty() { fail Fault { line, text: "the text to replace is empty; expected at least one character" } }
+            check_size(t.len(), std.text.count(t, old), new.len(), line)?
+            .Text(t.replace(old, new))
+        },
+        "join" => {
+            let .List(items) = v else { fail wrong_kind(name, v, "a list", line) }
+            let between = if args.is_empty() { "" } else { filter_text(name, args[0], line)? }
+            let out = ""
+            for i in 0..items.len() {
+                if i > 0 { out.push(between) }
+                out.push(filter_text(name, items[i], line)?)
+                check_size(out.len(), 1, 0, line)?
+            }
+            .Text(out)
+        },
+        "length" => match v {
+            .List(items) => .Whole(items.len().to_i64()),
+            .Map(entries) => .Whole(entries.len().to_i64()),
+            .Text(t) | .Marked { text: t, form: .Json } | .Marked { text: t, form: .Address } => .Whole(std.text.char_count(t).to_i64()),
+            _ => fail wrong_kind(name, v, "a list, a map or a text", line),
+        },
+        "first" | "last" => {
+            let .List(items) = v else { fail wrong_kind(name, v, "a list", line) }
+            // An empty list has no first item. That is a missing value, which `default` can replace.
+            if items.is_empty() { return .Nothing }
+            items[if name == "first" { 0 } else { items.len() - 1 }].clone()
+        },
+        _ => {
+            let .List(items) = move v else { fail Fault { line, text: "the filter `reverse` is for lists; expected a list before it" } }
+            let out: Vec<Value> = []
+            let i = items.len()
+            while i > 0 { i -= 1; out.push(items[i].clone()) }
+            .List(out)
+        },
+    }
+}
+
+priv fn wrong_kind(filter: str, v: Value, expected: str, line: u64) -> Fault {
+    Fault { line, text: "the filter `$filter` got ${described(v)}; expected $expected" }
+}
+
+/// What a filter for text works on. Finished HTML is refused: small and capital letters, or a cut, can break its tags.
+priv fn filter_text(filter: str, v: Value, line: u64) -> str fails { Fault } {
+    match v {
+        .Marked { form: .Html, .. } | .Marked { form: .Raw, .. } | .List(_) | .Map(_) | .Nothing => fail wrong_kind(filter, v, "text, a number or a date", line),
+        _ => text_of(v, line)?,
+    }
+}
+
+/// How a value reads on a page.
+priv fn text_of(v: Value, line: u64) -> str fails { Fault } {
+    match v {
+        .Text(t) => t.clone(),
+        .Marked { text: t, .. } => t.clone(),
+        .Whole(n) => "$n",
+        .Decimal(n) => { let out = ""; std.text.push_f64_shortest_compact(mut out, n); out },
+        .Flag(on) => "$on",
+        .Moment(date) => written_date(date),
+        .Nothing => fail Fault { line, text: "this value is empty; expected a value, or a default as in `value | default(\"\")`" },
+        .List(_) => fail Fault { line, text: "a list cannot be written as text; expected a `for` loop or the filter `join` or `json`" },
+        .Map(_) => fail Fault { line, text: "a map cannot be written as text; expected one of its entries, a `for` loop or the filter `json`" },
+    }
+}
+
+/// As its author may write it in front matter: `2026-12-31` or `2026-12-31T18:30:00+01:00`.
+priv fn written_date(d: pages.Date) -> str {
+    let out = "${digits(d.year, 4)}-${digits(d.month, 2)}-${digits(d.day, 2)}"
+    if !d.has_time { return out }
+    out.push("T${digits(d.hour, 2)}:${digits(d.minute, 2)}:${digits(d.second, 2)}")
+    if d.offset == 0 { out.push("Z"); return out }
+    let minutes = if d.offset < 0 { 0 - d.offset } else { d.offset }
+    out.push("${if d.offset < 0 { "-" } else { "+" }}${digits(minutes / 60, 2)}:${digits(minutes % 60, 2)}")
+    out
+}
+
+priv fn digits(n: i64, width: u64) -> str {
+    let out = "$n"
+    while out.len() < width { out = "0$out" }
+    out
+}
+
+/// JSON that is also safe as JavaScript inside `<script>`: no character in it can end the element, a comment, or a text in quotation marks of
+/// another kind.
+priv fn push_json(mut out: str, v: Value) {
+    match v {
+        .Nothing => out.push("null"),
+        .Flag(on) => out.push("$on"),
+        .Whole(n) => out.push("$n"),
+        // JSON has no form for these, and `null` is what JavaScript writes for them.
+        .Decimal(n) => if n != n || n - n != 0.0 { out.push("null") } else { std.text.push_f64_shortest_compact(mut out, n) },
+        .Text(t) => push_json_text(mut out, t),
+        .Marked { text: t, .. } => push_json_text(mut out, t),
+        .Moment(date) => push_json_text(mut out, written_date(date)),
+        .List(items) => {
+            out.push("[")
+            for i in 0..items.len() { if i > 0 { out.push(",") }; push_json(mut out, items[i]) }
+            out.push("]")
+        },
+        .Map(entries) => {
+            out.push("{")
+            for i in 0..entries.len() {
+                if i > 0 { out.push(",") }
+                push_json_text(mut out, entries[i].name)
+                out.push(":")
+                push_json(mut out, entries[i].value)
+            }
+            out.push("}")
+        },
+    }
+}
+
+priv fn push_json_text(mut out: str, t: str) {
+    out.push("\"")
+    for c in t.chars() {
+        let code: u32 = c
+        match code {
+            34 => out.push("\\\""),
+            92 => out.push("\\\\"),
+            10 => out.push("\\n"),
+            13 => out.push("\\r"),
+            9 => out.push("\\t"),
+            // The slash keeps `*/` from ending a comment.
+            47 => out.push("\\/"),
+            // & ' < > $ and the backtick, and the two characters that end a line in older JavaScript.
+            38 | 39 | 60 | 62 | 36 | 96 | 8232 | 8233 => out.push("\\u${std.text.fmt_hex_u64(code.to_u64(), 4)}"),
+            _ => if code < 32 || code == 127 { out.push("\\u${std.text.fmt_hex_u64(code.to_u64(), 4)}") } else { out.push_char(c) },
+        }
+    }
+    out.push("\"")
+}
+
+/// An address with everything encoded that is not allowed in one, or that could end it in HTML or CSS. What is encoded already stays.
+priv fn address_of(t: str, mut warnings: Vec<str>) -> str {
+    if scheme_of(t) is .Some(s) && !contains_name(SCHEMES, s) {
+        warnings.push(refused_address(t, s))
+        return NO_ADDRESS
+    }
+    let out = ""
+    let b = std.bytes.of_str(t.trim())
+    for i in 0..b.len() {
+        let c = b[i]
+        let is_encoded = c == '%' && i + 2 < b.len() && std.text.is_ascii_hexdigit(b[i + 1]) && std.text.is_ascii_hexdigit(b[i + 2])
+        if c < 128 && (is_encoded || std.text.is_ascii_alnum(c) || is_address_sign(c)) { out.push_byte(c); continue }
+        out.push("%${std.text.fmt_hex_u64_upper(c.to_u64(), 2)}")
+    }
+    out
+}
+
+priv fn is_address_sign(c: u8) -> bool {
+    match c {
+        '-' | '.' | '_' | '~' | ':' | '/' | '?' | '#' | '[' | ']' | '@' | '!' | '$' | '&' | '*' | '+' | ',' | ';' | '=' => true,
+        _ => false,
+    }
+}
+
+/// Refuses a value of `size + count * each` before it is made.
+priv fn check_size(size: u64, count: u64, each: u64, line: u64) fails { Fault } {
+    if size > MAX_VALUE_SIZE || (each > 0 && count > MAX_VALUE_SIZE / each) || size + count * each > MAX_VALUE_SIZE {
+        fail Fault { line, text: "this value is larger than about $MAX_VALUE_SIZE bytes; expected a smaller one" }
+    }
+}
+
+/// Adds the size of `v`, and refuses a value that is too large or nested too deeply, so that a template cannot double one until the memory is full.
+priv fn measure(v: Value, depth: u64, mut size: u64, line: u64) fails { Fault } {
+    if depth > MAX_VALUE_DEPTH { fail Fault { line, text: "this value is nested more than $MAX_VALUE_DEPTH deep; expected less" } }
+    size += PART_SIZE
+    match v {
+        .Text(t) => size += t.len(),
+        .Marked { text: t, .. } => size += t.len(),
+        .List(items) => for item in items { measure(item, depth + 1, mut size, line)? },
+        .Map(entries) => for e in entries { size += e.name.len(); measure(e.value, depth + 1, mut size, line)? },
+        _ => {},
+    }
+    check_size(size, 0, 0, line)?
+}
+
+/// The size without a limit, for data of the caller too.
+priv fn size_of(v: Value) -> u64 {
+    match v {
+        .Text(t) => PART_SIZE + t.len(),
+        .Marked { text: t, .. } => PART_SIZE + t.len(),
+        .List(items) => { let size = PART_SIZE; for item in items { size += size_of(item) }; size },
+        .Map(entries) => { let size = PART_SIZE; for e in entries { size += e.name.len() + size_of(e.value) }; size },
+        _ => PART_SIZE,
+    }
+}
