@@ -44,6 +44,9 @@ for command in licences 'build --strict'; do
   if [ "$code" = 0 ]; then ok "$command, and nobody reads the output"; else bad "$command: expected the exit code 0 when nobody reads the output, got $code"; fi
 done
 
+code=$( { { sleep .3; got=0; "$out/bloodbinder" explain nosuch.md 2>&1 > /dev/null || got=$?; echo "$got" >&3; } | true; } 3>&1)
+if [ "$code" = 1 ]; then ok 'an error, and nobody reads the messages'; else bad "expected the exit code 1 when nobody reads the messages, got $code"; fi
+
 # The rights of a folder do not stop root.
 if [ "$(id -u)" -ne 0 ]; then
   printf '# Other\n' > guide/start.md

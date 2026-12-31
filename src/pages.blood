@@ -16,9 +16,14 @@ pub enum Value {
 /// One entry of a map. Entries keep the order of the file.
 pub struct Entry { pub name: str, pub value: Value }
 
-pub fn find_entry(entries: [Entry], name: str) -> Option<u64> {
-    for i in 0..entries.len() { if entries[i].name == name { return .Some(i) } }
-    .None
+/// The positions of the names that were there before, in order. Sorting takes about the same time for any names, and a search through all earlier names for
+/// each one does not: a file can have a hundred thousand.
+pub fn repeated(names: [str]) -> Vec<u64> {
+    let order = [i for i in 0..names.len()]
+    order.sort_by { (a: u64, b: u64) -> Ordering => match names[a].cmp(names[b]) { .Equal => a.cmp(b), other => other } }
+    let out = [order[i] for i in 1..order.len() if names[order[i]] == names[order[i - 1]]]
+    out.sort()
+    out
 }
 
 /// A date as its author wrote it. `offset` is the time zone in minutes east of UTC, 0 when none was written. `seconds` counts from the start

@@ -39,8 +39,12 @@ expect() {
   mistake pins 'container/Containerfile pins' "sed -i 's/^ARG BLOOD_VERSION=.*/ARG BLOOD_VERSION=0.0.1/' container/Containerfile"
   mistake pins 'spikes/theme/package.blood pins' "sed -i '/toolchain/d' spikes/theme/package.blood"
   mistake imports "package 'md' may not be used" "echo 'fn f() { md.parse() }' >> src/main.blood"
+  for use in 'std.sys.Stdio.eprintln(\"x\")' 'std.os.print(\"x\")' 'dbg(1)' 'std.io.StdoutWriter.new()' 'let w = std.sys.Stdio' 'dbg (1)'; do
+    mistake imports 'only src/terminal.blood may write to the terminal' "echo \"fn f() { $use }\" >> src/explain.blood"
+  done
   mistake imports "package 'regex' may not be used" "echo 'fn f() { regex.compile() }' > src/content.blood"
   mistake imports "package 'md' may not be used" "printf '%s\n' 'fn f() { g(\"\${md.parse(\"x\")}\") }' >> src/main.blood"
+  mistake imports "package 'md' may not be used" "printf '%s\n' 'fn f() { g(\"\${if a { \"x\" } else { md.parse(\"\${b}\") }}\") }' >> src/main.blood"
   mistake imports "package 'md' may not be used" "printf '%s\n' '\"#, md.parse(\"x\"))' >> src/main.blood"
   fresh "$work/text"
   printf '%s\n' 'const A: str = "https://yaml.org" // like md.parse' "const B: str = r#\"a \"md.x\" b\"#" >> "$work/text/src/main.blood"
@@ -53,6 +57,10 @@ expect() {
   mistake check 'type_mismatch' "echo 'pub const WRONG: str = 1' >> packages/highlight/src/highlight.blood"
   mistake test 'assert failed' "sed -i 's/== \"bloodbinder/== \"other/' src/main_tests.blood"
   mistake test 'assert failed' "sed -i 's/== \"/== \"9/' packages/highlight/src/highlight_tests.blood"
+  # One byte after the end of a block of memory is read. Without the address checks, this test passes.
+  # shellcheck disable=SC2016 # the text is for the shell that makes the mistake
+  mistake addresses 'heap-buffer-overflow' 'sed -i "s/^    deps: \[/    ffi: Ffi { symbols: [\"malloc\"] }\n&/" package.blood
+    printf "%s\n" "extern service Memory { fn malloc(size: u64) -> u64 = \"malloc\" }" "test \"reads too far\" { provide { std.Unsafe, Memory } { assert std.ffi.Ptr.read<u8>(std.ffi.Ptr.from_raw<u8>(Memory.malloc(8) + 8)) < 255 || true } }" >> src/main_tests.blood'
   mistake lint 'needless_clone' "printf 'fn f(a: str) -> str { let b = a.clone()\n b.clone() }\n' >> src/main.blood"
 } > "$work/2.out" &
 {
@@ -217,6 +225,6 @@ wait
 cat "$work"/[1-8].out
 count=$(cat "$work"/[1-8].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=99
+expected=107
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]

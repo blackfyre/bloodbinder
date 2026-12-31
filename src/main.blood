@@ -28,7 +28,7 @@ pub fn version_line() -> str {
 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        // Otherwise the system ends the program when nobody reads its output any more, see `say`.
+        // Otherwise the system ends the program when nobody reads its output any more, see `terminal.blood`.
         std.sys.Process.ignore_sigpipe()
         run(std.os.args())
     }
@@ -42,41 +42,44 @@ priv struct BuildCommand { priv folder: str, priv options: content.Options, priv
 /// The exit code is 1 when something is wrong with the site, and 2 when the command itself is.
 priv fn run(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
     try { run_command(args)? } catch {
-        Wrong { text } => { std.sys.Stdio.eprintln("error: $text\nbloodbinder help shows all commands"); 2 },
-        std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("error: the output of this command cannot be written: ${kind.message()}"); 1 },
+        // When the error output cannot be written either, the exit code still tells.
+        Wrong { text } => { let _ = try complain(["error: $text", "bloodbinder help shows all commands"]); 2 },
+        std.sys.IoError { kind, .. } => { let _ = try complain(["error: the output of this command cannot be written: ${kind.message()}"]); 1 },
     }
 }
 
 priv fn run_command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { Wrong, std.sys.IoError } {
-    if args.is_empty() { return say(HELP)? }
+    if args.is_empty() { return print_text(HELP)? }
     let rest = args[1..].to_vec()
     // Asked for behind a command, help is about that command, and is on the same page.
-    for a in rest { if a == "--help" || a == "-h" { return say(HELP)? } }
+    for a in rest { if a == "--help" || a == "-h" { return print_text(HELP)? } }
     match args[0] {
-        "help" | "--help" | "-h" => return say(HELP)?,
-        "version" | "--version" => { alone(args[0], rest)?; return say("${version_line()}\n")? },
+        "help" | "--help" | "-h" => return print_text(HELP)?,
+        "version" | "--version" => { alone(args[0], rest)?; return print_text(version_line())? },
         "build" => {
             let c = build_command(rest)?
             let b = build(c.folder, c.options, c.strict, built_in.grammars())
-            for m in b.messages { std.sys.Stdio.eprintln(m.line_of_text()) }
-            if !b.ok { if !b.summary.is_empty() { std.sys.Stdio.eprintln(b.summary) }; return 1 }
-            return say("${b.summary}\n")?
+            let lines = [m.line_of_text() for m in b.messages]
+            if !b.ok && !b.summary.is_empty() { lines.push(b.summary.clone()) }
+            complain(lines)?
+            if !b.ok { return 1 }
+            return print_text(b.summary)?
         },
         "explain" => {
             let (file, folder) = explain_command(rest)?
             let e = explain(folder, file)
-            let _ = say(e.text)?
-            std.sys.Stdio.write_err_bytes(e.errors)?
+            say(e.lines)?
+            complain(e.errors)?
             return if e.errors.is_empty() { 0 } else { 1 }
         },
-        "licences" => { alone(args[0], rest)?; return say(licences_text())? },
+        "licences" => { alone(args[0], rest)?; return print_text(licences_text())? },
         _ => fail Wrong { text: "there is no command ${shown(args[0])}; expected build, explain, licences, version or help" },
     }
 }
 
-/// Prints a text and gives the exit code. A reader that has seen enough, such as `head`, is no error.
-priv fn say(text: str) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let _ = std.sys.Stdio.write_out_or_broken_pipe(text)?
+/// Prints the lines of a text and gives the exit code.
+priv fn print_text(text: str) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    say(text.trim_end().split("\n"))?
     0
 }
 

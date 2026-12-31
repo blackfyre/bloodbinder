@@ -21,14 +21,15 @@ priv fn toml_fields(text: str, first_line: u64) -> Vec<Field> fails { Fault } {
         // The values do not know their lines; the syntax tree does.
         let lines: Map<str, u64> = Map.new<str, u64>()
         let tree = toml.parse_cst_bytes_with(bytes, .V1_1)?
+        let at = Reader { at: 0, line: first_line }
         for section in tree.sections {
             if section.header_keys.len() > 0 {
-                note_line(mut lines, section.header_keys[0].name, first_line + breaks_before(bytes, section.header_keys[0].span.start))
+                note_line(mut lines, section.header_keys[0].name, at.line_of(bytes, section.header_keys[0].span.start))
                 continue
             }
             for item in section.items {
                 if item is .Entry(entry) {
-                    note_line(mut lines, entry.keys[0].name, first_line + breaks_before(bytes, entry.key_span.start))
+                    note_line(mut lines, entry.keys[0].name, at.line_of(bytes, entry.key_span.start))
                 }
             }
         }
@@ -46,6 +47,15 @@ priv fn toml_fields(text: str, first_line: u64) -> Vec<Field> fails { Fault } {
 
 /// A key can appear several times, as in `[params.a]` and `[params.b]`. The first place counts.
 priv fn note_line(mut lines: Map<str, u64>, name: str, line: u64) { if !lines.contains(name) { lines.insert(name.clone(), line) } }
+
+/// A place in a text and its line. It goes forward from key to key, so that the lines of all keys take one way through the text.
+priv struct Reader { priv at: u64, priv line: u64 }
+
+/// The line of the place `to`, which is not before the last one.
+priv fn Reader.line_of(mut r: Reader, text: [u8], to: u64) -> u64 {
+    while r.at < to { if text[r.at] == '\n' { r.line += 1 }; r.at += 1 }
+    r.line
+}
 
 priv fn breaks_before(text: [u8], at: u64) -> u64 {
     let n: u64 = 0
@@ -75,25 +85,23 @@ priv fn yaml_fields(text: str, first_line: u64) -> Vec<Field> fails { Fault } {
     let .Some(root) = doc.root_id() else { return out }
     if doc.is_null(root) { return out }
     if !(doc.kind(root) is .Map) { fail Fault { line: first_line + breaks_before(text, first_content(text)), text: "expected keys with values, such as `title: First steps`" } }
-    let from: u64 = 0
     let left = MAX_VALUES
+    let places = key_places(text)
+    let at = Reader { at: 0, line: first_line }
     let key = doc.first_child(root)
     while key is .Some(k) {
         let .Some(v) = doc.next_child(root, k) else { break }
-        let line: u64 = 0
-        let name = doc.as_str(doc.resolve(k) ?? k) ?? ""
-        if key_place(text, name, from) is .Some(at) {
-            line = first_line + breaks_before(text, at)
-            from = at + 1
-        }
-        let _ = yaml_key(doc, k, line)?
+        let line = if out.len() < places.len() { at.line_of(text, places[out.len()]) } else { 0 }
+        let name = yaml_key(doc, k, line)?
         let written = if doc.is_null(v) { Option<str>.None } else { doc.as_str(doc.resolve(v) ?? v) }
-        for field in out { if field.name == name { fail Fault { line, text: "the key `${bloodbinder.shown(name)}` is there twice" } } }
         out.push(Field { value: yaml_value(doc, v, line, 0, mut left)?, name, line, written })
         key = doc.next_child(root, v)
     }
+    for i in pages.repeated([f.name.clone() for f in out]) { fail twice(out[i].line, out[i].name) }
     out
 }
+
+priv fn twice(line: u64, name: str) -> Fault { Fault { line, text: "the key `${bloodbinder.shown(name)}` is there twice" } }
 
 priv fn yaml_key(doc: yaml.Doc, id: yaml.NodeId, line: u64) -> str fails { Fault } {
     let .Some(name) = doc.as_str(doc.resolve(id) ?? id) else { fail Fault { line, text: "expected text as a key, not a list or a map" } }
@@ -117,10 +125,10 @@ priv fn yaml_value(doc: yaml.Doc, id: yaml.NodeId, line: u64, depth: u64, mut le
             while key is .Some(k) {
                 let .Some(v) = doc.next_child(node, k) else { break }
                 let name = yaml_key(doc, k, line)?
-                if pages.find_entry(entries, name) is .Some(_) { fail Fault { line, text: "the key `${bloodbinder.shown(name)}` is there twice" } }
                 entries.push(pages.Entry { value: yaml_value(doc, v, line, depth + 1, mut left)?, name })
                 key = doc.next_child(node, v)
             }
+            for i in pages.repeated([e.name.clone() for e in entries]) { fail twice(line, entries[i].name) }
             .Map(entries)
         },
         _ => {
@@ -156,13 +164,14 @@ priv fn first_content(text: str) -> u64 {
     at
 }
 
-/// Where the key `name` stands in the text, at or after `from`. The YAML package does not say where a key is. The keys of the outermost map
-/// start their lines at one column, and what belongs to them stands further to the right. So the next line at that column is the key, also
-/// when it is written in an unusual way, such as `? key` or with escapes. A map in braces has its keys anywhere.
-priv fn key_place(text: str, name: str, from: u64) -> Option<u64> {
+/// Where the keys of the outermost map stand in the text, in order. The YAML package does not say where a key is. The keys start their lines at one
+/// column, and what belongs to them stands further to the right. So each line at that column is a key, also when it is written in an unusual way,
+/// such as `? key` or with escapes. A map in braces has its keys anywhere.
+priv fn key_places(text: str) -> Vec<u64> {
     let b: [u8] = text
     let first = first_content(text)
-    if first < b.len() && b[first] == '{' { return key_in_braces(text, name, from) }
+    if first < b.len() && b[first] == '{' { return keys_in_braces(b, first) }
+    let out: Vec<u64> = []
     let line_start = first
     while line_start > 0 && b[line_start - 1] != '\n' { line_start -= 1 }
     let column = first - line_start
@@ -173,28 +182,59 @@ priv fn key_place(text: str, name: str, from: u64) -> Option<u64> {
         while start < end && b[start] == ' ' { start += 1 }
         // A list may stand at the column of its key, and so does the value of a key that starts with `? `.
         let is_value = start < end && (b[start] == '-' || b[start] == ':') && (start + 1 == end || b[start + 1] == ' ' || b[start + 1] == '\t')
-        if start >= from && start < end && start - at == column && b[start] != '#' && !is_value { return .Some(start) }
+        if start < end && start - at == column && b[start] != '#' && !is_value { out.push(start) }
         at = next
     }
-    .None
+    out
 }
 
-priv fn key_in_braces(text: str, name: str, from: u64) -> Option<u64> {
-    let b: [u8] = text
-    let at = from
-    while at < b.len() {
-        let hit = text.find_from(name, at) ?? break
-        let start = hit
-        let end = hit + name.len()
-        if start > 0 && end < b.len() && (b[start - 1] == '"' || b[start - 1] == '\'') && b[end] == b[start - 1] { start -= 1; end += 1 }
-        while end < b.len() && (b[end] == ' ' || b[end] == '\t') { end += 1 }
-        let begins = start == 0 || b[start - 1] == '\n' || b[start - 1] == ' ' || b[start - 1] == '{' || b[start - 1] == ','
-        if begins && end < b.len() && b[end] == ':' { return .Some(start) }
-        at = hit + 1
-        while at < b.len() && !text.is_char_boundary(at) { at += 1 }
+/// The same for a map in braces, the first of which is at `open`: a key follows the brace, or a comma that is in no inner list or map.
+priv fn keys_in_braces(b: [u8], open: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let at = open + 1
+    let depth: u64 = 1
+    let is_next = true
+    // Whether a value or key starts here: only there is a quotation mark more than a letter.
+    let is_start = true
+    // Whether a text in quotation marks, a list or a map ended just before. After one, a colon needs no space behind it.
+    let is_after_end = false
+    while at < b.len() && depth > 0 {
+        let c = b[at]
+        if std.text.is_ascii_space(c) { at += 1; continue }
+        if c == '#' && std.text.is_ascii_space(b[at - 1]) { while at < b.len() && b[at] != '\n' { at += 1 }; continue }
+        if c == ',' { if depth == 1 { is_next = true }; is_start = true; is_after_end = false; at += 1; continue }
+        if c == '}' || c == ']' { depth -= 1; is_after_end = true; at += 1; continue }
+        if is_next { out.push(at); is_next = false }
+        if c == '{' || c == '[' { depth += 1; is_start = true; is_after_end = false; at += 1; continue }
+        if is_start && (c == '"' || c == '\'') {
+            at += 1
+            // Two single quotes are one inside such a text, which reads here as two texts.
+            while at < b.len() && b[at] != c { at += if c == '"' && b[at] == '\\' { 2 } else { 1 } }
+            at += 1
+            is_after_end = true
+            continue
+        }
+        // A colon ends a key and a question mark begins one, unless a letter follows: then both are letters themselves.
+        let is_alone = at + 1 >= b.len() || ends_plain(b[at + 1])
+        if c == ':' && (is_alone || is_after_end) { is_start = true; is_after_end = false; at += 1; continue }
+        is_after_end = false
+        if c == '?' && is_start && is_alone { at += 1; continue }
+        // A tag or a name (`!!str`, `!<tag:a,b>`, `&a`) stands before what it belongs to.
+        is_start = is_start && (c == '!' || c == '&')
+        if is_start && c == '!' && at + 1 < b.len() && b[at + 1] == '<' {
+            while at < b.len() && b[at] != '>' { at += 1 }
+            at += 1
+            continue
+        }
+        while at < b.len() && !ends_plain(b[at]) {
+            at += 1
+            if b[at - 1] == ':' && at < b.len() && std.text.is_ascii_space(b[at]) { is_start = true }
+        }
     }
-    .None
+    out
 }
+
+priv fn ends_plain(c: u8) -> bool { std.text.is_ascii_space(c) || c == ',' || c == '{' || c == '}' || c == '[' || c == ']' }
 
 /// What a value is, for messages.
 priv fn described(v: pages.Value) -> str {

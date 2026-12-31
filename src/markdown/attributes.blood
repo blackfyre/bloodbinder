@@ -82,6 +82,8 @@ priv const EVERYWHERE: [str; 13] = [
     "title", "lang", "dir", "role", "hidden", "translate", "tabindex", "itemprop", "itemscope", "itemtype", "itemid", "itemref", "align",
 ]
 
+priv const DATA: str = "could be run by a library in the reader's browser"
+
 /// Why an attribute must not come from page text, or nothing when it may. This is a list of what is allowed: a name that nobody thought of is
 /// left out.
 priv fn refusal(name: str, value: str, element: Element) -> Option<str> {
@@ -89,7 +91,8 @@ priv fn refusal(name: str, value: str, element: Element) -> Option<str> {
     if name == "style" { return .Some("could change more than this element") }
     if name != "title" && !name.starts_with("aria-") && !is_safe_text(value) { return .Some("holds an address that could run a script") }
     if element is .Code { return .None }
-    if name.starts_with("data-") || name.starts_with("aria-") { return .None }
+    if name.starts_with("data-") { return .Some(DATA) }
+    if name.starts_with("aria-") { return .None }
     for known in EVERYWHERE { if name == known { return .None } }
     let own: Vec<str> = match element {
         .Image => ["width", "height", "loading", "decoding", "fetchpriority", "sizes"],
@@ -102,8 +105,8 @@ priv fn refusal(name: str, value: str, element: Element) -> Option<str> {
 }
 
 /// Whether an attribute of a code block may stand in a tag. The others are data for templates.
-priv fn is_for_tag(name: str) -> bool {
-    if name.starts_with("data-") || name.starts_with("aria-") { return true }
+priv fn is_for_tag(name: str, raw_html: bool) -> bool {
+    if name.starts_with("aria-") || (raw_html && name.starts_with("data-")) { return true }
     for known in EVERYWHERE { if name == known { return true } }
     false
 }

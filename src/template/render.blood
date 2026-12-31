@@ -553,15 +553,19 @@ priv fn is_same(a: Value, b: Value) -> bool {
         },
         (.Map(x), .Map(y)) => {
             if x.len() != y.len() { return false }
-            for e in x {
-                let found = false
-                for f in y { if f.name == e.name { found = is_same(e.value, f.value) } }
-                if !found { return false }
-            }
+            let (one, other) = (by_name(x), by_name(y))
+            for i in 0..one.len() { if x[one[i]].name != y[other[i]].name || !is_same(x[one[i]].value, y[other[i]].value) { return false } }
             true
         },
         _ => if order_of(a, b) is .Some(o) { o is .Equal } else { false },
     }
+}
+
+/// The positions of the entries in the order of their names, so that two maps are compared in one way through both.
+priv fn by_name(entries: [Entry]) -> Vec<u64> {
+    let order = [i for i in 0..entries.len()]
+    order.sort_by { (a: u64, b: u64) -> Ordering => entries[a].name.cmp(entries[b].name) }
+    order
 }
 
 priv fn order_of(a: Value, b: Value) -> Option<Ordering> {

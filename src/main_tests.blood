@@ -3,3 +3,44 @@ namespace bloodbinder
 test "the version line names the program and its version" {
     assert version_line() == "bloodbinder 0.0.0"
 }
+
+/// What the program writes to the output and to the error output.
+priv fn told(args: [str]) -> (str, str) needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } fails { std.Malformed } {
+    provide { std.sys.Stdio.Capture } {
+        let _ = run(args)
+        (std.sys.Stdio.CaptureControl.stdout_text()?, std.sys.Stdio.CaptureControl.stderr_text()?)
+    }
+}
+
+/// Signs that change the terminal or the order of what is shown, and the codes that stand for them.
+priv const SIGNS: [(str, str); 13] = [("\u{1B}[2J", "\\x1b[2J"), ("\u{7}", "\\x07"), ("\u{7F}", "\\x7f"), ("\u{80}", "\\u{80}"), ("\u{9B}2J", "\\u{9b}2J"), ("\u{9F}", "\\u{9f}"), ("\u{61C}", "\\u{61c}"),
+    ("\u{200F}", "\\u{200f}"), ("\u{2028}", "\\u{2028}"), ("\u{202E}", "\\u{202e}"), ("\u{2066}", "\\u{2066}"), ("\u{2069}", "\\u{2069}"), ("\r\n\t", "\\r\\n\\t")]
+
+test "no sign that could change the terminal is written to it" {
+    for (sign, code) in SIGNS {
+        assert one_line("a${sign}b") == "a${code}b" && shown("a${sign}b") == "\"a${code}b\""
+        let m = Message { level: .Warning, file: "x${sign}.md", line: 2, text: "it is ${sign}" }
+        assert m.line_of_text() == "\"x${code}.md\":2: warning: it is $code"
+        provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+            std.sys.Fs.make_dir_all("/s")?
+            std.sys.Fs.write("/s/x${sign}y.md", std.bytes.of_str("# A"))?
+            std.sys.Fs.write("/s/b.md", std.bytes.of_str("---\nurl: \"/b${sign}/\"\n---\n"))?
+            // The address, the name of the file and the option of the command each hold the sign.
+            for (file, folder) in [("x${sign}y.md", "/s"), ("none$sign", "/s"), ("b.md", "/s"), ("a.md", "/none$sign")] {
+                let (out, errors) = told(["explain", file.clone(), "--source", folder.clone()])?
+                for line in "$out$errors".split("\n") { assert one_line(line) == line }
+                assert !(out.is_empty() && errors.is_empty())
+            }
+            // The folder of the summary, and mistakes in the command.
+            std.sys.Fs.write("/s/b.md", std.bytes.of_str("---\ntitle: B\n---\n"))?
+            let commands: Vec<Vec<str>> = [["build", "/s", "--out", "/o$sign"], ["build", "/s", "-$sign"], ["x$sign"]]
+            for args in commands {
+                let (out, errors) = told(args)?
+                for line in "$out$errors".split("\n") { assert one_line(line) == line }
+                assert "$out$errors".contains(code)
+            }
+        }
+    }
+    // Everything beside them stays as it is.
+    for text in ["", "Első é \u{A0}\u{A9} \u{200D}\u{2027}\u{202F}\u{2065}\u{206A} \u{1F600} \u{61B} \\ \""] { assert one_line(text) == text && shown(text) == text }
+}
