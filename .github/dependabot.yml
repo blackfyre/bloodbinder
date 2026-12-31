@@ -1,0 +1,27 @@
+# Updates of what we use from others, once a month and grouped, so that few pull requests come. Each has to pass the workflow `check` like any other.
+# The Blood version is not here: it stands in an ARG, which Dependabot does not change, and has a daily trial of its own (docs/blood-releases.md).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # OpenSpec. README.md and AGENTS.md name its version too.
+  - package-ecosystem: npm
+    directory: /tools/openspec
+    schedule:
+      interval: monthly
+    groups:
+      openspec:
+        patterns: ["*"]
+
+  # The digest of the base image in container/Containerfile. If the new image has newer packages than DEBIAN_SNAPSHOT, installing can fail:
+  # move the snapshot to a later date in the same pull request.
+  - package-ecosystem: docker
+    directory: /container
+    schedule:
+      interval: monthly
