@@ -19,6 +19,26 @@ priv const PUBLIC_FILE: str = ".nojekyll"
 /// Deeper folders are refused, because a program has only so much room for the steps from folder to folder.
 priv const MAX_FOLDERS: u64 = 100
 
+/// So many files and folders are read behind links to folders. A folder has a place for each way of links that leads to it, and with two links in each of 30
+/// folders there are a thousand million ways.
+priv const MAX_LINKED: u64 = 250_000
+
+/// What was read behind links to folders. `first` is the outermost link on the present way, `messages` how many messages there were before the first of all, and `times` how
+/// often each folder was read, by its real path.
+priv struct Links { priv count: u64 = 0, priv first: str = "", priv messages: Option<u64> = .None, priv times: Map<str, u64> = Map.new<str, u64>() }
+
+priv fn is_over(l: Links) -> bool { l.count > MAX_LINKED }
+
+/// The folder that was read most often, for a message.
+priv fn most_read(l: Links, source: Source) -> str {
+    let (most, times): (str, u64) = ("", 0)
+    for real in l.times.keys_view() {
+        let n = l.times.lookup(real) ?? 0
+        if n > times || (n == times && real < most) { most = real.clone(); times = n }
+    }
+    "The folder ${bloodbinder.shown(inside(source, most))} was read $times times"
+}
+
 /// `path` is relative to the source folder and empty for the source folder itself. The lists are sorted by name.
 priv struct Folder { priv path: str, priv name: str, priv folders: Vec<Folder>, priv markdown: Vec<str>, priv others: Vec<str> }
 
@@ -120,12 +140,17 @@ priv fn why_left_out(source: Source, is_unpublished: bool, real: str, is_folder:
     .None
 }
 
-/// `open` holds the real paths of the folders that are being listed, from the source folder down.
-priv fn walk(source: Source, path: str, name: str, real: str, mut open: Vec<str>, mut messages: Vec<bloodbinder.Message>) -> Folder needs { std.sys.Fs } {
+/// `open` holds the real paths of the folders that are being listed, from the source folder down. When `links` is over its limit the result is incomplete.
+priv fn walk(source: Source, path: str, name: str, real: str, mut open: Vec<str>, mut links: Links, mut messages: Vec<bloodbinder.Message>) -> Folder needs { std.sys.Fs } {
     let folder = Folder { path: path.clone(), name: name.clone(), folders: [], markdown: [], others: [] }
     let place = if path.is_empty() { "." } else { path.clone() }
     let listing = std.sys.Fs.list_lossless(on_disk(source, path)) catch {
         std.sys.IoError { kind, .. } => { messages.push(error(place, 0, "this folder cannot be read: ${reason(kind)}")); return folder },
+    }
+    if !links.first.is_empty() {
+        links.count += 1 + listing.entries.len() + listing.invalid.len()
+        links.times.insert(real.clone(), (links.times.lookup(real) ?? 0) + 1)
+        if is_over(links) { return folder }
     }
     for raw in listing.invalid {
         if raw.len() > 0 && raw[0] == '.' { continue }
@@ -135,6 +160,7 @@ priv fn walk(source: Source, path: str, name: str, real: str, mut open: Vec<str>
     entries.sort_by { (a: std.sys.DirEntry, b: std.sys.DirEntry) -> Ordering => a.name.cmp(b.name) }
     open.push(real.clone())
     for entry in entries {
+        if is_over(links) { break }
         let at = below(path, entry.name)
         if hidden_name(at, true) is .Some(_) && hidden_name(at, false) is .Some(_) { continue }
         // Read before, by itself.
@@ -158,7 +184,10 @@ priv fn walk(source: Source, path: str, name: str, real: str, mut open: Vec<str>
                     messages.push(error(at, 0, "this folder is more than $MAX_FOLDERS folders deep; expected fewer levels"))
                     continue
                 }
-                folder.folders.push(walk(source, at, entry.name, inner, mut open, mut messages))
+                let is_first = is_link && links.first.is_empty()
+                if is_first { links.first = at.clone(); if links.messages is .None { links.messages = .Some(messages.len()) } }
+                folder.folders.push(walk(source, at, entry.name, inner, mut open, mut links, mut messages))
+                if is_first && !is_over(links) { links.first = "" }
             },
         }
     }

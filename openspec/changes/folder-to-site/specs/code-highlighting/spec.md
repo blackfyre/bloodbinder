@@ -5,7 +5,8 @@ Show code correctly in every language, known or not: the text is never lost, the
 ## ADDED Requirements
 
 ### Requirement: Text is never lost
-For every code block, the highlighted output with its tags removed and its entities decoded SHALL equal the source of the block.
+For every code block, the highlighted output with its tags removed and its entities decoded SHALL equal the source of the block. In a finished page, U+FFFD stands
+for each control character that HTML does not allow, as `page-templates` says.
 
 #### Scenario: Any input
 - **WHEN** blocks of random text, in every shipped language and in an unknown one, are highlighted
