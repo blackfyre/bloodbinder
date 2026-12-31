@@ -1,6 +1,6 @@
 # Build environment: Debian, Clang and one pinned Blood release. Nothing is installed on the host.
 # The base image is pinned by digest, the Debian packages by archive snapshot, Blood by SHA-256.
-FROM docker.io/library/debian:trixie-slim@sha256:110eb7328fd5fe79e6ffe98b9049db1d444f645f6978f5b3575aefdf998d4dea
+FROM docker.io/library/debian:trixie-slim@sha256:110eb7328fd5fe79e6ffe98b9049db1d444f645f6978f5b3575aefdf998d4dea AS system
 
 ARG DEBIAN_SNAPSHOT=20261230T000000Z
 RUN rm -f /etc/apt/sources.list.d/* \
@@ -9,22 +9,28 @@ RUN rm -f /etc/apt/sources.list.d/* \
       "debian/$DEBIAN_SNAPSHOT" trixie-updates \
       "debian-security/$DEBIAN_SNAPSHOT" trixie-security > /etc/apt/sources.list \
  && apt-get -o Acquire::Retries=5 update \
- && apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates clang curl git libc6-dev lld \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates clang curl git libc6-dev lld musl-dev \
  && rm -rf /var/lib/apt/lists/*
 
-# Keep the version in step with `toolchain` in package.blood. The digest is the one that the release's
+# The download is a stage of its own, so that a trial of a new release can tell a network fault from a release that does not work.
+FROM system AS download
+# Keep the version in step with `toolchain` in workspace.blood. The digest is the one that the release's
 # SHA256SUMS.txt lists for this archive; pinning it here also covers a release replaced later.
 ARG BLOOD_VERSION=0.0.28
+RUN curl -fsSL --proto '=https' --retry 3 -o /blood.tar.gz \
+      "https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}/blood-${BLOOD_VERSION}-linux-x86_64.tar.gz"
+
+FROM system
 ARG BLOOD_SHA256=6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b
-RUN curl -fsSL --proto '=https' --retry 3 -o /tmp/blood.tar.gz \
-      "https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}/blood-${BLOOD_VERSION}-linux-x86_64.tar.gz" \
- && echo "${BLOOD_SHA256}  /tmp/blood.tar.gz" | sha256sum -c - \
+RUN --mount=type=bind,from=download,source=/blood.tar.gz,target=/tmp/blood.tar.gz \
+    echo "${BLOOD_SHA256}  /tmp/blood.tar.gz" | sha256sum -c - \
  && mkdir -p /opt/blood \
  && tar -xzf /tmp/blood.tar.gz -C /opt/blood --no-same-owner \
  && chmod -R a+rX /opt/blood \
- && rm /tmp/blood.tar.gz \
  && ln -s /opt/blood/blood /usr/local/bin/blood \
- && blood --version
+ && timeout 60 blood --version
 
+# A new cache volume takes over the permissions of this folder, so that the user of ./dev can write to it.
+RUN mkdir -m 1777 /cache
 ENV HOME=/cache/home XDG_CACHE_HOME=/cache/xdg BLOOD_TOOLCHAIN_AUTO=0
 WORKDIR /work

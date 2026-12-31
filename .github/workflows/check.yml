@@ -1,0 +1,29 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install OpenSpec
+        run: |
+          npm ci --prefix tools/openspec --ignore-scripts --no-audit --no-fund
+          echo "$PWD/tools/openspec/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Run the checks
+        run: tools/check.sh
+      - name: Show that the checks can fail
+        run: tools/test-tools.sh

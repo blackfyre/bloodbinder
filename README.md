@@ -23,6 +23,7 @@ languages, a preview server. The [roadmap](docs/roadmap.md) has the order.
 | [openspec/changes/folder-to-site](openspec/changes/folder-to-site) | Proposal, design, specifications and tasks of the first release |
 | [docs/hugo-inventory.md](docs/hugo-inventory.md) | Hugo's features, and which of them we take, change or leave out |
 | [docs/existing-work.md](docs/existing-work.md) | Site generators and libraries that already exist in Blood |
+| [docs/blood-releases.md](docs/blood-releases.md) | How a new Blood release is tried, and what follows from the result |
 | [spikes/README.md](spikes/README.md) | Feasibility trials with their measured results |
 
 Blood is early pre-alpha. Its own README says that it has no backward compatibility before 1.0, that its ownership checker has
@@ -39,7 +40,10 @@ and the pinned Blood release, checks the release's SHA-256, and runs a command i
 ./dev blood build -o out/bloodbinder
 ```
 
-The first run downloads packages and builds the image, which takes about 1.2 GB. The compiler cache stays in the Podman
+`tools/check.sh` runs all checks that a change has to pass; it also needs Perl, and OpenSpec 2.4.1. The same checks run on GitHub for
+every push. A daily job tries new Blood releases, see [docs/blood-releases.md](docs/blood-releases.md).
+
+The first run of `./dev` downloads packages and builds the image, which takes about 1.2 GB. The compiler cache stays in the Podman
 volume `bloodbinder-dev-cache`. To remove both:
 
 ```sh

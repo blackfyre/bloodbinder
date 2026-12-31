@@ -1,0 +1,110 @@
+# Tries the newest Blood release once a day. docs/blood-releases.md describes what follows from the result.
+# The trial runs a program that nobody here has reviewed. It therefore runs in a job that can only read, and the job that
+# writes the issue runs nothing of it and treats its result as untrusted text.
+name: blood-newest
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Blood version, such as 0.0.28; empty for the newest. A version that was tried before is tried again."
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: blood-newest
+
+jobs:
+  look:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      version: ${{ steps.look.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for a release that was not tried
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          ASKED: ${{ inputs.version }}
+        run: |
+          version=$ASKED
+          if [ -z "$version" ]; then version=$(tools/try-blood.sh --newest); fi
+          if [ -z "$version" ]; then exit 0; fi
+          if [ "$EVENT" = schedule ]; then
+            number=$(tools/blood-issue.sh --find "$version")
+            if [ -n "$number" ]; then echo "Blood $version was tried before: issue $number"; exit 0; fi
+          fi
+          printf 'version=%s\n' "$version" | head -n 1 >> "$GITHUB_OUTPUT"
+
+  trial:
+    needs: look
+    if: needs.look.outputs.version != ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.trial.outputs.version }}
+      status: ${{ steps.trial.outputs.status }}
+      sha256: ${{ steps.trial.outputs.sha256 }}
+      step: ${{ steps.trial.outputs.step }}
+      error: ${{ steps.trial.outputs.error }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install OpenSpec
+        run: |
+          npm ci --prefix tools/openspec --ignore-scripts --no-audit --no-fund
+          echo "$PWD/tools/openspec/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Try the release
+        id: trial
+        env:
+          VERSION: ${{ needs.look.outputs.version }}
+        run: |
+          # Lines such as "::error::" in the trial's output are text, not commands to the runner.
+          token=$(openssl rand -hex 16)
+          echo "::stop-commands::$token"
+          code=0
+          tools/try-blood.sh "$VERSION" || code=$?
+          echo "::$token::"
+          # 1 is a result: the release does not work for us. Anything above means that the trial could not be made.
+          if [ "$code" -gt 1 ]; then exit "$code"; fi
+          cat "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder/try-$VERSION/result" >> "$GITHUB_OUTPUT"
+
+  report:
+    needs: trial
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Write the version's issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          VERSION: ${{ needs.trial.outputs.version }}
+          STATUS: ${{ needs.trial.outputs.status }}
+          SHA256: ${{ needs.trial.outputs.sha256 }}
+          STEP: ${{ needs.trial.outputs.step }}
+          ERROR: ${{ needs.trial.outputs.error }}
+        run: |
+          printf 'version=%s\nstatus=%s\nsha256=%s\nstep=%s\nerror=%s\n' "$VERSION" "$STATUS" "$SHA256" "$STEP" "$ERROR" |
+            tools/blood-issue.sh --post
