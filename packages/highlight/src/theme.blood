@@ -26,7 +26,7 @@ pub fn Theme.read(source: Source) -> Theme fails { BadTheme } {
     let named: Vec<str> = []
     let number: u64 = 0
     let mark = if source.text.starts_with("\u{feff}") { 3 } else { 0 }
-    for line in source.text[mark..].replace("\r\n", "\n").replace("\r", "\n").split("\n") {
+    for line in source.text[mark..].clone().replace("\r\n", "\n").replace("\r", "\n").split("\n") {
         number += 1
         let words: Vec<str> = []
         for w in line.replace("\t", " ").split(" ") { if !w.is_empty() { words.push(w.clone()) } }
