@@ -39,8 +39,19 @@ priv struct Run {
     priv messages: Vec<bloodbinder.Message>,
 }
 
+/// Where a value starts: a name that a template set, a name of the data, or an entry of the site or a page. The numbers are positions.
+@derive(Copy) priv enum Root { Local { at: u64 }, Name { at: u64 }, Shared { at: u64, entry: u64 } }
+
+/// Where a value is: `path` has the positions of the entries and items on the way from the root. `line` is where the template names it. A question about a value, such as its length, needs only its
+/// place, so it takes the same time for a long and a short list. A place holds while the names stay as they are: no expression changes one, and what
+/// is to stay longer, such as a value for `set` or the turns of a loop, is copied first.
+priv struct Position { priv root: Root, priv path: Vec<u64>, priv line: u64 }
+
+/// The value of an expression: one that it made, or the place of one that was there.
+priv enum Held { Made { value: Value }, At { place: Position } }
+
 /// A value that is there or, with the reason, is not.
-priv enum Found { Here { value: Value }, Missing { fault: Fault } }
+priv enum Found { Here { held: Held }, Missing { fault: Fault } }
 
 /// Whether there is a template of this name.
 pub fn Templates.has(t: Templates, name: str) -> bool { t.names.contains(name) }
@@ -123,7 +134,8 @@ priv fn set_local(mut run: Run, name: str, move v: Value, line: u64) fails { Fau
     while i > run.frame {
         i -= 1
         if run.locals[i].name == name {
-            let size = hold(mut run, v, line)?
+            let size = size_of(v)
+            hold(mut run, size, line)?
             run.held -= run.locals[i].size
             run.locals[i].value = move v
             run.locals[i].size = size
@@ -134,16 +146,15 @@ priv fn set_local(mut run: Run, name: str, move v: Value, line: u64) fails { Fau
 }
 
 priv fn add_local(mut run: Run, name: str, move v: Value, line: u64) fails { Fault } {
-    let size = hold(mut run, v, line)?
+    let size = size_of(v)
+    hold(mut run, size, line)?
     run.locals.push(Local { name: name.clone(), value: move v, size })
 }
 
-/// Counts a value that stays for some time.
-priv fn hold(mut run: Run, v: Value, line: u64) -> u64 fails { Fault } {
-    let size = size_of(v)
+/// Counts a value of this size that stays for some time.
+priv fn hold(mut run: Run, size: u64, line: u64) fails { Fault } {
     run.held += size
     if run.held > MAX_NAMES_SIZE { fail Fault { line, text: "all names together take more than about $MAX_NAMES_SIZE bytes; expected fewer or smaller values" } }
-    size
 }
 
 priv fn drop_locals(mut run: Run, from: u64) {
@@ -151,9 +162,9 @@ priv fn drop_locals(mut run: Run, from: u64) {
     run.locals.truncate(from)
 }
 
-/// Counts the work of copying a value.
-priv fn charge(mut run: Run, v: Value, line: u64) fails { Fault } {
-    run.steps += size_of(v) / BYTES_PER_STEP
+/// Counts the work of copying a value of this size, or of reading all of it.
+priv fn charge(mut run: Run, size: u64, line: u64) fails { Fault } {
+    run.steps += size / BYTES_PER_STEP
     check_steps(run, line)?
 }
 
@@ -178,7 +189,7 @@ priv fn run_node(t: Templates, data: Data, mut run: Run, node: Node) fails { Fau
         },
         .If { arms, other } => {
             for arm in arms {
-                if is_true(value_of(t, data, mut run, arm.when, arm.line)?) { return run_nodes(t, data, mut run, arm.body, arm.line)? }
+                if truth_of(t, data, mut run, arm.when, arm.line)? { return run_nodes(t, data, mut run, arm.body, arm.line)? }
             }
             run_nodes(t, data, mut run, other, line)?
         },
@@ -194,7 +205,8 @@ priv fn run_node(t: Templates, data: Data, mut run: Run, node: Node) fails { Fau
             let values: Vec<Local> = []
             for g in given {
                 let v = value_of(t, data, mut run, g.value, line)?
-                let size = hold(mut run, v, line)?
+                let size = size_of(v)
+                hold(mut run, size, line)?
                 values.push(Local { name: g.name.clone(), value: move v, size })
             }
             let mark = run.locals.len()
@@ -249,9 +261,12 @@ priv fn run_block(t: Templates, data: Data, mut run: Run, name: str, level: u64,
 
 priv fn run_loop(t: Templates, data: Data, mut run: Run, key: str, name: str, list: Expr, body: [Node], other: [Node], line: u64) fails { Fault } {
     let turns: Vec<(str, Value)> = []
-    let whole = value_of(t, data, mut run, list, line)?
-    let size = hold(mut run, whole, line)?
-    match move whole {
+    let held = held_of(t, data, mut run, list, line)?
+    let size = size_of(held.look(data, run))
+    if held is .At(place) { charge(mut run, size, place.line)? }
+    hold(mut run, size, line)?
+    // The turns are a copy, because the names that the list comes from can change while the loop runs.
+    match held.look(data, run) {
         .List(items) => {
             if !key.is_empty() { fail Fault { line, text: "`for $key, $name` is over a list, whose items have no names; expected `for $name`. `loop.index` counts" } }
             for item in items { turns.push(("", item.clone())) }
@@ -262,6 +277,8 @@ priv fn run_loop(t: Templates, data: Data, mut run: Run, key: str, name: str, li
         },
         v => fail Fault { line, text: "`for` is over ${described(v)}; expected a list or a map" },
     }
+    // A list that the expression made is not needed any more.
+    held = .Made(.Nothing)
     if turns.is_empty() { run.held -= size; return run_nodes(t, data, mut run, other, line)? }
     let frame = run.frame
     let mark = run.locals.len()
@@ -293,21 +310,74 @@ priv fn loop_state(i: u64, count: u64) -> Value {
 
 /// The value of an expression that has to be there. `line` is used where the expression knows none.
 priv fn value_of(t: Templates, data: Data, mut run: Run, e: Expr, line: u64) -> Value fails { Fault } {
-    match find(t, data, mut run, e, line, true)? {
-        .Here(value) => value,
-        .Missing(fault) => fail Fault { line: fault.line, text: fault.text.clone() },
+    match move held_of(t, data, mut run, e, line)? {
+        .Made(value) => value,
+        .At(place) => {
+            charge(mut run, size_of(place.look(data, run)), place.line)?
+            place.look(data, run).to_owned()
+        },
+    }
+}
+
+/// The same without a copy, for a place that only looks at the value.
+priv fn held_of(t: Templates, data: Data, mut run: Run, e: Expr, line: u64) -> Held fails { Fault } {
+    match move find(t, data, mut run, e, line, true)? {
+        .Here(held) => held,
+        .Missing(fault) => fail fault,
+    }
+}
+
+/// Whether a value counts as yes. A value that the expression made is gone afterwards, so a condition holds no memory while its body runs.
+priv fn truth_of(t: Templates, data: Data, mut run: Run, e: Expr, line: u64) -> bool fails { Fault } {
+    let held = held_of(t, data, mut run, e, line)?
+    is_true(held.look(data, run))
+}
+
+priv fn Held.look(h: Held, data: Data, run: Run) -> view Value { match h { .Made(value) => value, .At(place) => place.look(data, run) } }
+
+priv fn Position.look(p: Position, data: Data, run: Run) -> view Value from { data, run } {
+    let v: view Value = match p.root { .Local(at) => run.locals[at].value, .Name(at) => data.names[at].value, .Shared { at, entry: k } => data.shared[at][k].value }
+    for i in 0..p.path.len() { v = part_at(v, p.path[i]) }
+    v
+}
+
+/// The item of a list, or the value of an entry of a map, at a position that `position_of` gave.
+priv fn part_at(v: Value, at: u64) -> view Value from { v } {
+    if v is .List(items) { return items[at] }
+    if v is .Map(entries) { return entries[at].value }
+    v
+}
+
+/// Where a list or map has the item or entry `index`, if it is there.
+priv fn position_of(data: Data, v: Value, index: Value) -> Option<u64> {
+    match (v, index) {
+        (.List(items), .Whole(n)) => if n >= 0 && n.to_u64() < items.len() { .Some(n.to_u64()) } else { .None },
+        (.Map(entries), .Text(name)) => position_in(entries, name),
+        (.Shared(at), .Text(name)) => position_in(data.shared[at], name),
+        _ => .None,
+    }
+}
+
+priv fn position_in(entries: [Entry], name: str) -> Option<u64> {
+    for i in 0..entries.len() { if entries[i].name == name { return .Some(i) } }
+    .None
+}
+
+/// The item or entry at a position of a value. Of a value that an expression made, it is a copy. `asked` is the line that asks for it.
+priv fn part_of(data: Data, run: Run, move held: Held, at: u64, asked: u64) -> Held {
+    let line = if held is .At(place) { place.line } else { asked }
+    if held.look(data, run) is .Shared(k) { return .At(Position { root: .Shared { at: k, entry: at }, path: [], line }) }
+    match move held {
+        .Made(value) => .Made(part_at(value, at).to_owned()),
+        .At(place) => { place.path.push(at); .At(place) },
     }
 }
 
 /// `hint` is whether a missing name is going to be reported, so that the nearest known name is worth looking for.
 priv fn find(t: Templates, data: Data, mut run: Run, e: Expr, line: u64, hint: bool) -> Found fails { Fault } {
     match e {
-        .Fixed { value } => { charge(mut run, value, line)?; .Here(value.clone()) },
-        .Name { name, line: at } => {
-            let found = find_name(data, run, name, at, hint)
-            if found is .Here(v) { charge(mut run, v, at)? }
-            found
-        },
+        .Fixed { value } => { charge(mut run, size_of(value), line)?; .Here(.Made(value.clone())) },
+        .Name { name, line: at } => find_name(data, run, name, at, hint),
         .Chain { start, steps } => find_chain(t, data, mut run, start, steps, line, hint)?,
         .List { items, line: at } => {
             let out: Vec<Value> = []
@@ -317,7 +387,7 @@ priv fn find(t: Templates, data: Data, mut run: Run, e: Expr, line: u64, hint: b
                 measure(v, 1, mut size, at)?
                 out.push(move v)
             }
-            .Here(.List(out))
+            .Here(.Made(.List(out)))
         },
         .Map { items, line: at } => {
             let out: Vec<Entry> = []
@@ -327,7 +397,7 @@ priv fn find(t: Templates, data: Data, mut run: Run, e: Expr, line: u64, hint: b
                 measure(v, 1, mut size, at)?
                 out.push(Entry { name: item.name.clone(), value: move v })
             }
-            .Here(.Map(out))
+            .Here(.Made(.Map(out)))
         },
         .Join { parts, line: at } => {
             let out = ""
@@ -339,28 +409,32 @@ priv fn find(t: Templates, data: Data, mut run: Run, e: Expr, line: u64, hint: b
                 out.push(text_of(v, at)?)
                 check_size(out.len(), 0, 0, at)?
             }
-            .Here(.Text(out))
+            .Here(.Made(.Text(out)))
         },
         .Compare { how, left, right, line: at } => {
-            let a = value_of(t, data, mut run, left, at)?
-            let b = value_of(t, data, mut run, right, at)?
-            .Here(.Flag(compared(data, how, a, b, at)?))
+            let a = held_of(t, data, mut run, left, at)?
+            let b = held_of(t, data, mut run, right, at)?
+            if is_read_through(how, a.look(data, run), b.look(data, run)) {
+                if a is .At(place) { charge(mut run, size_of(a.look(data, run)), place.line)? }
+                if b is .At(place) { charge(mut run, size_of(b.look(data, run)), place.line)? }
+            }
+            .Here(.Made(.Flag(compared(data, how, a.look(data, run), b.look(data, run), at)?)))
         },
         .Defined { value } => match find(t, data, mut run, value, line, false)? {
-            .Here(v) => .Here(.Flag(!(v is .Nothing))),
-            .Missing(_) => .Here(.Flag(false)),
+            .Here(held) => .Here(.Made(.Flag(!(held.look(data, run) is .Nothing)))),
+            .Missing(_) => .Here(.Made(.Flag(false))),
         },
-        .Not { value } => .Here(.Flag(!is_true(value_of(t, data, mut run, value, line)?))),
+        .Not { value } => .Here(.Made(.Flag(!truth_of(t, data, mut run, value, line)?))),
         // The result is the value that decided, so that `a or "x"` gives a text.
         .And { parts } => {
-            let v = Value.Nothing
-            for part in parts { v = value_of(t, data, mut run, part, line)?; if !is_true(v) { break } }
-            .Here(v)
+            let held = Held.Made(.Nothing)
+            for part in parts { held = held_of(t, data, mut run, part, line)?; if !is_true(held.look(data, run)) { break } }
+            .Here(held)
         },
         .Or { parts } => {
-            let v = Value.Nothing
-            for part in parts { v = value_of(t, data, mut run, part, line)?; if is_true(v) { break } }
-            .Here(v)
+            let held = Held.Made(.Nothing)
+            for part in parts { held = held_of(t, data, mut run, part, line)?; if is_true(held.look(data, run)) { break } }
+            .Here(held)
         },
     }
 }
@@ -369,9 +443,9 @@ priv fn find_name(data: Data, run: Run, name: str, line: u64, hint: bool) -> Fou
     let i = run.locals.len()
     while i > 0 {
         i -= 1
-        if run.locals[i].name == name { return .Here(run.locals[i].value.clone()) }
+        if run.locals[i].name == name { return .Here(.At(Position { root: .Local(i), path: [], line })) }
     }
-    for e in data.names { if e.name == name { return .Here(e.value.clone()) } }
+    if position_in(data.names, name) is .Some(k) { return .Here(.At(Position { root: .Name(k), path: [], line })) }
     if !hint { return .Missing(Fault { line, text: "" }) }
     let known = [l.name.clone() for l in run.locals]
     for e in data.names { known.push(e.name.clone()) }
@@ -387,10 +461,10 @@ priv fn is_reported(steps: [Step], wanted: bool) -> bool {
     wanted
 }
 
-/// A value with its steps. Those up to the first filter are walked without a copy of what lies around the value.
+/// A value with its steps. The positions in `[ ]` up to the first filter are worked out before the first step.
 priv fn find_chain(t: Templates, data: Data, mut run: Run, start: Expr, steps: [Step], line: u64, wanted: bool) -> Found fails { Fault } {
     let taken: u64 = 0
-    let found = Found.Here(.Nothing)
+    let found = Found.Here(.Made(.Nothing))
     if start is .Name { name, line: at } {
         let path: Vec<Reach> = []
         while taken < steps.len() {
@@ -401,39 +475,33 @@ priv fn find_chain(t: Templates, data: Data, mut run: Run, start: Expr, steps: [
             }
             taken += 1
         }
-        found = walk(data, run, name, path, at, is_reported(steps, wanted))?
-        if found is .Here(v) { charge(mut run, v, at)? }
+        found = find_name(data, run, name, at, is_reported(steps, wanted))
+        for reach in path { found = reached(data, run, move found, reach, is_reported(steps, wanted))? }
     } else { found = find(t, data, mut run, start, line, is_reported(steps, wanted))? }
     let next = taken
     for step in steps[taken..] {
         let hint = is_reported(steps[next..], wanted)
         next += 1
         match step {
-            .Key { name, line: at } => { if found is .Here(v) { found = entry_of(data, v, name, at, hint)? } },
+            .Key { name, line: at } => found = reached(data, run, move found, Reach { index: .Text(name.clone()), by_name: true, line: at }, hint)?,
             .At { index, line: at } => {
                 let i = value_of(t, data, mut run, index, at)?
-                if found is .Here(v) { found = item_of(data, v, i, at, hint)? }
+                found = reached(data, run, move found, Reach { index: i, by_name: false, line: at }, hint)?
             },
             .Filter { name, args, line: at } => {
                 if name == "default" {
-                    let also_empty = args.len() > 1 && is_true(value_of(t, data, mut run, args[1], at)?)
-                    let is_there = match found { .Here(v) => !(v is .Nothing) && (!also_empty || is_true(v)), .Missing(_) => false }
-                    if !is_there { found = .Here(value_of(t, data, mut run, args[0], at)?) }
+                    let also_empty = args.len() > 1 && truth_of(t, data, mut run, args[1], at)?
+                    let is_there = match found { .Here(held) => !(held.look(data, run) is .Nothing) && (!also_empty || is_true(held.look(data, run))), .Missing(_) => false }
+                    if !is_there { found = .Here(held_of(t, data, mut run, args[0], at)?) }
                     continue
                 }
                 if found is .Missing(fault) { fail Fault { line: fault.line, text: fault.text.clone() } }
                 let values: Vec<Value> = []
                 for a in args { values.push(value_of(t, data, mut run, a, at)?) }
                 let warnings: Vec<str> = []
-                if found is .Here(v) {
-                    let result = filtered(name, v.clone(), values, at, mut warnings)?
-                    // These only return what was there, which can be data of the caller of any size.
-                    if name != "reverse" && name != "first" && name != "last" {
-                        let size: u64 = 0
-                        measure(result, 0, mut size, at)?
-                    }
-                    charge(mut run, result, at)?
-                    found = .Here(result)
+                found = match move found {
+                    .Here(held) => .Here(applied(data, mut run, name, move held, values, at, mut warnings)?),
+                    missing => missing,
                 }
                 for w in warnings { warn(t, mut run, at, w) }
             },
@@ -442,58 +510,54 @@ priv fn find_chain(t: Templates, data: Data, mut run: Run, start: Expr, steps: [
     found
 }
 
-/// `page.params.author`: the entry of an entry of a name.
-priv fn walk(data: Data, run: Run, name: str, path: [Reach], line: u64, hint: bool) -> Found fails { Fault } {
-    let i = run.locals.len()
-    while i > 0 {
-        i -= 1
-        if run.locals[i].name == name { return walk_from(data, run.locals[i].value, path, hint)? }
+/// A filter over a value. What it makes counts, and so does reading all of a value.
+priv fn applied(data: Data, mut run: Run, name: str, move held: Held, args: [Value], line: u64, mut warnings: Vec<str>) -> Held fails { Fault } {
+    if name == "first" || name == "last" {
+        let count = if held.look(data, run) is .List(items) { items.len() } else { 0 }
+        if count > 0 { return part_of(data, run, move held, if name == "first" { 0 } else { count - 1 }, line) }
     }
-    for e in data.names { if e.name == name { return walk_from(data, e.value, path, hint)? } }
-    find_name(data, run, name, line, hint)
+    // Only the length of a list or map is known without going through it.
+    if held is .At(place) && !(name == "length" && held.look(data, run) is .List(_) | .Map(_)) { charge(mut run, size_of(held.look(data, run)), place.line)? }
+    let result = filtered(name, held.look(data, run), args, line, mut warnings)?
+    // It only returns what was there, which can be data of the caller of any size.
+    if name != "reverse" { let size: u64 = 0; measure(result, 0, mut size, line)? }
+    charge(mut run, size_of(result), line)?
+    .Made(result)
 }
 
-priv fn walk_from(data: Data, v: Value, path: [Reach], hint: bool) -> Found fails { Fault } {
-    if path.is_empty() { return .Here(v.clone()) }
-    let line = path[0].line
-    if path[0].index is .Text(name) {
-        if v is .Map(entries) { for e in entries { if e.name == name { return walk_from(data, e.value, path[1..], hint)? } } }
-        if v is .Shared(at) { for e in data.shared[at] { if e.name == name { return walk_from(data, e.value, path[1..], hint)? } } }
-    }
-    if !path[0].by_name && v is .List(items) && path[0].index is .Whole(n) {
-        if n >= 0 && n.to_u64() < items.len() { return walk_from(data, items[n.to_u64()], path[1..], hint)? }
-    }
-    // What is wrong here, or an empty value.
-    if path[0].by_name && path[0].index is .Text(name) { return entry_of(data, v, name, line, hint)? }
-    item_of(data, v, path[0].index, line, hint)?
+/// One step on: from `page` to the title in `page.title`. What is missing stays missing.
+priv fn reached(data: Data, run: Run, move found: Found, step: Reach, hint: bool) -> Found fails { Fault } {
+    let held = match move found { .Here(h) => h, .Missing(fault) => return .Missing(fault) }
+    let at = position_of(data, held.look(data, run), step.index)
+    if at is .Some(k) { return .Here(part_of(data, run, move held, k, step.line)) }
+    .Missing(why_missing(data, held.look(data, run), step, hint)?)
 }
 
-priv fn entry_of(data: Data, v: Value, name: str, line: u64, hint: bool) -> Found fails { Fault } {
+/// Why there is no such part. It fails when the value is of a kind that has no such parts: `default` does not help there.
+priv fn why_missing(data: Data, v: Value, step: Reach, hint: bool) -> Fault fails { Fault } {
+    let line = step.line
+    if step.by_name && step.index is .Text(name) { return no_entry(data, v, name, line, hint)? }
+    match (v, step.index) {
+        (.List(items), .Whole(n)) => Fault { line, text: "there is no item `$n`; expected a number from 0 and below ${items.len()}, the length of the list" },
+        (.List(_), _) => fail Fault { line, text: "the position in a list is ${described(step.index)}; expected a whole number" },
+        (_, .Text(name)) => no_entry(data, v, name, line, hint)?,
+        (.Nothing, _) => Fault { line, text: "an item is looked for in an empty value; expected a list, or a default as in `value | default([])`" },
+        _ => fail Fault { line, text: "${described(step.index)} is looked for in ${described(v)}; expected a list with a position, or a map with a name" },
+    }
+}
+
+priv fn no_entry(data: Data, v: Value, name: str, line: u64, hint: bool) -> Fault fails { Fault } {
     match v {
-        .Map(entries) => entry_in(entries, name, line, hint),
-        .Shared(at) => entry_in(data.shared[at], name, line, hint),
-        .Nothing => .Missing(Fault { line, text: "`${bloodbinder.shown(name)}` is looked for in an empty value; expected a map, or a default as in `value | default(\"\")`" }),
+        .Map(entries) => unknown_entry(entries, name, line, hint),
+        .Shared(at) => unknown_entry(data.shared[at], name, line, hint),
+        .Nothing => Fault { line, text: "`${bloodbinder.shown(name)}` is looked for in an empty value; expected a map, or a default as in `value | default(\"\")`" },
         _ => fail Fault { line, text: "`${bloodbinder.shown(name)}` is looked for in ${described(v)}; expected a map" },
     }
 }
 
-priv fn entry_in(entries: [Entry], name: str, line: u64, hint: bool) -> Found {
-    for e in entries { if e.name == name { return .Here(e.value.clone()) } }
-    if !hint { return .Missing(Fault { line, text: "" }) }
-    .Missing(Fault { line, text: "unknown name `${bloodbinder.shown(name)}`${nearest_hint(name, [e.name.clone() for e in entries])}" })
-}
-
-priv fn item_of(data: Data, v: Value, index: Value, line: u64, hint: bool) -> Found fails { Fault } {
-    match (v, index) {
-        (.List(items), .Whole(n)) => {
-            if n >= 0 && n.to_u64() < items.len() { return .Here(items[n.to_u64()].clone()) }
-            .Missing(Fault { line, text: "there is no item `$n`; expected a number from 0 and below ${items.len()}, the length of the list" })
-        },
-        (.List(_), _) => fail Fault { line, text: "the position in a list is ${described(index)}; expected a whole number" },
-        (_, .Text(name)) => entry_of(data, v, name, line, hint)?,
-        (.Nothing, _) => .Missing(Fault { line, text: "an item is looked for in an empty value; expected a list, or a default as in `value | default([])`" }),
-        _ => fail Fault { line, text: "${described(index)} is looked for in ${described(v)}; expected a list with a position, or a map with a name" },
-    }
+priv fn unknown_entry(entries: [Entry], name: str, line: u64, hint: bool) -> Fault {
+    if !hint { return Fault { line, text: "" } }
+    Fault { line, text: "unknown name `${bloodbinder.shown(name)}`${nearest_hint(name, [e.name.clone() for e in entries])}" }
 }
 
 /// Empty values, `false` and 0 count as no.
@@ -509,6 +573,18 @@ priv fn is_true(v: Value) -> bool {
         .List(items) => !items.is_empty(),
         .Map(entries) => !entries.is_empty(),
         .Shared(_) => true,
+    }
+}
+
+/// Whether a comparison goes through both values. Lists of different lengths, and a list and something else, differ at once. `in` a map looks at the
+/// names only.
+priv fn is_read_through(how: Compare, a: Value, b: Value) -> bool {
+    if how is .In { return !(b is .Map(_)) }
+    match (a, b) {
+        (.List(x), .List(y)) => x.len() == y.len(),
+        (.Map(x), .Map(y)) => x.len() == y.len(),
+        (.List(_), _) | (_, .List(_)) | (.Map(_), _) | (_, .Map(_)) => false,
+        _ => true,
     }
 }
 
@@ -536,8 +612,8 @@ priv fn compared(data: Data, how: Compare, a: Value, b: Value, line: u64) -> boo
     }
 }
 
-priv fn words_of(v: Value) -> Option<str> {
-    match v { .Text(t) => .Some(t.clone()), .Marked { text: t, .. } => .Some(t.clone()), _ => .None }
+priv fn words_of(v: Value) -> Option<view str> {
+    match v { .Text(t) => .Some(t), .Marked { text: t, .. } => .Some(t), _ => .None }
 }
 
 /// Values of different kinds are not the same, except whole and other numbers.
