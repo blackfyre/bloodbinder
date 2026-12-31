@@ -51,8 +51,6 @@ priv const MAX_VALUE_SIZE: u64 = 32_000_000
 priv const PART_SIZE: u64 = 40
 
 pub fn text(t: str) -> Value { .Text(t.clone()) }
-/// Marks a text that is HTML already.
-pub fn html(t: str) -> Value { .Marked { text: t.clone(), form: .Html } }
 
 pub fn from_page_value(v: pages.Value) -> Value {
     match v {

@@ -1,0 +1,299 @@
+/// The scenarios of the specification `site-build` and of others that need a whole build, with the command line as a person writes it, on folders in memory.
+namespace bloodbinder
+
+/// What a command printed, and its exit code.
+priv struct Ran { priv code: u8, priv out: str, priv errors: str }
+
+priv fn ran(args: [str]) -> Ran needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } fails { std.Malformed } {
+    let r = Ran { code: 0, out: "", errors: "" }
+    provide { std.sys.Stdio.Capture } {
+        r.code = run(args)
+        r.out = std.sys.Stdio.CaptureControl.stdout_text()?
+        r.errors = std.sys.Stdio.CaptureControl.stderr_text()?
+    }
+    r
+}
+
+priv fn put(files: [(str, str)]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for (path, text) in files {
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+        std.sys.Fs.write(path, std.bytes.of_str(text))?
+    }
+}
+
+/// The paths of all files below `folder`, in order.
+priv fn paths(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let todo: Vec<str> = [""]
+    while !todo.is_empty() {
+        let at = todo.pop() ?? ""
+        for e in std.sys.Fs.list("$folder/$at") catch { std.sys.IoError { .. } => continue } {
+            if e.kind is .Dir { todo.push("$at${e.name}/") } else { out.push("$at${e.name}") }
+        }
+    }
+    out.sort()
+    out
+}
+
+/// Every file below `folder` with its content.
+priv fn all_of(folder: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.text.join(["$p\n${std.sys.Fs.read_text("$folder/$p")?}" for p in paths(folder)], "\0")
+}
+
+test "a folder with only Markdown becomes a complete site" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/index.md", "# Home\n\n[Start](guide/start.md)\n"), ("/s/guide/start.md", "# Start\n")])?
+        let r = ran(["build", "/s"])?
+        assert r.code == 0 && r.errors == "" && r.out == "3 pages in /s/public: 5 files written, 0 unchanged, 0 removed\n"
+        let found = paths("/s/public")
+        assert found.len() == 5 && found[0..4].to_vec() == ["404.html", "guide/index.html", "guide/start/index.html", "index.html"]
+        let style = found[4].clone()
+        assert style.starts_with("style-") && style.ends_with(".css")
+        for page in found[0..4] { assert std.sys.Fs.read_text("/s/public/$page")?.contains("<link rel=\"stylesheet\" href=\"/$style\">") }
+        assert std.sys.Fs.read_text("/s/public/index.html")?.contains("<a href=\"/guide/start/\">Start</a>")
+        // Without a change nothing is written, and the output is never read as content or copied into itself.
+        let again = ran(["build", "/s"])?
+        assert again.code == 0 && again.out == "3 pages in /s/public: 0 files written, 5 unchanged, 0 removed\n"
+        std.sys.Fs.remove("/s/guide/start.md")?
+        put([("/s/index.md", "# Home\n")])?
+        assert ran(["build", "/s"])?.out == "1 page in /s/public: 2 files written, 1 unchanged, 2 removed\n"
+        assert paths("/s/public") == ["404.html", "index.html", style]
+    }
+}
+
+test "nothing to build" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/notes.txt", "x")])?
+        let r = ran(["build", "/s"])?
+        assert r.code == 1 && r.out == "" && r.errors == "error: found no content in /s; expected at least one Markdown file, with a name that ends with .md\nnothing was written: 1 error\n"
+        assert paths("/s") == ["notes.txt"]
+        assert ran(["build", "/nowhere"])?.code == 1 && ran(["build", "/s/notes.txt"])?.errors.starts_with("error: /s/notes.txt is not a folder")
+    }
+}
+
+test "another output folder, from the command line before the settings" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", "# A"), ("/s/bloodbinder.toml", "output = 'site'")])?
+        assert ran(["build", "/s"])?.out.starts_with("2 pages in /s/site: ") && paths("/s/site").len() == 4
+        assert ran(["build", "/s", "--out", "/srv/site"])?.code == 0 && ran(["build", "--out=/srv/two", "/s"])?.code == 0
+        assert paths("/srv/site") == paths("/s/site") && paths("/srv/two") == paths("/s/site") && !std.sys.Fs.exists("/s/public")?
+        // The source folder itself is refused.
+        let r = ran(["build", "/s", "--out", "/s"])?
+        assert r.code == 1 && r.errors.contains("the output folder is the source folder itself")
+    }
+}
+
+test "an error on one page changes nothing in the output" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", "# A"), ("/s/b.md", "# B"), ("/s/z.md", "# Z")])?
+        assert ran(["build", "/s"])?.code == 0
+        let before = all_of("/s/public")?
+        let mistakes: Vec<(str, str, str)> = [
+            ("/s/z.md", "[x](nosuch.md)", "z.md:1: error: "), ("/s/z.md", "---\nweight: x\n---\n", "z.md:2: error: "), ("/s/templates/page.html", "{{ a mistake", "templates/page.html:1: error: "),
+            ("/s/grammars/x.xml", "<lexer>", "grammars/x.xml:1: error: "), ("/s/bloodbinder.toml", "titel = 'Notes'", "bloodbinder.toml:1: error: "),
+        ]
+        for (path, text, expected) in mistakes {
+            put([("/s/a.md", "# Changed"), (path.clone(), text.clone())])?
+            let r = ran(["build", "/s"])?
+            assert r.code == 1 && r.out == "" && r.errors.starts_with(expected) && r.errors.ends_with("\nnothing was written: 1 error\n")
+            assert all_of("/s/public")? == before
+            if path == "/s/z.md" { put([(path.clone(), "# Z")])? } else { std.sys.Fs.remove(path)? }
+        }
+        assert ran(["build", "/s"])?.code == 0
+    }
+}
+
+test "a misspelt key names the nearest one" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", "# A"), ("/s/bloodbinder.toml", "language = 'en'\ntitel = 'Notes'")])?
+        let r = ran(["build", "/s"])?
+        assert r.code == 1 && r.errors.starts_with("bloodbinder.toml:2: error: ") && r.errors.contains("titel") && r.errors.contains("`title`")
+    }
+}
+
+test "all errors of several pages in one run, in the order of their paths" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/c.md", "[x](no.md)"), ("/s/a/b.md", "\n[x](no.md)"), ("/s/b.md", "[x](no.md)"), ("/s/d.md", "# Fine"), ("/s/e.md", "```nosuch\nx\n```")])?
+        let lines = ran(["build", "/s"])?.errors.trim().split("\n")
+        assert lines.len() == 5 && lines[0].starts_with("a/b.md:2: error: ") && lines[1].starts_with("b.md:1: error: ") && lines[2].starts_with("c.md:1: error: ")
+        assert lines[3].starts_with("e.md:1: warning: ") && lines[4] == "nothing was written: 3 errors and 1 warning"
+        put([("/s/c.md", "---\nweight: x\n---"), ("/s/a/b.md", "---\nweight: y\n---"), ("/s/b.md", "---\ntitel: z\n---")])?
+        let front = ran(["build", "/s"])?.errors.split("\n")
+        assert front[0].starts_with("a/b.md:2: ") && front[1].starts_with("b.md:2: ") && front[2].starts_with("c.md:2: ")
+    }
+}
+
+test "a warning is printed, and stops a strict build before it changes anything" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", "```nosuch\nx\n```")])?
+        let strict = ran(["build", "--strict", "/s"])?
+        assert strict.code == 1 && strict.out == "" && strict.errors.starts_with("a.md:1: warning: there is no grammar for the language `nosuch`")
+        assert strict.errors.ends_with("\nnothing was written: 1 warning, and --strict takes each as an error\n") && !std.sys.Fs.exists("/s/public")?
+        let r = ran(["build", "/s"])?
+        assert r.code == 0 && r.errors.starts_with("a.md:1: warning: ") && r.errors.count("\n") == 1 && r.out.contains("files written")
+        // A warning about the output folder counts too.
+        put([("/s/a.md", "# A"), ("/s/public/CNAME", "example.org")])?
+        let before = all_of("/s/public")?
+        let foreign = ran(["build", "/s", "--strict"])?
+        assert foreign.code == 1 && foreign.errors.starts_with("public/CNAME: warning: ") && foreign.errors.contains("nothing was written: 1 warning") && all_of("/s/public")? == before
+        // In the source folder it is a part of the site.
+        std.sys.Fs.remove("/s/public/CNAME")?
+        put([("/s/CNAME", "example.org"), ("/s/public/.git/config", "x")])?
+        assert ran(["build", "/s", "--strict"])?.code == 0 && std.sys.Fs.read_text("/s/public/CNAME")? == "example.org"
+    }
+}
+
+test "a warning that shows only after the files are written does not say that nothing was written" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", "# A")])?
+        assert ran(["build", "/s"])?.code == 0
+        // As an interrupted build leaves it, with a file of somebody else among its own.
+        let list = "/s/.bloodbinder/${paths("/s/.bloodbinder").find({ p => p.ends_with(".json") }) ?? ""}"
+        put([(list, std.sys.Fs.read_text(list)?.replace("\"stage\":\"\"", "\"stage\":\".bloodbinder-12-34\"").replace("\"placing\":false", "\"placing\":true")), ("/s/public/.bloodbinder-12-34/x", "theirs")])?
+        put([("/s/a.md", "# Changed")])?
+        let r = ran(["build", "/s", "--strict"])?
+        assert r.code == 1 && r.errors.contains("it is not ours, so it stays") && r.errors.ends_with("\nthe site was written, but with 1 warning, and --strict takes each as an error\n")
+        assert std.sys.Fs.read_text("/s/public/a/index.html")?.contains("Changed")
+    }
+}
+
+test "a site below a path" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/index.md", "![p](p.png) [s](g/start.md#x) [o](https://other.example/)"), ("/s/p.png", "png"), ("/s/g/start.md", "# S\n## X")])?
+        assert ran(["build", "/s", "--base-url", "https://example.org/docs/", "--strict"])?.code == 0
+        assert std.sys.Fs.read_text("/s/public/p.png")? == "png"
+        let addresses: u64 = 0
+        for page in ["index.html", "g/index.html", "g/start/index.html", "404.html"] {
+            let html = std.sys.Fs.read_text("/s/public/$page")?
+            for name in ["href=\"", "src=\""] {
+                for part in html.split(name)[1..] {
+                    addresses += 1
+                    assert part.starts_with("/docs/") || part.starts_with("#") || part.starts_with("https://other.example/") || part.starts_with("https://example.org/docs/")
+                }
+            }
+        }
+        assert addresses > 12
+    }
+}
+
+test "the theme of the settings colours all pages" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", "```go\nfunc f() {}\n```"), ("/s/bloodbinder.toml", "theme = 'colours.txt'"), ("/s/colours.txt", "background #ffffff #000000\ntext #111111 #eeeeee\nkeyword #123456 #fedcba\n")])?
+        assert ran(["build", "/s"])?.code == 0
+        let style = paths("/s/public")
+        let css = std.sys.Fs.read_text("/s/public/${style[style.len() - 1]}")?
+        assert css.contains(".tok-keyword { color: #123456 }") && css.contains(".tok-keyword { color: #fedcba }")
+        assert std.sys.Fs.read_text("/s/public/a/index.html")?.contains("<span class=\"tok-keyword\">func</span>")
+    }
+}
+
+test "drafts are left out and counted, or built" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", "# A"), ("/s/b.md", "---\ndraft: true\n---\n# Secret")])?
+        let r = ran(["build", "/s"])?
+        assert !all_of("/s/public")?.contains("Secret") && r.out == "2 pages in /s/public: 4 files written, 0 unchanged, 0 removed; left out 1 draft, which --drafts builds too\n" && !std.sys.Fs.exists("/s/public/b")?
+        assert ran(["build", "/s", "--drafts"])?.out.starts_with("3 pages in ") && std.sys.Fs.exists("/s/public/b/index.html")?
+    }
+}
+
+test "what a site brings is used, and only what belongs to readers is published" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([
+            ("/s/a.md", "```rcp {mark=\"2\"}\nmix it\nbake\n```"), ("/s/b/c.md", "# C"), ("/s/.git/config", "hidden"), ("/s/.env", "hidden"), ("/s/templates/footer.html", "<footer>Own footer</footer>"),
+            ("/s/templates/code.html", "<ol>{% for line in code.lines %}<li>{% for token in line.tokens %}<i class=\"{{ token.class }}\">{{ token.text }}</i>{% endfor %}</li>{% endfor %}</ol>"),
+            ("/s/grammars/recipe.xml", "<lexer><config><name>recipe</name><alias>rcp</alias></config><rules><state name=\"root\"><rule words=\"mix bake\" suffix=\"\\b\"><token type=\"Keyword\"/></rule><rule pattern=\"\\s+|\\w\"><token type=\"Text\"/></rule></state></rules></lexer>"),
+        ])?
+        std.sys.Fs.make_dir_all("/s/files")?
+        let data: Vec<u8> = [0, 255, 13, 10, 128, 0]
+        std.sys.Fs.write("/s/files/Data 1.bin", data)?
+        let r = ran(["build", "/s", "--strict"])?
+        assert r.errors == "" && r.code == 0
+        assert std.sys.Fs.read("/s/public/files/Data 1.bin")? == data
+        let found = paths("/s/public")
+        assert found[0..6].to_vec() == ["404.html", "a/index.html", "b/c/index.html", "b/index.html", "files/Data 1.bin", "index.html"] && found.len() == 7
+        for page in found { if page.ends_with(".html") { assert std.sys.Fs.read_text("/s/public/$page")?.count("Own footer") == 1 } }
+        let html = std.sys.Fs.read_text("/s/public/a/index.html")?
+        assert html.count("<li><i class=\"tok-keyword\">") == 2 && html.contains("<i class=\"tok-keyword\">mix</i>")
+    }
+}
+
+test "two sources for one address" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/about.md", "# A"), ("/s/about/index.md", "# B")])?
+        let r = ran(["build", "/s"])?
+        assert r.code == 1 && r.errors.contains("about.md") && r.errors.contains("about/index.md") && r.errors.contains("/about/") && !std.sys.Fs.exists("/s/public")?
+    }
+}
+
+test "a list of own files that names a place outside" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", "# A"), ("/s/thesis.txt.keep", "")])?
+        assert ran(["build", "/s"])?.code == 0
+        let list = "/s/.bloodbinder/${paths("/s/.bloodbinder").find({ p => p.ends_with(".json") }) ?? ""}"
+        put([(list, std.sys.Fs.read_text(list)?.replace("404.html", "../thesis.txt")), ("/s/a.md", "# New")])?
+        let before = all_of("/s/public")?
+        let r = ran(["build", "/s"])?
+        assert r.code == 1 && r.errors.contains(".bloodbinder/") && all_of("/s/public")? == before
+    }
+}
+
+test "two builds give the same bytes, also with grammars that are loaded for them" {
+    let page = "# A\n\n```go\nfunc f() {}\n```\n\n```markdown\n~~~python\ndef f(): pass\n~~~\n```\n"
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", page), ("/s/b/c.md", "---\ndate: 2026-12-30\n---\n# C"), ("/s/b/x.bin", "x")])?
+        for out in ["/one", "/two"] { assert ran(["build", "/s", "--out", out.clone(), "--clock", "2026-12-31T18:30:00Z"])?.code == 0 }
+        assert all_of("/one")? == all_of("/two")? && paths("/one").len() == 7
+    }
+}
+
+test "a wrong command line gives 2, says why, and does nothing" {
+    let cases: Vec<(Vec<str>, str)> = [
+        (["biuld"], "there is no command biuld; expected build, explain, licences, version or help"), (["build", "--ouput", "x"], "build has no option --ouput; expected --out, "),
+        (["build", "a", "b"], "build takes one folder, but there are a and b"), (["build", "/s", "--out"], "--out needs a value"), (["build", "/s", "--out", "--strict"], "--out needs a value"),
+        (["build", "/s", "--out="], "--out needs a value"), (["build", ""], "the name of the folder is empty"), (["build", "/s", "--clock", "noon"], "--clock is \"noon\"; expected a date such as "),
+        (["build", "/s", "--base-url", "example.org"], "the option --base-url is \"example.org\"; expected an address such as "), (["version", "x"], "version takes nothing else, but there is x"),
+        (["explain"], "explain needs the file of a page"), (["explain", "a", "b"], "explain needs one file"), (["explain", "--all"], "explain has no option --all"), (["licences", "x"], "licences takes nothing else"),
+    ]
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", "# A")])?
+        for (args, why) in cases {
+            let r = ran(args)?
+            assert r.code == 2 && r.out == "" && r.errors.starts_with("error: $why") && r.errors.ends_with("\nbloodbinder help shows all commands\n")
+        }
+        assert paths("/s") == ["a.md"]
+    }
+}
+
+test "help, version and licences" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        let forms: Vec<Vec<str>> = [["help"], ["--help"], ["-h"], ["build", "--help"], ["build", "/s", "-h"], []]
+        for args in forms {
+            let r = ran(args)?
+            assert r.code == 0 && r.errors == ""
+            for word in ["build [FOLDER]", "explain FILE", "licences", "version", "help", "--out", "--base-url", "--drafts", "--strict", "--clock"] { assert r.out.contains("bloodbinder $word") || r.out.contains("\n  $word") }
+        }
+        for form in ["version", "--version"] { assert ran([form.clone()])?.out == "bloodbinder $VERSION\n" }
+        let r = ran(["licences"])?
+        assert r.code == 0 && r.errors == ""
+        for (_, text) in built_in.licences() { assert r.out.contains(text.trim_end()) }
+        for n in built_in.notices() { assert r.out.contains(n.text.trim_end()) }
+        for words in ["Copyright (C) 2017 Alec Thomas", "by the respective authors (see AUTHORS file)", "Blood", "musl", "Unicode", "GCC Runtime Library Exception"] { assert r.out.contains(words) }
+    }
+}
+
+test "explain through the command" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/guide/start.md", "# S")])?
+        let forms: Vec<Vec<str>> = [["explain", "guide/start.md", "--source", "/s"], ["explain", "--source=/s", "guide/start.md"]]
+        for args in forms {
+            let r = ran(args)?
+            assert r.code == 0 && r.errors == "" && r.out.starts_with("guide/start.md\naddress: /guide/start/\ntemplate: page.html\n")
+        }
+        assert ran(["explain", "guide/strat.md", "--source", "/s"])?.code == 1
+    }
+}
+
+test "an output that cannot be written is an error, and one that nobody reads any more is not" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, std.sys.Stdio.Full } { assert run(["version"]) == 1 }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, std.sys.Stdio.BrokenPipe } { assert run(["licences"]) == 0 }
+}

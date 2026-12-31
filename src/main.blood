@@ -1,39 +1,132 @@
-/// Entry point. The generator is not finished: this program explains which template a page gets, and reports its version.
+/// Entry point: reads the command line and runs a command.
 namespace bloodbinder
 
 pub const VERSION: str = "0.0.0"
 
-priv const USAGE: str = "usage: bloodbinder explain FILE [--source FOLDER]\n       bloodbinder version\n"
+priv const HELP: str = "Makes a website from a folder of Markdown files.
+
+usage: bloodbinder build [FOLDER] [options]           make the site of FOLDER; without FOLDER, that of the present folder
+       bloodbinder explain FILE [--source FOLDER]     say which address and which template a page gets, and why
+       bloodbinder licences                           print the licences of this program and of what it contains
+       bloodbinder version                            print the version
+       bloodbinder help                               print this text
+
+options of build:
+  --out FOLDER      write the site there; otherwise into the folder `output` of the settings, or `public` in FOLDER
+  --base-url URL    the address at which the site will be, such as https://example.org/docs/
+  --drafts          build the pages that are marked as drafts too
+  --strict          take each warning as an error, and then write nothing
+  --clock TIME      build as if it were TIME, such as 2026-12-31T18:30:00Z. Nothing in a site depends on the time yet
+
+The exit code is 0 when all is well, 1 when something is wrong with the site, and 2 when the command itself is.
+"
 
 pub fn version_line() -> str {
     "bloodbinder $VERSION"
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    run(std.os.args())?
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } { run(std.os.args()) }
 }
 
+/// What is wrong with a command line.
+priv struct Wrong { priv text: str }
+
+priv struct BuildCommand { priv folder: str, priv options: content.Options, priv strict: bool }
+
 /// The exit code is 1 when something is wrong with the site, and 2 when the command itself is.
-priv fn run(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    if args.is_empty() || (args.len() == 1 && args[0] == "version") {
-        std.sys.Stdio.write_out("${version_line()}\n")?
-        return 0
+priv fn run(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+    try { run_command(args)? } catch {
+        Wrong { text } => { std.sys.Stdio.eprintln("error: $text\nbloodbinder help shows all commands"); 2 },
+        std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("error: the output of this command cannot be written: ${kind.message()}"); 1 },
     }
-    let (file, folder) = ("", ".")
-    let ok = args[0] == "explain"
-    let i: u64 = 1
+}
+
+priv fn run_command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { Wrong, std.sys.IoError } {
+    if args.is_empty() { return say(HELP)? }
+    let rest = args[1..].to_vec()
+    // Asked for behind a command, help is about that command, and is on the same page.
+    for a in rest { if a == "--help" || a == "-h" { return say(HELP)? } }
+    match args[0] {
+        "help" | "--help" | "-h" => return say(HELP)?,
+        "version" | "--version" => { alone(args[0], rest)?; return say("${version_line()}\n")? },
+        "build" => {
+            let c = build_command(rest)?
+            let b = build(c.folder, c.options, c.strict, built_in.grammars())
+            for m in b.messages { std.sys.Stdio.eprintln(m.line_of_text()) }
+            if !b.ok { if !b.summary.is_empty() { std.sys.Stdio.eprintln(b.summary) }; return 1 }
+            return say("${b.summary}\n")?
+        },
+        "explain" => {
+            let (file, folder) = explain_command(rest)?
+            let e = explain(folder, file)
+            let _ = say(e.text)?
+            std.sys.Stdio.write_err_bytes(e.errors)?
+            return if e.errors.is_empty() { 0 } else { 1 }
+        },
+        "licences" => { alone(args[0], rest)?; return say(licences_text())? },
+        _ => fail Wrong { text: "there is no command ${shown(args[0])}; expected build, explain, licences, version or help" },
+    }
+}
+
+/// Prints a text and gives the exit code. A reader that has seen enough, such as `head`, is no error.
+priv fn say(text: str) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let _ = std.sys.Stdio.write_out_or_broken_pipe(text)?
+    0
+}
+
+priv fn alone(command: str, rest: [str]) fails { Wrong } {
+    if !rest.is_empty() { fail Wrong { text: "$command takes nothing else, but there is ${shown(rest[0])}" } }
+}
+
+/// The value of an option: what stands behind `=`, or the next argument.
+priv fn value_of(args: [str], mut i: u64, name: str) -> str fails { Wrong } {
+    let value = ""
+    if args[i].starts_with("$name=") { value = args[i][name.len() + 1..].clone() } else if i + 1 < args.len() { i += 1; value = args[i].clone() }
+    if value.is_empty() || value.starts_with("--") { fail Wrong { text: "$name needs a value" } }
+    value
+}
+
+priv fn is_option(arg: str, name: str) -> bool { arg == name || arg.starts_with("$name=") }
+
+priv fn build_command(args: [str]) -> BuildCommand fails { Wrong } {
+    let c = BuildCommand { folder: "", options: content.Options { }, strict: false }
+    let i: u64 = 0
     while i < args.len() {
-        if args[i] == "--source" && i + 1 < args.len() && !args[i + 1].is_empty() { folder = args[i + 1].clone(); i += 2; continue }
-        if !file.is_empty() || args[i].is_empty() || args[i].starts_with("-") { ok = false }
-        file = args[i].clone()
+        let a = args[i].clone()
+        if a == "--drafts" { c.options.drafts = true }
+        else if a == "--strict" { c.strict = true }
+        else if is_option(a, "--out") { c.options.output = value_of(args, mut i, "--out")? }
+        else if is_option(a, "--base-url") {
+            c.options.base_url = value_of(args, mut i, "--base-url")?
+            if content.base_url_fault(c.options.base_url) is .Some(why) { fail Wrong { text: why.clone() } }
+        }
+        else if is_option(a, "--clock") {
+            let time = value_of(args, mut i, "--clock")?
+            if !content.is_date(time) { fail Wrong { text: "--clock is ${std.text.fmt_quoted(time)}; expected ${content.DATE_FORMS}" } }
+        }
+        else if a.starts_with("-") { fail Wrong { text: "build has no option ${shown(a)}; expected --out, --base-url, --drafts, --strict or --clock. A folder with such a name can be written as ./${shown(a)}" } }
+        else if a.is_empty() { fail Wrong { text: "the name of the folder is empty; expected the folder with your content, or no name for the present folder" } }
+        else if !c.folder.is_empty() { fail Wrong { text: "build takes one folder, but there are ${shown(c.folder)} and ${shown(a)}" } }
+        else { c.folder = a.clone() }
         i += 1
     }
-    if !ok || file.is_empty() {
-        std.sys.Stdio.write_err_bytes(USAGE)?
-        return 2
+    if c.folder.is_empty() { c.folder = "." }
+    c
+}
+
+/// The file and the source folder.
+priv fn explain_command(args: [str]) -> (str, str) fails { Wrong } {
+    let (file, folder) = ("", ".")
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if is_option(a, "--source") { folder = value_of(args, mut i, "--source")? }
+        else if a.starts_with("-") { fail Wrong { text: "explain has no option ${shown(a)}; expected --source" } }
+        else if a.is_empty() || !file.is_empty() { fail Wrong { text: "explain needs one file" } }
+        else { file = a.clone() }
+        i += 1
     }
-    let e = explain(folder, file)
-    std.sys.Stdio.write_out(e.text)?
-    std.sys.Stdio.write_err_bytes(e.errors)?
-    if e.errors.is_empty() { 0 } else { 1 }
+    if file.is_empty() { fail Wrong { text: "explain needs the file of a page, such as explain guide/start.md" } }
+    (file, folder)
 }

@@ -17,7 +17,8 @@ priv fn about_rule(trouble: Trouble, g: Grammar, r: Rule) -> Warning {
     Warning { trouble, grammar: g.name.clone(), file: r.file.clone(), line: r.line }
 }
 
-priv struct Run { priv steps: u64, priv max: u64, priv scratch: regex.PcreScratch, priv idle: Option<Warning> }
+/// `wanted` is a grammar that has to be loaded before the text can be read.
+priv struct Run { priv steps: u64, priv max: u64, priv scratch: regex.PcreScratch, priv idle: Option<Warning>, priv wanted: Option<u64> }
 
 @derive(Copy)
 priv struct Kinds { priv text: Kind, priv error: Kind, priv other: Kind, priv ignore: Kind }
@@ -167,6 +168,7 @@ priv fn run_whole(
 ) fails { Warning } {
     let g: view Grammar = lib.grammars[at]
     if depth > MAX_NESTING { fail about(.Nesting, g) }
+    if !g.ready { run.wanted = .Some(at); fail about(.Unloaded, g) }
     if g.delegate.is_empty() {
         run_one(lib, at, state, text, whole, depth, ks, mut run, mut out)?
         return

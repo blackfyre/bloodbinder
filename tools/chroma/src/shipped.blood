@@ -16,15 +16,29 @@ fn has_colour(lib: highlight.Library, s: Sample) -> bool {
     false
 }
 
+/// The sample with a library that loads only what this text needs has to give the same tokens as with all grammars.
+fn same_on_demand(lib: highlight.Library, shelf: [highlight.Listed], s: Sample) -> bool {
+    let some = highlight.Library.open(shelf, [])
+    let (a, b) = (some.load_and_highlight(s.language, s.source), lib.highlight(s.language, s.source))
+    if a.warning != b.warning || a.lines.len() != b.lines.len() { return false }
+    for i in 0..a.lines.len() {
+        if a.lines[i].len() != b.lines[i].len() { return false }
+        for k in 0..a.lines[i].len() { if a.lines[i][k].kind.name() != b.lines[i][k].kind.name() || a.lines[i][k].text != b.lines[i][k].text { return false } }
+    }
+    true
+}
+
 /// Every shipped language needs a test file, all its files have to give the expected tokens, and one of them has to show a colour.
-fn check_shipped(lib: highlight.Library, samples: Vec<Sample>) -> u8 needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+fn check_shipped(lib: highlight.Library, shelf: [highlight.Listed], samples: Vec<Sample>) -> u8 needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let passed: Map<str, u64> = Map.new()
     let coloured: Map<str, bool> = Map.new()
     let bad: u64 = 0
     let files: u64 = 0
     let outcomes: Vec<Outcome> = []
     outcomes = std.tasks.par_map_dynamic(samples, 1) { s => compare(lib, s) }
+    let same = std.tasks.par_map_dynamic(samples, 1) { s => same_on_demand(lib, shelf, s) }
     for i in 0..samples.len() {
+        if !same[i] { bad += 1; std.sys.Stdio.eprintln("error: ${samples[i].name}: expected the same tokens when grammars are loaded on demand") }
         let .Some(language) = lib.find(samples[i].language) else { continue }
         if exception(samples[i].name) is .Some(why) {
             if outcomes[i].same { bad += 1; std.sys.Stdio.eprintln("error: ${samples[i].name}: gives the expected tokens now, so it is no exception any more") }

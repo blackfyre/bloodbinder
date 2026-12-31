@@ -16,13 +16,15 @@ fi
 
 out="$root/tools/look/out"
 rm -rf "$out"
-mkdir -p "$out/other"
+mkdir -p "$out/example" "$out/other"
+# Copies, because a build keeps its list of files in the source folder.
+cp -r "$root/tools/look/example/." "$out/example"
 # The same pages with other settings: another language, words of its own, a theme of its own, and no path in the addresses.
 cp -r "$root/tools/look/example/." "$out/other"
 cp "$root/tools/look/other.toml" "$out/other/bloodbinder.toml"
 cp "$root/tools/look/other-colours.txt" "$out/other/colours.txt"
-"$here/dev" sh -c 'cd tools/look && { blood build -o out/look_site > out/build.log 2>&1 || { cat out/build.log; exit 1; }; } &&
-  ./out/look_site example out/site ../../packages/grammars && ./out/look_site out/other out/other-site ../../packages/grammars'
+"$here/dev" sh -c 'out=tools/look/out && { blood build -o $out/bloodbinder > $out/build.log 2>&1 || { cat $out/build.log; exit 1; }; } &&
+  $out/bloodbinder build $out/example --out $out/site --strict && $out/bloodbinder build $out/other --out $out/other-site --strict'
 [ "${1:-}" != --site ] || exit 0
 
 # look SITE BASE_PATH

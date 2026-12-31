@@ -8,8 +8,8 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 root=${BLOODBINDER_ROOT:-$here}
 name=bloodbinder-linux-x86_64
 
-# The commands that are tried. `build` is prepared below and comes with task 6.4: add it here, and nothing else has to change.
-commands='version explain'
+# The commands that are tried. A command that the help names has to be here, or be `help` itself.
+commands='version explain build licences'
 
 debian=$(sed -n 's/^FROM \(docker.io[^ ]*debian:trixie-slim@[^ ]*\).*/\1/p' "$here/container/Containerfile")
 alpine=docker.io/library/alpine:3.25.1@sha256:4982316723c1242097cdb63f1362899011d8f95168da8a619a774453b7d9e1c1
@@ -73,6 +73,9 @@ try() {
         if "$@" explain guide/start.md > "$work/log" 2>&1 && grep -qx 'address: /guide/start/' "$work/log" && grep -qx 'template: page.html' "$work/log"; then
           ok "$place: explain"
         else bad "$place: explain, expected the address /guide/start/ and the template page.html"; fi ;;
+      licences)
+        if "$@" licences > "$work/log" 2>&1 && grep -q 'GCC Runtime Library Exception' "$work/log" && grep -qF "$(sed -n 3p "$root/licences/blood.txt")" "$work/log"; then ok "$place: licences"
+        else tail -n 5 "$work/log" > "$work/end"; mv "$work/end" "$work/log"; bad "$place: licences, expected those of Blood and GCC among them"; fi ;;
       build)
         rm -rf "$work/built" && cp -r "$work/site" "$work/built"
         site="$work/built"
@@ -157,9 +160,9 @@ for tool in $tools; do
   unload
 done
 
-# When the program learns `build`, the word has to be added above; without this, nobody would notice that it is not tried.
-case " $commands " in *' build '*) ;; *)
-  if grep -qa 'bloodbinder build' "$files/$name"; then rm -f "$work/log"; bad 'the program has the command build, but tools/check-release.sh does not try it: add it to commands'
-  else echo '--    build, and who owns the files that it writes: not tried, the command does not exist yet'; fi ;;
-esac
+# Without this, nobody would notice that a command is not tried.
+grep -aoE 'bloodbinder [a-z]+ ' "$files/$name" | sort -u | while read -r _ command; do
+  case " $commands help " in *" $command "*) ;; *) echo "$command" ;; esac
+done > "$work/log"
+[ ! -s "$work/log" ] || bad 'the help of the program names a command that tools/check-release.sh does not try: add it to commands'
 exit $failed

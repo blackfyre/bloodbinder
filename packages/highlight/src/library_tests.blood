@@ -92,3 +92,68 @@ test "a circle through an imported state names the file of that state" {
     let lib = Library.load([base, user])
     assert lib.faults.len() == 1 && lib.faults[0].file == "base.xml" && lib.faults[0].line == 4 && lib.faults[0].why.ends_with("; the grammar 'User' (user.xml) imports this")
 }
+
+/// A grammar that hands what stands in brackets to the grammar with the name `other`, and `name{...}` to the one that the text names.
+priv fn nesting(name: str, alias: str, other: str) -> Source {
+    Source { file: "$name.xml", text: "<lexer><config><name>$name</name><alias>$alias</alias></config><rules><state name=\"root\">
+<rule pattern=\"(\\[)([^\\]]*)(\\])\"><bygroups><token type=\"Punctuation\"/><using lexer=\"$other\"/><token type=\"Punctuation\"/></bygroups></rule>
+<rule pattern=\"(\\w+)(\\{)([^}]*)(\\})\"><usingbygroup><sublexer_name_group>1</sublexer_name_group><code_group>3</code_group><emitters><token type=\"NameTag\"/><token type=\"Punctuation\"/><token type=\"Text\"/><token type=\"Punctuation\"/></emitters></usingbygroup></rule>
+<rule pattern=\"\\w\"><token type=\"Name\"/></rule></state></rules></lexer>" }
+}
+
+priv fn told(h: Highlighted) -> str {
+    let out = if h.warning is .Some(w) { "${w.message()}: " } else { "" }
+    for line in h.lines { for t in line { out.push("${t.kind.name()}=${t.text} ") } }
+    out
+}
+
+test "a grammar is loaded when a text needs it, with the same result as if all were loaded" {
+    let base = Source { file: "base.xml", text: r#"<lexer><config><name>Base</name></config><rules><state name="root"/><state name="s"><rule pattern="\w"><token type="Keyword"/></rule></state></rules></lexer>"# }
+    let user = Source { file: "user.xml", text: "<lexer><config><name>User</name><filename>*.usr</filename></config><rules><import lexer=\"Base\"/><state name=\"root\"><rule><include state=\"s\"/></rule></state></rules></lexer>" }
+    let sources = [nesting("A", "first", "B"), nesting("B", "second", "usr"), base, user, nesting("C", "third", "A")]
+    let shelf = [listing(s)? for s in sources]
+    let all = Library.load(sources)
+    assert all.faults.is_empty()
+    for text in ["xy", "x[y]", "x[usr{y}]", "User{ab}first{x[y]}", "nosuch{x}", "third{B{User{x}}}"] {
+        for language in ["A", "first", "B", "USER", "nosuch", "text"] {
+            let some = Library.open(shelf, [])
+            assert told(some.load_and_highlight(language, text)) == told(all.highlight(language, text))
+        }
+    }
+    let some = Library.open(shelf, [])
+    assert some.languages() == all.languages() && some.find("usr") == .Some("User")
+    let _ = some.load_and_highlight("nosuch", "x")
+    assert [g.ready for g in some.grammars] == [false, false, false, false, false]
+    let _ = some.load_and_highlight("usr", "x")
+    // What it imports is read, but not made ready by itself.
+    assert [g.ready for g in some.grammars] == [false, false, false, true, false]
+    assert told(some.highlight("A", "x")) == "the grammar 'A' is not loaded: Text=x "
+}
+
+test "a shelf with a wrong list ends, and says which grammar is not loaded" {
+    let wrong = listing(nesting("A", "a", "A"))?
+    wrong.text = "no grammar"
+    let lib = Library.open([wrong], [])
+    assert told(lib.load_and_highlight("a", "x")) == "the grammar 'A' is not loaded: Text=x "
+}
+
+test "own grammars above a shelf give the same faults and grammars as all together" {
+    let base = Source { file: "base.xml", text: r#"<lexer><config><name>Base</name><alias>b</alias></config><rules><state name="root"/><state name="s"/></rules></lexer>"# }
+    let user = Source { file: "user.xml", text: "<lexer><config><name>User</name></config><rules><import lexer=\"Base\"/><state name=\"root\"><rule><include state=\"s\"/></rule></state></rules></lexer>" }
+    let shelf = [base, user, nesting("A", "a", "User"), nesting("D", "d", "b"), nesting("E", "e", "E")]
+    let small = with_rule("base", r#"<rule pattern="x"><token type="Name"/></rule>"#)
+    let owns: Vec<Vec<Source>> = [
+        [], [small.clone()], [with_rule("Base", "")], [nesting("Own", "User", "A")], [nesting("Own", "Base", "nosuch")], [with_rule("E", r#"<rule pattern="("/>"#)],
+        [Source { file: "x.xml", text: "no grammar" }], [small, nesting("b", "", "d")], [with_rule("Mine", ""), with_rule("mine", "")],
+    ]
+    for own in owns {
+        let together = shelf.to_vec()
+        for o in own { together.push(o.clone()) }
+        let all = Library.load(together)
+        let some = Library.open([listing(s)? for s in shelf], own)
+        assert some.faults == all.faults && some.languages() == all.languages()
+        for language in ["base", "User", "a", "D", "e", "mine"] {
+            for text in ["x", "x[y]", "User{x}"] { assert told(some.load_and_highlight(language, text)) == told(all.highlight(language, text)) }
+        }
+    }
+}

@@ -3,7 +3,6 @@
 Templates turn pages into HTML. They are text files in the folder `templates` of your site, and they are read each time the site is built.
 The language resembles Jinja and Twig.
 
-> The command that builds a site does not exist yet. The templates described here are finished and tested, and `bloodbinder explain` works.
 > The blocks with templates and commands and the examples of the filters are run by tests. The built-in templates and their style are checked in a browser.
 
 ## Which template a page gets

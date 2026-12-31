@@ -10,7 +10,11 @@ priv fn words(name: str, alias: str, kind: str) -> str {
 priv fn with_rules(rules: str) -> str { "<lexer>\n<config><name>Odd</name></config>\n<rules><state name=\"root\">\n$rules\n</state></rules></lexer>" }
 
 /// A shipped grammar that is small enough for each test.
-priv fn go_words() -> highlight.Source { highlight.Source { file: "chroma/go.xml", text: words("Go", "golang", "Name") } }
+priv fn go_words() -> highlight.Listed { listing("chroma/go.xml", words("Go", "golang", "Name")) }
+
+priv fn listing(file: str, text: str) -> highlight.Listed {
+    try { highlight.listing(highlight.Source { file: file.clone(), text: text.clone() })? } catch { bad => { assert bad.why == ""; built_in.grammars()[0].clone() } }
+}
 
 /// The page `notes.md` with `body` in a site with `files`.
 priv fn notes_with(body: str, files: [(str, str)]) -> str {
@@ -39,7 +43,7 @@ test "an unknown language gives lines, and a warning with file, line and similar
 
 test "similar names are few, can be written behind a fence, and are left out when there are none" {
     let grammars = built_in.grammars()
-    let library = highlight.Library.load(grammars)
+    let library = highlight.Library.open(grammars, [])
     let cases: Vec<(str, str)> = [("pyhton", "python"), ("PYTHN", "python"), ("javascrpt", "javascript"), ("dokcerfile", "dockerfile"), ("plain-words-nobody-knows", "")]
     for (wrong, right) in cases {
         let found = similar_languages(library, wrong)
@@ -101,8 +105,8 @@ test "a faulty grammar is an error with file, line and reason" {
 }
 
 test "a grammar that leaves out what a shipped one uses is an error that names both" {
-    let user = highlight.Source { file: "chroma/user.xml", text: "<lexer><config><name>User</name></config>\n<rules><import lexer=\"Go\"/>\n<state name=\"a\"><rule><include state=\"root\"/></rule></state><state name=\"b\"><rule><include state=\"extra\"/></rule></state></rules></lexer>" }
-    let go = highlight.Source { file: "chroma/go.xml", text: words("Go", "golang", "Name").replace("</rules>", "<state name=\"extra\"/></rules>") }
+    let user = listing("chroma/user.xml", "<lexer><config><name>User</name></config>\n<rules><import lexer=\"Go\"/>\n<state name=\"a\"><rule><include state=\"root\"/></rule></state><state name=\"b\"><rule><include state=\"extra\"/></rule></state></rules></lexer>")
+    let go = listing("chroma/go.xml", words("Go", "golang", "Name").replace("</rules>", "<state name=\"extra\"/></rules>"))
     provide { std.sys.MemFs } { assert in_site_with([("a.md", "x")], "a.md", [go.clone(), user.clone()])? == "<p>x</p>\n" }
     provide { std.sys.MemFs } {
         let found = in_site_with([("a.md", "x"), ("grammars/go.xml", words("go", "golang", "Name"))], "a.md", [go.clone(), user.clone()])?
@@ -116,7 +120,7 @@ test "a grammar that leaves out what a shipped one uses is an error that names b
 }
 
 test "a fault that shows in an imported part is reported at the grammar of the site, beside its other faults" {
-    let base = highlight.Source { file: "chroma/base.xml", text: "<lexer><config><name>Base</name></config><rules>\n<state name=\"root\"><rule><include state=\"x\"/></rule></state><state name=\"x\"/></rules></lexer>" }
+    let base = listing("chroma/base.xml", "<lexer><config><name>Base</name></config><rules>\n<state name=\"root\"><rule><include state=\"x\"/></rule></state><state name=\"x\"/></rules></lexer>")
     let own = "<lexer><config><name>B</name></config><rules><import lexer=\"Base\"/><state name=\"x\"><rule><include state=\"root\"/></rule></state></rules></lexer>"
     provide { std.sys.MemFs } {
         let found = in_site_with([("a.md", "x"), ("grammars/b.xml", own), ("grammars/c.xml", "no grammar")], "a.md", [base])?

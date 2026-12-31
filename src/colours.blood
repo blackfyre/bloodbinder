@@ -6,17 +6,17 @@ pub struct Colours { pub library: highlight.Library, pub theme: Option<highlight
 
 /// `folder` is the source folder that `site` was read from, and `shipped` are the grammars that come with the program, from `built_in.grammars`. A grammar of the site takes the
 /// place of a shipped one with the same name.
-pub fn load(folder: str, site: pages.Site, shipped: [highlight.Source]) -> Colours needs { std.sys.Fs } {
+pub fn load(folder: str, site: pages.Site, shipped: [highlight.Listed]) -> Colours needs { std.sys.Fs } {
     let messages: Vec<bloodbinder.Message> = []
     let own: Vec<str> = []
-    let sources = shipped.to_vec()
+    let sources: Vec<highlight.Source> = []
     for path in site.parts {
         if !path.starts_with("grammars/") || !std.text.ascii_lower_str(path).ends_with(".xml") { continue }
         let text = content.text_of(folder, path) catch { m => { messages.push(move m); continue } }
         own.push(path.clone())
         sources.push(highlight.Source { file: path.clone(), text })
     }
-    let library = highlight.Library.load(sources)
+    let library = highlight.Library.open(shipped, sources)
     push_faults(library, own, mut messages)
     if !bloodbinder.has_errors(messages) { push_names(library, own, mut messages) }
     let theme: Option<highlight.Theme> = .None

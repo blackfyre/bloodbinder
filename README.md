@@ -5,13 +5,19 @@ A static site generator written in [Blood](https://github.com/anomalyco/blood), 
 
 ## Status
 
-**The generator is not built yet.** The program explains which address and template a page gets (`bloodbinder explain FILE`) and prints its
-version. The parts that read a folder of content, turn its Markdown into HTML and put that into templates exist, see
-[content](docs/site/content.md), [Markdown](docs/site/markdown.md) and [templates](docs/site/templates.md). No command writes a site yet. Code
-gets its classes from the highlighting engine in `packages/highlight`, which is measured against Chroma's test files. The built-in templates and
-their style sheet are finished, and are checked in a browser with an accessibility checker.
+**Nothing is released yet, but the program builds sites.** `bloodbinder build FOLDER` turns a folder of Markdown into a complete site, and
+`bloodbinder help` names all commands. How a site is written is described in [content](docs/site/content.md),
+[Markdown](docs/site/markdown.md) and [templates](docs/site/templates.md). The highlighting engine in `packages/highlight` is measured against Chroma's
+test files, and the built-in look is checked in a browser with an accessibility checker. A quick start and a documentation site are still missing.
 
-What the first release will do, as specified in
+To try it on Linux x86-64 with Podman, from a copy of this repository:
+
+```sh
+tools/release.sh
+out/release/bloodbinder-linux-x86_64 build FOLDER
+```
+
+What the first release does, as specified in
 [`openspec/changes/folder-to-site`](openspec/changes/folder-to-site/proposal.md):
 
 - turn a folder of Markdown into a complete, good-looking site with one command and no configuration;

@@ -48,9 +48,8 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
     let source = Source { path: folder.clone(), real }
     let c = configured(source, mut work.messages)
     if !options.base_url.is_empty() {
-        if base_url_of(options.base_url) is .Some(url) { c.settings.base_url = url.clone() } else {
-            work.messages.push(error("", 0, "the option --base-url is ${std.text.fmt_quoted(options.base_url)}; expected $BASE_URL_FORM"))
-        }
+        if base_url_of(options.base_url) is .Some(url) { c.settings.base_url = url.clone() }
+        if base_url_fault(options.base_url) is .Some(why) { work.messages.push(error("", 0, why)) }
     }
     work.base_path = base_path_of(c.settings.base_url)
     if !options.output.is_empty() { c.settings.output = options.output.clone() } else {
