@@ -84,11 +84,19 @@ test "dates in another form" {
     check_all([
         ("{{ page.date | date(\"%d.%m.%Y\") }}", "31.12.2026"),
         ("{{ page.updated | date(\"%-d/%-m/%y %H:%M:%S %z %:z 100%%\") }}", "31/12/26 18:05:00 -0130 -01:30 100%"),
-        // Without a time a date is the start of the day in UTC.
-        ("{{ page.date | date(\"%-H:%M%:z\") }}{{ page.date | date(\"\") }}", "0:00+00:00"),
+        ("{{ page.date | date(\"\") }}{{ page.date | date(\"%%H\") }}", "%H"),
+        // One template for both kinds of date.
+        ("{% for d in [page.date, page.updated] %}{{ d | date(\"%d.%m.\") }}{% if d | has_time %} {{ d | date(\"%H:%M\") }}{% endif %};{% endfor %}", "31.12.;31.12. 18:05;"),
         ("{{ page.date | date(\"%Y年%m月<é\") }}", "2026年12月&lt;é"),
         ("{{ page.nothing | default(page.date) | date(\"%Y\") }}", "2026"),
     ])
+    for code in TIME_CODES {
+        let got = one("a\n{{ page.date | date(\"%Y $code\") }}")
+        expect(got == "page.html:2: error: `$code` stands for a part of the time, and the date `2026-12-31` has none; expected a date with a time, such as `2026-12-31T18:30:00+01:00`, or a form without `$code`. `{% if value | has_time %}` asks whether there is a time\n", got)
+    }
+    // Midnight that somebody wrote is a time.
+    let midnight = pages.Date { year: 2026, month: 12, day: 31, has_time: true, hour: 0, minute: 0, second: 0, offset: 0, seconds: 1798675200 }
+    assert shown_page([("p", "{{ d | date('%-H:%M%:z') }} {{ d | has_time }}")], [Entry { name: "d", value: .Moment(midnight) }]) == "0:00+00:00 true"
     let early = pages.Date { year: 7, month: 1, day: 2, has_time: true, hour: 3, minute: 4, second: 5, offset: 60, seconds: 0 }
     assert shown_page([("p", "{{ d | date('%Y %y %m %-m %d %-d %H %-H %z') }}")], [Entry { name: "d", value: .Moment(early) }]) == "0007 07 01 1 02 2 03 3 +0100"
 }
@@ -253,6 +261,8 @@ test "every mistake names its line and what was expected" {
         ("{{ page.content ~ \"a\" }}", "expected each value in a tag of its own"),
         ("{{ page.title | date(\"%Y\") }}", "expected a date. Among keys of your own, only TOML has dates"),
         ("{{ page.weight | date(\"%Y\") }}", "the filter `date` got the number `3`; expected a date"),
+        ("{{ page.title | has_time }}", "the filter `has_time` got the text \"Tom & <Jerry>\"; expected a date"),
+        ("{{ page.nothing | has_time }}", "the filter `has_time` got empty; expected a date"),
         ("{{ page.date | date }}", "expected `date(\"%d.%m.%Y\")`"),
         ("{{ page.date | date(\"%B\") }}", "`%B` stands for a word, which is another one in each language"),
         ("{{ page.date | date(\"5 %\") }}", "`%` is no code of the filter `date`; expected %Y (2026)"),

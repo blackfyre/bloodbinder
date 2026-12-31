@@ -2,10 +2,11 @@
 namespace template
 
 /// Name, the smallest and largest number of arguments, and how it is written.
-priv const FILTERS: [(str, u64, u64, str); 15] = [
+priv const FILTERS: [(str, u64, u64, str); 16] = [
     ("date", 1, 1, "date(\"%d.%m.%Y\")"),
     ("default", 1, 2, "default(value) or default(value, true)"),
     ("first", 0, 0, "first"),
+    ("has_time", 0, 0, "has_time"),
     ("join", 0, 1, "join(\", \")"),
     ("json", 0, 0, "json"),
     ("last", 0, 0, "last"),
@@ -46,6 +47,10 @@ priv fn filtered(name: str, move v: Value, args: [Value], line: u64, mut warning
         "date" => {
             let .Moment(date) = v else { fail wrong_kind(name, v, if v is .Text(_) { "a date. Among keys of your own, only TOML has dates; in YAML they are text" } else { "a date" }, line) }
             .Text(date_as(date, filter_text(name, args[0], line)?, line)?)
+        },
+        "has_time" => {
+            let .Moment(date) = v else { fail wrong_kind(name, v, "a date", line) }
+            .Flag(date.has_time)
         },
         "upper" => .Text(std.text.upper(filter_text(name, v, line)?)),
         "lower" => .Text(std.text.lower(filter_text(name, v, line)?)),
@@ -132,7 +137,11 @@ priv fn written_date(d: pages.Date) -> str {
 /// The codes of `date`. They are those of `strftime`, as in Python, and only those that write numbers.
 priv const DATE_CODES: str = "%Y (2026), %y (26), %m (01 to 12), %d (01 to 31), %H (00 to 23), %M, %S, %z (+0100), %:z (+01:00), %-m, %-d and %-H without a zero in front, and %% for a percent sign"
 
-/// The date in the form that a template asks for. A date without a time is the start of that day in UTC, as in comparisons.
+/// The codes that write a part of the time, which a date such as `2026-12-31` does not have.
+priv const TIME_CODES: [str; 6] = ["%H", "%-H", "%M", "%S", "%z", "%:z"]
+
+/// The date in the form that a template asks for. A date without a time counts as the start of its day in comparisons only: nobody wrote that
+/// time, so it is not shown.
 priv fn date_as(d: pages.Date, form: str, line: u64) -> str fails { Fault } {
     let out = ""
     let i: u64 = 0
@@ -148,6 +157,9 @@ priv fn date_as(d: pages.Date, form: str, line: u64) -> str fails { Fault } {
         if i < form.len() { i += 1 }
         while !form.is_char_boundary(i) { i += 1 }
         let code = form[from..i].clone()
+        if !d.has_time && contains_name(TIME_CODES, code) {
+            fail Fault { line, text: "`$code` stands for a part of the time, and the date `${written_date(d)}` has none; expected a date with a time, such as `${written_date(d)}T18:30:00+01:00`, or a form without `$code`. `{% if value | has_time %}` asks whether there is a time" }
+        }
         match code {
             "%Y" => out.push(digits(d.year, 4)),
             "%y" => out.push(digits(d.year % 100, 2)),
