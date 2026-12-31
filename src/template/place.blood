@@ -44,6 +44,8 @@ priv struct Page {
     /// In a script: 1 after `<!--`, 2 when `<script` followed that. Then `</script>` does not end the element.
     priv hidden: u64,
     priv code: Code,
+    /// The present value is an address whose scheme is known, or that has none.
+    priv settled: bool,
     /// Where the present tag, comment or element began.
     priv begin: Spot,
 }
@@ -51,7 +53,7 @@ priv struct Page {
 priv fn new_page() -> Page {
     Page {
         out: "", at: 0, state: .Text, tag: "", closes: false, attribute: "", start: 0, element: "", hidden: 0,
-        code: code_from(.Script, false, 0), begin: Spot { file: 0, line: 0 },
+        code: code_from(.Script, false, 0), settled: false, begin: Spot { file: 0, line: 0 },
     }
 }
 
@@ -136,6 +138,7 @@ priv fn follow(mut p: Page, spot: Spot) {
                 if b == '"' || b == '\'' {
                     p.state = .Quoted(b)
                     p.start = p.at
+                    p.settled = false
                     p.code = code_from(if use_of(p.attribute) is .Style { .Style } else { .Script }, true, p.at)
                 } else if b == '>' { end_tag(mut p) } else { p.state = .Bare }
             },
@@ -254,25 +257,27 @@ priv fn write_in_attribute(mut p: Page, t: str, form: Option<Form>, spot: Spot) 
     let use = use_of(p.attribute)
     match use {
         .Plain => {},
-        // Finished HTML is escaped once, as the attribute needs it. Text would have to be escaped twice.
-        .Page => if !(form is .Some(.Html)) { fail Fault { line, text: "this value is $place, which holds a whole page, so escaping it once does not protect; expected finished HTML. The filter `raw` works for HTML whose quotation marks are escaped" } },
+        // Finished HTML is escaped once, as the attribute needs it. Text would have to be escaped twice. The places inside the page are
+        // not followed, so only its start is known to be one between tags.
+        .Page => if !(form is .Some(.Html) && p.out.len() == p.start) { fail Fault { line, text: "this value is $place, which holds a whole page, so escaping it once does not protect; expected finished HTML at the start of the value. The filter `raw` works for HTML whose quotation marks are escaped" } },
         .Address => {
-            let before = p.out[p.start..].clone()
-            // An entity could stand for a letter of `javascript:`.
-            // Our own entities stand for characters of earlier values, and are read as a browser does.
+            if p.settled { put(mut p, escaped(t), spot); return .None }
+            let is_list = p.attribute == "values"
+            let before = p.out[(if is_list { last_part(p) } else { p.start })..].clone()
+            // An entity could stand for a letter of `javascript:`. Our own ones stand for characters of earlier values.
             if starts_with_entity(without_own_entities(before)) { fail Fault { line, text: "this value is $place after an entity at the start of an address; expected the address without entities before the value" } }
             before = unescaped(before)
-            if scheme_of(before) is .Some(s) && p.attribute != "values" {
-                if !contains_name(SCHEMES, s) { fail Fault { line, text: "this value is $place in an address that starts with `${bloodbinder.shown(s)}:`; expected an address that starts with ${allowed_schemes()}, or the filter `raw`" } }
-            } else {
-                before.push(t)
-                // `values` is a list.
-                let parts: Vec<str> = if p.attribute == "values" { before.split(";") } else { [before.clone()] }
-                for part in parts {
-                    if scheme_of(part) is .Some(s) && !contains_name(SCHEMES, s) {
-                        put(mut p, NO_ADDRESS, spot)
-                        return .Some(refused_address(t, s))
-                    }
+            if scheme_of(before) is .Some(s) && !contains_name(SCHEMES, s) { fail Fault { line, text: "this value is $place in an address that starts with `${bloodbinder.shown(s)}:`; expected an address that starts with ${allowed_schemes()}, or the filter `raw`" } }
+            if is_settled(before) {
+                p.settled = !is_list
+                if !is_list { put(mut p, escaped(t), spot); return .None }
+            }
+            before.push(t)
+            let parts: Vec<str> = if is_list { before.split(";") } else { [before.clone()] }
+            for part in parts {
+                if scheme_of(part) is .Some(s) && !contains_name(SCHEMES, s) {
+                    put(mut p, NO_ADDRESS, spot)
+                    return .Some(refused_address(t, s))
                 }
             }
         },
@@ -304,6 +309,30 @@ priv fn since(p: Page, spot: Spot, files: [Template]) -> str {
 /// Safe between tags and in an attribute with quotation marks of either kind.
 priv fn escaped(t: str) -> str {
     t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&#34;").replace("'", "&#39;")
+}
+
+/// Where the last item of a list with semicolons starts. The semicolon of our own entities is none of them.
+priv fn last_part(p: Page) -> u64 {
+    let i = p.out.len()
+    while i > p.start {
+        if p.out.byte(i - 1) == ';' {
+            let is_own = false
+            for e in ["&amp;", "&lt;", "&gt;", "&#34;", "&#39;"] { if ends_with(p, i, e) { is_own = true } }
+            if !is_own { return i }
+        }
+        i -= 1
+    }
+    p.start
+}
+
+/// Whether nothing that follows can change the scheme: one of `/ ? # :` was there, or more letters than any scheme has that does something.
+priv fn is_settled(address: str) -> bool {
+    let letters: u64 = 0
+    for b in std.bytes.of_str(address) {
+        if b == '/' || b == '?' || b == '#' || b == ':' || b == '\\' { return true }
+        if b > 32 { letters += 1 }
+    }
+    letters > 100
 }
 
 priv fn without_own_entities(t: str) -> str {

@@ -98,7 +98,7 @@ test "places that refuse a value" {
 
 test "the filter json in scripts, styles and attributes for events" {
     for (before, after) in [("<script>f(", ")</script>"), ("<script type=\"application/ld+json\">{\"a\": ", "}</script>"), ("<script>// ", "\n</script>"), ("<script>/* ", " */</script>"),
-        ("<script>a = 1 / 2 / ", "</script>"), ("<script>if (a) /\"/.test(b); c = ", "</script>"), ("<script>a = (b + c) / 2 + ", "</script>"), ("<script>x = \"\\\"\" + 'it\\'s' + `\n\"` + ", "</script>"), ("<script>if (/[/\"]\"/.test(a)) b = ", "</script>"), ("<script>return /'/, ", "</script>"),
+        ("<script>a = 1 / 2 / ", "</script>"), ("<script>if (a) /\"/.test(b); c = ", "</script>"), ("<script>a = (b + c) / 2 + ", "</script>"), ("<script>a = b.with(0, 1) / 2; c = ", "</script>"), ("<script>x = \"\\\"\" + 'it\\'s' + `\n\"` + ", "</script>"), ("<script>if (/[/\"]\"/.test(a)) b = ", "</script>"), ("<script>return /'/, ", "</script>"),
         ("<script>a = b / c; d = \"/\" + ", "</script>"), ("<script>// it's\n a = ", "</script>"), ("<script>if (a && b) c = ", "</script>"), ("<style>a::after { content: ", " }</style>"),
         ("<script><!-- <script>a</script> --> ", "</script>")] {
         for v in HOSTILE {
@@ -117,7 +117,7 @@ test "the filter json in scripts, styles and attributes for events" {
 }
 
 test "the filter json inside quotation marks and regular expressions is refused" {
-    for before in ["<script>a = \"", "<script>a = '", "<script>a = `", "<script>a = `\n$${b} ", "<script>a = \"\\\"", "<script>a = \"b\" + 'c", "<script>a = /", "<script>a = /[/]", "<script>return /a", "<script>if (a(b)) /\"/.test(c); a = \"", "<script>while (a) /\"/; a = \"", "<script>a = f(b) / 2; c = \"", "<script>a = /\\/\"/; b = \"", "<script>// x\r a = \"", "<script>// x\u{2028} a = \"",
+    for before in ["<script>a = \"", "<script>a = '", "<script>a = `", "<script>a = `\n$${b} ", "<script>a = \"\\\"", "<script>a = \"b\" + 'c", "<script>a = /", "<script>a = /[/]", "<script>return /a", "<script>if (a(b)) /\"/.test(c); a = \"", "<script>while (a) /\"/; a = \"", "<script>a = f(b) / 2; c = \"", "<script>a = /\\/\"/; b = \"", "<script>// x\r a = \"", "<script>a = \"b\\\r\n", "<script>// x\u{2028} a = \"",
         "<script>a = 1 / 2; b = \"", "<script>// '\n a = \"", "<script>/* ' */ a = \"", "<style>a { content: \"", "<p onclick=\"f('", "<p onclick='f(\"", "<p onclick=\"f(&quot;", "<p onclick=\"f(&#34;", "<p onclick=\"f(&#x22;",
         "<p style=\"content: '"] {
         let got = with_value("$before{{ v | json }}", text("a"))
@@ -192,12 +192,20 @@ test "an address of several values" {
     assert with_value("<a href=\"/?q={{ v | urlencode }}&amp;u=1\">", text("News: a & b")) == "<a href=\"/?q=News%3A%20a%20%26%20b&amp;u=1\">"
     for written in ["<animate values=\"{{ v }}\">", "<animate values=\"#a;{{ v }}\">"] { assert with_value(written, text("#;javascript:alert(1)")).ends_with("#\">") }
     assert with_value("<animate values=\"0;{{ v }}\">", whole(1)) == "<animate values=\"0;1\">"
+    assert with_value("<animate values=\"javascript:{{ v }}\">", text("a")).contains("in an address that starts with `javascript:`")
+    assert with_value("<a href=\"{% for i in [1, 2, 3] %}{{ v }}{% endfor %}{{ \":\" }}\">", text("java")).ends_with("javajavajava#\">")
+    // Many values in one address take time in proportion to their number.
+    let row = "{% for i in [1,2,3,4,5,6,7,8,9,10] %}"
+    let many = with_value("<a href=\"$row$row$row$row{{ v }}${std.text.repeat("{% endfor %}", 4)}\">", text(std.text.repeat("a", 200)))
+    assert many.len() == 2_000_011
     let long = with_value("<a href=\"{{ v }}\">", text("${std.text.repeat("a", 5000)}:"))
     assert long.contains(": warning: ") && long.len() < 600
 }
 
 test "a page in an attribute" {
     assert with_value("<iframe srcdoc=\"{{ v }}\">", html("<p class=\"a\">&amp;</p>")) == "<iframe srcdoc=\"&lt;p class=&#34;a&#34;&gt;&amp;amp;&lt;/p&gt;\">"
+    // Inside a tag of the inner page finished HTML does not protect.
+    assert with_value("<iframe srcdoc=\"<p title='{{ v }}'>\">", html("<p>x' onmouseover=alert(1) y</p>")).contains("expected finished HTML at the start")
 }
 
 test "a warning names the file and line that has the value" {

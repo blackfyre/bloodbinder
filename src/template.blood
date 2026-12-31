@@ -38,7 +38,7 @@ priv struct Fault { priv line: u64, priv text: str }
 
 /// Lists and maps in a value may be nested this deep. Front matter allows 64.
 priv const MAX_VALUE_DEPTH: u64 = 100
-/// About the bytes of memory that one value may take. Each part of a list or map counts as `PART_SIZE`.
+/// About the bytes of memory that a value may take which a template makes; data from the caller may be larger. Each part of a list or map counts as `PART_SIZE`.
 priv const MAX_VALUE_SIZE: u64 = 32_000_000
 priv const PART_SIZE: u64 = 40
 

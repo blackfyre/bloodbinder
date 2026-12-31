@@ -98,7 +98,9 @@ priv fn too_deep(t: Templates, run: Run, line: u64) -> Fault {
     let again = false
     for i in 0..files.len() { for k in 0..i { if files[i] == files[k] { again = true } } }
     if again || files.len() > MAX_INCLUDES {
-        return Fault { line, text: "`include` never ends: ${loop_of_files(t, run.open)}; expected a condition that ends it, and at most $MAX_INCLUDES templates inside each other" }
+        // Blocks can also bring each other back, in a template that rightly includes itself.
+        let what: str = if files.len() <= MAX_INCLUDES && run.block is .Some(_) { "`include`, or a block through `super()`," } else { "`include`" }
+        return Fault { line, text: "$what never ends: ${loop_of_files(t, run.open)}; expected a condition that ends it, and at most $MAX_INCLUDES templates inside each other" }
     }
     Fault { line, text: "tags, blocks and templates are more than $MAX_DEPTH deep inside each other here; expected less. A block that brings itself back through `super()` never ends" }
 }
@@ -138,7 +140,7 @@ priv fn add_local(mut run: Run, name: str, move v: Value, line: u64) fails { Fau
 
 /// Counts a value that stays for some time.
 priv fn hold(mut run: Run, v: Value, line: u64) -> u64 fails { Fault } {
-    let size = size_of(v, line)?
+    let size = size_of(v)
     run.held += size
     if run.held > MAX_NAMES_SIZE { fail Fault { line, text: "all names together take more than about $MAX_NAMES_SIZE bytes; expected fewer or smaller values" } }
     size
@@ -151,7 +153,7 @@ priv fn drop_locals(mut run: Run, from: u64) {
 
 /// Counts the work of copying a value.
 priv fn charge(mut run: Run, v: Value, line: u64) fails { Fault } {
-    run.steps += size_of(v, line)? / BYTES_PER_STEP
+    run.steps += size_of(v) / BYTES_PER_STEP
     check_steps(run, line)?
 }
 
@@ -376,19 +378,36 @@ priv fn find_name(data: [Entry], run: Run, name: str, line: u64, hint: bool) -> 
     .Missing(Fault { line, text: "unknown name `$name`${nearest_hint(name, known)}" })
 }
 
-/// A value with its steps. The first keys after a name are walked without a copy of what lies around the value.
+/// One step on the way into data. `by_name` is for `.name`, and otherwise `index` is what stands in `[ ]`.
+priv struct Reach { priv index: Value, priv by_name: bool, priv line: u64 }
+
+/// Whether somebody reads why a value is missing at this place: not when `default` is the next filter.
+priv fn is_reported(steps: [Step], wanted: bool) -> bool {
+    for s in steps { if s is .Filter { name, .. } { return name != "default" } }
+    wanted
+}
+
+/// A value with its steps. Those up to the first filter are walked without a copy of what lies around the value.
 priv fn find_chain(t: Templates, data: [Entry], mut run: Run, start: Expr, steps: [Step], line: u64, wanted: bool) -> Found fails { Fault } {
-    // With a default after it, nobody reads why a value is missing.
-    let hint = wanted
-    for s in steps { if s is .Filter { name, .. } { hint = wanted && name != "default"; break } }
     let taken: u64 = 0
     let found = Found.Here(.Nothing)
     if start is .Name { name, line: at } {
-        while taken < steps.len() && steps[taken] is .Key { .. } { taken += 1 }
-        found = walk(data, run, name, steps[0..taken], at, hint)?
+        let path: Vec<Reach> = []
+        while taken < steps.len() {
+            match steps[taken] {
+                .Key { name: key, line: where_ } => path.push(Reach { index: .Text(key.clone()), by_name: true, line: where_ }),
+                .At { index, line: where_ } => path.push(Reach { index: value_of(t, data, mut run, index, where_)?, by_name: false, line: where_ }),
+                .Filter { .. } => break,
+            }
+            taken += 1
+        }
+        found = walk(data, run, name, path, at, is_reported(steps, wanted))?
         if found is .Here(v) { charge(mut run, v, at)? }
-    } else { found = find(t, data, mut run, start, line, hint)? }
+    } else { found = find(t, data, mut run, start, line, is_reported(steps, wanted))? }
+    let next = taken
     for step in steps[taken..] {
+        let hint = is_reported(steps[next..], wanted)
+        next += 1
         match step {
             .Key { name, line: at } => { if found is .Here(v) { found = entry_of(v, name, at, hint)? } },
             .At { index, line: at } => {
@@ -408,6 +427,8 @@ priv fn find_chain(t: Templates, data: [Entry], mut run: Run, start: Expr, steps
                 let warnings: Vec<str> = []
                 if found is .Here(v) {
                     let result = filtered(name, v.clone(), values, at, mut warnings)?
+                    let size: u64 = 0
+                    measure(result, 0, mut size, at)?
                     charge(mut run, result, at)?
                     found = .Here(result)
                 }
@@ -419,23 +440,28 @@ priv fn find_chain(t: Templates, data: [Entry], mut run: Run, start: Expr, steps
 }
 
 /// `page.params.author`: the entry of an entry of a name.
-priv fn walk(data: [Entry], run: Run, name: str, keys: [Step], line: u64, hint: bool) -> Found fails { Fault } {
+priv fn walk(data: [Entry], run: Run, name: str, path: [Reach], line: u64, hint: bool) -> Found fails { Fault } {
     let i = run.locals.len()
     while i > 0 {
         i -= 1
-        if run.locals[i].name == name { return walk_from(run.locals[i].value, keys, hint)? }
+        if run.locals[i].name == name { return walk_from(run.locals[i].value, path, hint)? }
     }
-    for e in data { if e.name == name { return walk_from(e.value, keys, hint)? } }
+    for e in data { if e.name == name { return walk_from(e.value, path, hint)? } }
     find_name(data, run, name, line, hint)
 }
 
-priv fn walk_from(v: Value, keys: [Step], hint: bool) -> Found fails { Fault } {
-    if keys.is_empty() { return .Here(v.clone()) }
-    let .Key { name, line } = keys[0] else { return .Here(v.clone()) }
-    if v is .Map(entries) {
-        for e in entries { if e.name == name { return walk_from(e.value, keys[1..], hint)? } }
+priv fn walk_from(v: Value, path: [Reach], hint: bool) -> Found fails { Fault } {
+    if path.is_empty() { return .Here(v.clone()) }
+    let line = path[0].line
+    if v is .Map(entries) && path[0].index is .Text(name) {
+        for e in entries { if e.name == name { return walk_from(e.value, path[1..], hint)? } }
     }
-    entry_of(v, name, line, hint)?
+    if !path[0].by_name && v is .List(items) && path[0].index is .Whole(n) {
+        if n >= 0 && n.to_u64() < items.len() { return walk_from(items[n.to_u64()], path[1..], hint)? }
+    }
+    // What is wrong here, or an empty value.
+    if path[0].by_name && path[0].index is .Text(name) { return entry_of(v, name, line, hint)? }
+    item_of(v, path[0].index, line, hint)?
 }
 
 priv fn entry_of(v: Value, name: str, line: u64, hint: bool) -> Found fails { Fault } {

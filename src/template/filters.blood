@@ -225,8 +225,13 @@ priv fn measure(v: Value, depth: u64, mut size: u64, line: u64) fails { Fault } 
     check_size(size, 0, 0, line)?
 }
 
-priv fn size_of(v: Value, line: u64) -> u64 fails { Fault } {
-    let size: u64 = 0
-    measure(v, 0, mut size, line)?
-    size
+/// The size without a limit, for data of the caller too.
+priv fn size_of(v: Value) -> u64 {
+    match v {
+        .Text(t) => PART_SIZE + t.len(),
+        .Marked { text: t, .. } => PART_SIZE + t.len(),
+        .List(items) => { let size = PART_SIZE; for item in items { size += size_of(item) }; size },
+        .Map(entries) => { let size = PART_SIZE; for e in entries { size += e.name.len() + size_of(e.value) }; size },
+        _ => PART_SIZE,
+    }
 }

@@ -42,7 +42,8 @@ priv fn read_code(mut c: Code, out: str) {
         match c.within {
             .Unknown => return,
             .Quote { mark } => {
-                if was_escaped { continue }
+                // A backslash before a line break of two characters is for both.
+                if was_escaped { c.escaped = b == '\r' && i + 1 < n && out.byte(i + 1) == '\n'; continue }
                 if b == '\\' { c.escaped = true }
                 else if b == mark { c.within = .Plain; c.last = i }
                 // Only a text in backticks goes on in the next line.
@@ -111,6 +112,8 @@ priv fn is_after_word(c: Code, out: str, words: [str]) -> bool {
     if c.last == NOWHERE || !is_word(out.byte(c.last)) { return false }
     let from = c.last
     while from > c.start && is_word(out.byte(from - 1)) { from -= 1 }
+    // `a.with(b)` is a method.
+    if from > c.start && out.byte(from - 1) == '.' { return false }
     for word in words {
         if c.last + 1 - from == word.len() && std.text.matches_at(out, from, word) { return true }
     }
