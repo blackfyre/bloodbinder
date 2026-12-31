@@ -1,8 +1,20 @@
 #!/bin/sh
 # Shows that the checks can fail: makes one deliberate mistake at a time in a copy of the project and expects the right part of
 # tools/check.sh to refuse it with the right message. Then does the same for the scripts that follow Blood's releases.
+# tools/test-tools.sh GROUP... runs only some groups of cases, --list prints their names.
 # shellcheck disable=SC2059,SC2329 # the text to print holds the line breaks; functions are called by name
 set -eu
+# Each group with the number of its cases, written down so that a case that never ran is noticed.
+groups='sources:28 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:7 trial:36 versions:4'
+names=$(for group in $groups; do printf '%s ' "${group%:*}"; done)
+[ "${1:-}" != --list ] || { echo "$names"; exit 0; }
+# shellcheck disable=SC2086 # one word per group
+[ $# -gt 0 ] || set -- $names
+for group; do
+  case " $names" in *" $group "*) ;; *) echo "unknown group '$group'; the groups are: $names" >&2; exit 2 ;; esac
+done
+chosen=" $* "
+runs() { case "$chosen" in *" $1 "*) ;; *) return 1 ;; esac; }
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 base="${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder"
 mkdir -p "$base"
@@ -10,8 +22,9 @@ work=$(mktemp -d "$base/test.XXXXXX")
 export BLOODBINDER_CACHE_VOLUME="bloodbinder-test-$$"
 trap 'rm -rf "$work"; podman volume rm "$BLOODBINDER_CACHE_VOLUME" > /dev/null 2>&1 || :' EXIT
 (cd "$root" && git ls-files -co --exclude-standard -z | tar --null -T - -cf "$work/files.tar")
-"$root/dev" true
-"$root/tools/look.sh" --image > /dev/null
+# Built once, before the groups ask for them together. The groups "sources" and "trial" need no container.
+for group; do case "$group" in sources|trial) ;; *) "$root/dev" true; break ;; esac; done
+! runs look || "$root/tools/look.sh" --image > /dev/null
 
 ok() { echo "ok    $1"; }
 bad() { echo "FAIL  $1"; sed 's/^/      /' "$2"; echo "$1" >> "$work/failed"; }
@@ -22,8 +35,9 @@ mistake() {
   copy="$work/$1"; log="$work/$1.log"; name="$1 notices: $3"
   fresh "$copy"
   (cd "$copy" && eval "$3")
+  begin=$(date +%s)
   if BLOODBINDER_ROOT="$copy" "$root/tools/check.sh" "$1" > "$log" 2>&1; then bad "$name (passed)" "$log"
-  elif grep -qF -- "$2" "$log"; then ok "$name"
+  elif grep -qF -- "$2" "$log"; then ok "$name ($(($(date +%s) - begin)) s)"
   else bad "$name (without '$2')" "$log"; fi
 }
 # expect NAME CODE TEXT COMMAND...: COMMAND ends with CODE and its output has TEXT.
@@ -34,7 +48,26 @@ expect() {
   if [ "$code" = "$want" ] && grep -qF -- "$text" "$log"; then ok "$name"; else bad "$name (exit $code)" "$log"; fi
 }
 
-{
+# A curl and a gh of our own: these checks must not depend on GitHub or on what Blood released.
+mkdir "$work/bin"
+cat > "$work/bin/curl" <<'END'
+#!/bin/sh
+for last; do :; done
+case "$last" in
+  */releases/latest) [ -n "$LATEST" ] || exit 6; printf '%s' "https://github.com/anomalyco/blood/releases/tag/$LATEST" ;;
+  */SHA256SUMS.txt) while [ "$1" != -o ]; do shift; done; echo "$SUMS" > "$2"; printf '%s' "$ANSWER" ;;
+  */tag/*) [ -z "$NO_RELEASE" ] || exit 22 ;;
+esac
+END
+cat > "$work/bin/gh" <<'END'
+#!/bin/sh
+case "$1" in api) [ -z "$ISSUES" ] || printf '%s\n' $ISSUES ;; *) echo "gh $1 $2 $3" ;; esac
+END
+chmod +x "$work/bin/curl" "$work/bin/gh"
+faked() { env PATH="$work/bin:$PATH" XDG_CACHE_HOME="$work/cache" "$@"; }
+pin=$(sed -n 's/^ARG BLOOD_VERSION=//p' "$root/container/Containerfile")
+
+runs sources && {
   mistake pins 'workspace.blood pins' "sed -i 's/toolchain: \".*\"/toolchain: \"0.0.1\"/' workspace.blood"
   mistake pins 'container/Containerfile pins' "sed -i 's/^ARG BLOOD_VERSION=.*/ARG BLOOD_VERSION=0.0.1/' container/Containerfile"
   mistake pins 'spikes/theme/package.blood pins' "sed -i '/toolchain/d' spikes/theme/package.blood"
@@ -51,8 +84,19 @@ expect() {
   expect 'imports accepts the names of packages in text and comments' 0 'source files' perl "$root/tools/check-imports.pl" "$work/text"
   mistake imports "package 'http' is not on the list" "sed -i 's/deps: \[/&Dep { name: \"http\", source: .Blood }, /' package.blood"
   mistake imports 'could not read the name' "sed -i 's/deps: \[/&Dep { source: .Git { url: \"x\" }, name: \"http\" }, /' package.blood"
-} > "$work/1.out" &
-{
+  expect 'workflow accepts the file as it is' 0 'runs every part and every group of cases once' "$root/tools/check.sh" workflow
+  mistake workflow "part 'chroma': expected it in exactly one job, got 0" "sed -i 's/ chroma / /' .github/workflows/check.yml"
+  mistake workflow "group 'trial': expected it in exactly one job, got 0" "sed -i 's/trial versions/versions/' .github/workflows/check.yml"
+  mistake workflow "expected 'needs: [parts, cases]'" "sed -i 's/needs: .*/needs: [parts]/' .github/workflows/check.yml"
+  mistake workflow "expected 'if: always()'" "sed -i '/if: always()/d' .github/workflows/check.yml"
+  mistake workflow "got 'if: github.event_name" "sed -i \"/name: Expect that/a\\        if: github.event_name == 'push'\" .github/workflows/check.yml"
+  mistake workflow "got 'continue-on-error: true'" "sed -i 's/fail-fast: false/&\n    continue-on-error: true/' .github/workflows/check.yml"
+  mistake workflow "got 'exclude: [{ parts: look }]'" "sed -i 's/fail-fast: false/&\n      exclude: [{ parts: look }]/' .github/workflows/check.yml"
+  mistake workflow "got 'contents: write'" "sed -i 's/contents: read/contents: write/' .github/workflows/check.yml"
+  mistake workflow "got 'pull_request_target:'" "sed -i 's/^  pull_request:/  pull_request_target:/' .github/workflows/check.yml"
+  mistake workflow "another name than that of the job 'check'" "sed -i 's/^  files:/  check:/' .github/workflows/release.yml"
+} > "$work/sources.out" &
+runs build && {
   mistake check 'type_mismatch' "echo 'pub const WRONG: str = 1' >> src/main.blood"
   mistake check 'type_mismatch' "echo 'pub const WRONG: str = 1' >> packages/highlight/src/highlight.blood"
   mistake test 'assert failed' "sed -i 's/== \"bloodbinder/== \"other/' src/main_tests.blood"
@@ -62,8 +106,8 @@ expect() {
   mistake addresses 'heap-buffer-overflow' 'sed -i "s/^    deps: \[/    ffi: Ffi { symbols: [\"malloc\"] }\n&/" package.blood
     printf "%s\n" "extern service Memory { fn malloc(size: u64) -> u64 = \"malloc\" }" "test \"reads too far\" { provide { std.Unsafe, Memory } { assert std.ffi.Ptr.read<u8>(std.ffi.Ptr.from_raw<u8>(Memory.malloc(8) + 8)) < 255 || true } }" >> src/main_tests.blood'
   mistake lint 'needless_clone' "printf 'fn f(a: str) -> str { let b = a.clone()\n b.clone() }\n' >> src/main.blood"
-} > "$work/2.out" &
-{
+} > "$work/build.out" &
+runs highlight && {
   mistake openspec 'FAIL  openspec' "sed -i 's/SHALL/will/g' openspec/changes/folder-to-site/specs/blood-tracking/spec.md"
   mistake chroma 'expected the table above' "sed -i 's/ n -= 1/ n = 0/' packages/highlight/src/engine.blood"
   mistake chroma 'expected this line with the languages to ship' "sed -i 's/^1C Enterprise, //' packages/grammars/README.md"
@@ -75,8 +119,8 @@ expect() {
   mistake commonmark 'expected one or more reasons' "sed -i '/^| 611 /s/links |$/Typo-1 |/' docs/commonmark.md"
   mistake commonmark 'expected an explanation' "sed -i '/^| 611 /s/links |$/typo |/' docs/commonmark.md"
   mistake commonmark 'expected exactly the examples that differ' "sed -i 's/<blockquote/<quote/' src/markdown/render.blood"
-} > "$work/3.out" &
-{
+} > "$work/highlight.out" &
+runs text && {
   # A rule that takes text and gives no token for it, and an engine that ends lines in other places.
   mistake random 'does not keep the text' "perl -0pi -e 's/(<rule pattern=\"\\\\n\">)\\s*<token type=\"Text\"\\/>/\\1/g' packages/grammars/own/http.xml"
   mistake random 'texts are plain text' "sed -i 's/STEPS_PER_BLOCK: u64 = [0-9_]*/STEPS_PER_BLOCK: u64 = 5/; s/STEPS_PER_BYTE: u64 = [0-9_]*/STEPS_PER_BYTE: u64 = 0/' packages/highlight/src/*.blood"
@@ -84,8 +128,8 @@ expect() {
   mistake example 'expected that its example prints' "sed -i 's/^Keyword /Text /' packages/highlight/README.md"
   mistake example 'expected that its example builds' "sed -i 's/pub fn Theme.css/priv fn Theme.css/' packages/highlight/src/theme.blood"
   mistake random 'the HTML has another text' "sed -i 's/.replace(\"<\", \"&lt;\")//' packages/highlight/src/html.blood"
-} > "$work/6.out" &
-{
+} > "$work/text.out" &
+runs built_in && {
   mistake grammars 'its origin and licence are unknown' "cp packages/grammars/chroma/go.xml packages/grammars/chroma/new.xml"
   mistake grammars 'expected the notice' "rm packages/grammars/notices/pygments.txt"
   mistake grammars "needs the notice 'pygments'" "sed -i 's/chroma pygments/chroma/' packages/grammars/origins.tsv"
@@ -102,8 +146,8 @@ expect() {
   mistake built_in 'expected a file in templates or style' "echo x > built-in/new.html"
   mistake built_in 'expected text in UTF-8' "mkdir -p built-in/style && printf '\\355\\240\\200' > built-in/style/new.css"
   mistake built_in "Can't stat" "rm -r built-in"
-} > "$work/7.out" &
-{
+} > "$work/built_in.out" &
+runs release && {
   # One release, and copies of its files with one mistake each. The checksums are made again, so that they are not what fails.
   copy="$work/release"; fresh "$copy"
   files() { rm -rf "$copy/changed"; cp -r "$copy/out/release" "$copy/changed"; }
@@ -149,10 +193,12 @@ expect() {
   files
   expect 'a program for newer processors is built' 0 'ok: built' env BLOODBINDER_ROOT="$copy" "$root/dev" blood build --release --target x86_64-unknown-linux-musl -o changed/bloodbinder-linux-x86_64
   expect 'release notices a program for newer processors' 1 'FAIL  expected a program for generic x86-64' tried
-} > "$work/8.out" &
-{
+} > "$work/release.out" &
+runs spikes && {
   mistake spikes 'FAIL  theme does not build' "echo 'nonsense' >> spikes/theme/main.blood"
   mistake spikes 'FAIL  a table goes through its hook' "sed -i 's/scroll/other/' spikes/markdown/hooks/table.html"
+} > "$work/spikes.out" &
+runs look && {
   # As a Blood release that is tried could leave the copy.
   copy="$work/links"; fresh "$copy"
   mkdir "$work/elsewhere-look"; echo x > "$work/elsewhere-look/mine"
@@ -167,8 +213,8 @@ expect() {
   mistake look '#page:text leads nowhere' "sed -i 's/<main id=\"page:text\">/<main>/' built-in/templates/base.html && tools/built-in.pl"
   mistake look 'expected a bar beside each marked line' "sed -i 's/border-inline-start: .3125rem solid; font/font/' built-in/style/style.css && tools/built-in.pl"
   mistake look 'a request for the script http://other.example/x.js' "sed -i 's|^|<script src=\"http://other.example/x.js\"></script>|' built-in/templates/head.html && tools/built-in.pl"
-} > "$work/4.out" &
-{
+} > "$work/look.out" &
+runs trial && {
   sum=$(printf '%064d' 0)
   passed="version=9.9.9\nstatus=passed\nsha256=$sum\nstep=\nerror=\n"
   failed="version=9.9.9\nstatus=failed\nsha256=$sum\nstep=lint\nerror=@all \`x\` \$(touch $work/ran) </a>\n"
@@ -176,7 +222,7 @@ expect() {
   expect 'a passed trial is recorded with its checksum' 0 "\`$sum\`" issue "$passed"
   expect 'a failed trial names its step' 0 'Title: Blood 9.9.9: the trial failed at "lint"' issue "$failed"
   # shellcheck disable=SC2016 # the text must appear as it is
-  every_step() { for part in $("$root/tools/check.sh" --list); do issue "version=9.9.9\nstatus=failed\nsha256=$sum\nstep=$part\nerror=x\n" > /dev/null || return 1; done; echo "all named"; }
+  every_step() { for part in container rewrite site $("$root/tools/check.sh" --list); do issue "version=9.9.9\nstatus=failed\nsha256=$sum\nstep=$part\nerror=x\n" > /dev/null || return 1; done; echo "all named"; }
   expect 'every part of the checks can be the step that failed' 0 'all named' every_step
   expect "a release's text stays in a code block" 0 '    @all `x` $(touch' issue "$failed"
   if [ -e "$work/ran" ]; then bad "a release's text is not run" /dev/null; else ok "a release's text is not run"; fi
@@ -185,28 +231,31 @@ expect() {
   expect 'a status that is none is refused' 2 'no valid status' issue "version=9.9.9\nstatus=\nsha256=$sum\n"
   expect 'the trial refuses a version that is none' 2 'expected a version' "$root/tools/try-blood.sh" '0.0.1;id'
   expect 'the trial refuses to go back' 2 'is older than' "$root/tools/try-blood.sh" 0.0.1
+  differs="version=9.9.9\nstatus=differs\nsha256=$sum\nstep=\nerror=\ncount=21\nfiles="
+  expect 'a site that differs is a result of its own' 0 'Title: Blood 9.9.9: the documentation site differs' issue "${differs}changed:a/index.html added:b?.css \n"
+  expect 'the files that differ stand in a block of code' 0 '    changed a/index.html' issue "${differs}changed:a/index.html added:b?.css \n"
+  expect 'a name of a file that is none is refused' 2 'no valid list of files' issue "${differs}changed:a/\`id\`.html\n"
+  expect 'a site that differs without files is refused' 2 'no valid list of files' issue "$differs\n"
   expect 'a failed release needs no checksum' 0 'step "release"' issue "version=9.9.9\nstatus=failed\nsha256=\nstep=release\nerror=x\n"
   expect 'a passed one does' 2 'no valid checksum' issue "version=9.9.9\nstatus=passed\nsha256=\n"
 
-  # A curl and a gh of our own: these checks must not depend on GitHub or on what Blood released.
-  mkdir "$work/bin"
-  cat > "$work/bin/curl" <<'END'
-#!/bin/sh
-for last; do :; done
-case "$last" in
-  */releases/latest) [ -n "$LATEST" ] || exit 6; printf '%s' "https://github.com/anomalyco/blood/releases/tag/$LATEST" ;;
-  */SHA256SUMS.txt) while [ "$1" != -o ]; do shift; done; echo "$SUMS" > "$2"; printf '%s' "$ANSWER" ;;
-  */tag/*) [ -z "$NO_RELEASE" ] || exit 22 ;;
-esac
-END
-  cat > "$work/bin/gh" <<'END'
-#!/bin/sh
-case "$1" in api) [ -z "$ISSUES" ] || printf '%s\n' $ISSUES ;; *) echo "gh $1 $2 $3" ;; esac
-END
-  chmod +x "$work/bin/curl" "$work/bin/gh"
-  faked() { env PATH="$work/bin:$PATH" XDG_CACHE_HOME="$work/cache" "$@"; }
   try="$root/tools/try-blood.sh"
-  pin=$(sed -n 's/^ARG BLOOD_VERSION=//p' "$root/container/Containerfile")
+  # Two sites, and the second with one difference each time.
+  mkdir -p "$work/before/guide"; echo a > "$work/before/index.html"; echo b > "$work/before/guide/index.html"
+  sites() { rm -rf "$work/after"; cp -r "$work/before" "$work/after"; (cd "$work/after" && eval "$1"); "$root/tools/compare-sites.pl" "$work/before" "$work/after"; }
+  same_sites() { sites : && echo 'no difference'; }
+  expect 'the same sites are the same' 0 'no difference' same_sites
+  expect 'a file with other bytes of the same length is noticed' 1 'changed:guide/index.html' sites 'echo c > guide/index.html'
+  expect 'a file that is gone is noticed' 1 'missing:guide/index.html' sites 'rm guide/index.html'
+  expect 'a file that is new is noticed' 1 'added:new.css' sites 'echo > new.css'
+  # shellcheck disable=SC2016 # the name of the file is to hold these characters
+  expect 'a name is printed with plain characters only' 1 'added:?id?/a?b' sites 'mkdir "\`id\`"; echo > "\`id\`/a
+b"'
+  expect 'a file that is a link is not read' 2 'expected a file or a folder' sites 'rm index.html; ln -s /etc/hostname index.html'
+  expect 'a folder that is a link is not read' 2 'expected a file or a folder' sites 'rm -r guide; ln -s /etc guide'
+  expect 'a pipe is not read' 2 'expected a file or a folder' sites 'rm index.html; mkfifo index.html'
+  expect 'a site that is a link is not read' 2 'without links' sites 'rm -r ../after; ln -s /etc ../after'
+
   expect 'the trial ends early without a newer release' 0 'no Blood release is newer' faked LATEST="v$pin" "$try"
   expect 'the trial finds a newer release' 0 '999.1.1' faked LATEST=v999.1.1 "$try" --newest
   expect 'an unknown form of version is not a result' 2 'no version number' faked LATEST=v999.0.0-beta.1 "$try"
@@ -220,11 +269,39 @@ END
   expect 'a new version gets an issue' 0 'gh issue create' post "$passed" ''
   expect 'a known version keeps its first issue' 0 'gh issue edit 7' post "$passed" '12 7'
   expect 'a closed issue is opened again' 0 'gh issue reopen 7' post "$failed" 7
-} > "$work/5.out" &
+} > "$work/trial.out" &
+runs versions && {
+  # Complete trials with the pinned version. In one, the step that changes the copy also changes a template, so that one page comes out in another way, as
+  # a new version of Blood could do. All parts of the checks but one are left out: the other groups run them.
+  sum=$(sed -n 's/^ARG BLOOD_SHA256=//p' "$root/container/Containerfile")
+  for name in same other pipe; do
+    copy="$work/$name"; fresh "$copy"; git init -q "$copy"
+    sed -i "s/^parts=.*/parts='pins'/" "$copy/tools/check.sh"
+    printf '# Only this page\n' > "$copy/docs/site/only-this-page.md"
+  done
+  cat >> "$work/other/tools/licences.sh.new" <<'END'
+#!/bin/sh
+sh tools/licences.sh.before "$@"
+sed -i 's/{{ page.content }}/&{% if page.title == "Only this page" %}<p>other<\/p>{% endif %}/' built-in/templates/page.html
+END
+  mv "$work/other/tools/licences.sh" "$work/other/tools/licences.sh.before"; mv "$work/other/tools/licences.sh.new" "$work/other/tools/licences.sh"
+  echo 'rm container/Containerfile && mkfifo container/Containerfile' >> "$work/pipe/tools/licences.sh"
+  sed -i 's/^exit "$bad"$//' "$work/pipe/tools/licences.sh"
+  tried() { env PATH="$work/bin:$PATH" XDG_CACHE_HOME="$work/cache-$1" ANSWER=200 SUMS="$sum  blood-$pin-linux-x86_64.tar.gz" "$work/$1/tools/try-blood.sh" "$pin"; }
+  expect 'a trial with the same site passes' 0 'status=passed' tried same &
+  expect 'a trial in which one page changes says which' 3 'files=changed:only-this-page/index.html ' tried other &
+  expect 'a trial in which the release leaves a pipe fails' 1 'the copy holds 1 things that are no file' tried pipe &
+  mkdir "$work/elsewhere-site"; copy="$work/site"; fresh "$copy"; ln -s "$work/elsewhere-site" "$copy/out"
+  expect 'the documentation site is not made through a link' 1 'expected folders and files, without links' env BLOODBINDER_ROOT="$copy" "$root/tools/site.sh" "$root/docs/site"
+  wait
+} > "$work/versions.out" &
 wait
-cat "$work"/[1-8].out
-count=$(cat "$work"/[1-8].out | grep -c '^ok ')
-# The number is written down so that a case that never ran is noticed.
-expected=107
-echo "$count of $expected are as expected"
-[ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]
+failed=0
+for group in $groups; do
+  runs "${group%:*}" || continue
+  cat "$work/${group%:*}.out"
+  count=$(grep -c '^ok ' "$work/${group%:*}.out" || :)
+  echo "${group%:*}: $count of ${group#*:} are as expected"
+  [ "$count" -eq "${group#*:}" ] || failed=1
+done
+[ ! -f "$work/failed" ] && [ "$failed" -eq 0 ]

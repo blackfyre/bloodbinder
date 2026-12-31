@@ -49,5 +49,5 @@ None.
 - **Code:** `src/` (the program), new `packages/highlight` (library) and `packages/grammars` (data), new `workspace.blood`.
 - **Data:** grammar files from Chroma 3.1.1 under its licence, with notices for Chroma and Pygments.
 - **Dependencies:** Blood packages `md`, `regex`, `toml`, `yaml` and `xml`; no others are planned.
-- **Tooling:** two workflows for GitHub Actions: the checks for every push, and the daily trial of Blood releases, which GitHub starts from the main branch only.
+- **Tooling:** two workflows for GitHub Actions: the checks for every pull request and for main, and the daily trial of Blood releases, which GitHub starts from the main branch only.
 - **Not decided by this change:** where the documentation site is hosted and when it is announced. Both need the maintainer.

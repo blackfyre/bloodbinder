@@ -11,7 +11,7 @@ gets its own OpenSpec change when it begins.
 | Done | Inventory, five feasibility trials, build environment, specification of phase 1, workspace, checks, trial of Blood releases, highlighting engine measured against Chroma's test files, reading a content folder, Markdown to HTML with checked links, code blocks with grammars and theme of the site, template language, the data and choice of templates, the built-in templates and style, and the commands `build`, `explain`, `licences` and `version` |
 | Next | Part 7, the documentation site and measurements, in [`openspec/changes/folder-to-site/tasks.md`](../openspec/changes/folder-to-site/tasks.md) |
 | Not yet there | A release, the quick start and the documentation site |
-| Automatic | The workflow `check` for every push. The workflow `blood-newest` for a daily trial of Blood releases. Its first run, started by hand on 31 December 2026, passed with Blood 0.0.28 |
+| Automatic | The workflow `check` for every pull request and for main. The workflow `blood-newest` for a daily trial of Blood releases. Its first run, started by hand on 31 December 2026, passed with Blood 0.0.28 |
 
 Somebody who takes over reads `README.md`, this page, then `proposal.md` and `design.md` of the change. The maintainer has confirmed
 three choices in the design: a template language of our own, Lua and separate programs for extensions, and the way Blood's releases are
