@@ -65,7 +65,8 @@ draft = true
 - **Not published:** names that start with a dot, the output folder, and in the source folder itself `bloodbinder.toml` and the folders
   `templates`, `grammars` and `extensions`. The theme file that the settings name is not published either.
 - **Links in the file system** are followed when they lead to a file or folder inside the source folder that is published under its own name too. Any
-  other link is an error, for example one from `notes.txt` to `.env`. Links among templates, grammars and extensions are possible.
+  other link is an error, for example one from `notes.txt` to `.env`. The settings, the theme file, templates,
+  grammars and extensions can be links to each other, because they are not published. They cannot be links to a name with a dot or into an output folder.
 - **Folders** can be 100 levels deep.
 - **Two sources with one address are an error.** This includes `guide.md` beside a folder `guide` with pages: move the text into
   `guide/_index.md`. Markdown files whose names differ only in capitals, or in how the system stores accents, also give one address.
@@ -75,7 +76,9 @@ The output folder is never read, even when it holds pages of yours. A warning na
 If you build into another folder than before, an old output folder inside the source folder is still not read. The program knows it from the lists in
 `.bloodbinder/`. A warning names it when it holds other files than those that the build wrote. To use such a folder for content, delete what the build
 wrote in it, and then the list that the warning names. An old output folder that you renamed or that came from another computer without
-`.bloodbinder/` is not known: its files are copied like any others, so remove it.
+`.bloodbinder/` is not known: its files are copied like any others, so remove it. If you make a
+folder for content where an old output folder was, remove the list too: until then, a file that is the same as one that the build wrote there is left out
+without a warning.
 
 ## Front matter
 

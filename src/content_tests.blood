@@ -465,6 +465,77 @@ test "other files in a folder that an earlier build wrote to are named, with the
     }
 }
 
+test "a folder that an earlier build wrote to stays out when a folder above it becomes a link" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        build_into("/s/web/one")?
+        std.sys.Fs.rename("/s/web", "/s/other")?
+        std.sys.Fs.symlink("other", "/s/web")?
+        assert outline(read("/s", Options { output: "/www" })) == ONLY_A
+        put("/s/other/one/mine.txt", "")?
+        let r = read("/s", Options { output: "/www" })
+        assert outline(r).ends_with(ONLY_A) && r.messages.len() == 1 && r.messages[0].file == "other/one" && r.messages[0].text.contains("such as other/one/mine.txt")
+    }
+}
+
+test "a folder of an earlier build inside the output folder needs no word of its own" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        build_into("/s/web/one")?
+        put("/s/web/one/mine.txt", "")?
+        assert outline(read("/s", Options { output: "/s/web" })) == ONLY_A
+    }
+}
+
+test "a build that wrote nothing makes no folder an old output folder" {
+    provide { std.sys.MemFs } {
+        put("/s/a.md", "# A")?
+        put("/s/posts/b.md", "# B")?
+        put("/s/.bloodbinder/output-0.json", "{\"format\":1,\"output\":\"posts\",\"stage\":\".bloodbinder-1-2\",\"placing\":false,\"files\":[]}")?
+        let r = read("/s", Options { })
+        assert r.messages.is_empty() && outline(r).contains("/posts/b/")
+    }
+}
+
+test "a list that cannot be used says which folder to clear" {
+    for (text, folder) in [("{\"format\":2,\"output\":\"public\",\"stage\":\"\",\"placing\":false,\"files\":[]}", "public"), ("{", "the folder that it belongs to, which can be the present output folder")] {
+        provide { std.sys.MemFs } {
+            put("/s/a.md", "")?
+            put("/s/.bloodbinder/output-0.json", text)?
+            assert lines(read("/s", Options { }).messages).ends_with(" Delete the list and the files that Bloodbinder wrote in $folder, and build again\n")
+        }
+    }
+}
+
+test "the theme file is never published and can be a link into an extension" {
+    for (theme, target) in [("colours.toml", "extensions/look/colours.toml"), ("notes.md", ""), ("notes.md", "templates/x.md")] {
+        provide { std.sys.MemFs } {
+            put("/s/a.md", "# A")?
+            put("/s/bloodbinder.toml", "theme = '$theme'")?
+            if target.is_empty() { put("/s/$theme", "")? } else { put("/s/$target", "")?; std.sys.Fs.symlink(target, "/s/$theme")? }
+            assert outline(read("/s", Options { })) == "home / \"S\" /\n  page /a/ \"A\" a.md\n"
+        }
+    }
+}
+
+test "links from the settings and templates to what is never read are errors that ask for a copy" {
+    for (name, target, why) in [("bloodbinder.toml", ".shared/x", "which is not published because `.shared` starts with a dot"), ("templates/n.html", "../.shared/x", "which is not published because `.shared` starts with a dot"),
+        ("bloodbinder.toml", "public/x", "into the output folder, which is never read as content")] {
+        provide { std.sys.MemFs } {
+            put("/s/a.md", "")?
+            put("/s/.shared/x", "")?
+            put("/s/public/x", "")?
+            put("/s/templates/page.html", "")?
+            std.sys.Fs.symlink(target, "/s/$name")?
+            assert lines(read("/s", Options { }).messages) == "$name: error: this link leads to ${target.replace("../", "")}, $why; expected another target. Put a copy in the place of the link\n"
+        }
+    }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        build_into("/s/old")?
+        put("/s/old/site.toml", "")?
+        std.sys.Fs.symlink("old/site.toml", "/s/bloodbinder.toml")?
+        assert lines(read("/s", Options { }).messages).contains("bloodbinder.toml: error: this link leads to old/site.toml, into a folder that an earlier build wrote to")
+    }
+}
+
 test "a list of written files that cannot be used is an error" {
     for text in ["", "{}", "{\"format\":2,\"output\":\"public\",\"stage\":\"\",\"placing\":false,\"files\":[]}", "{\"format\":1,\"output\":\"../x\",\"stage\":\"\",\"placing\":false,\"files\":[]}", "{\"format\":1,\"output\":\"\",\"stage\":\"\",\"placing\":false,\"files\":[]}"] {
         provide { std.sys.MemFs } {

@@ -91,6 +91,14 @@ Nothing in a folder that an earlier build of the same source folder wrote to SHA
 - **WHEN** a site was built into `public` and is then built into `dist`
 - **THEN** the output holds nothing from `public`, and no message is given for the files that the earlier build wrote
 
+#### Scenario: A link above such a folder
+- **WHEN** a site was built into `web/one`, and then `web` was renamed to `other` and replaced by a link to it
+- **THEN** nothing from the old output is published below either name
+
+#### Scenario: A build that wrote nothing
+- **WHEN** a build into the folder `posts` failed before it wrote a file there
+- **THEN** `posts` is still read as content
+
 #### Scenario: Other files in such a folder
 - **WHEN** a folder that an earlier build wrote to also holds a file that no build wrote, or one that was changed after the build, and its name does not begin with a dot
 - **THEN** the file is not published, and a warning names the folder and the first such file and says how to use the folder for content
@@ -114,7 +122,7 @@ The build SHALL NOT read or publish a file outside the source folder, including 
 - **THEN** the build fails and names the link
 
 ### Requirement: Links do not publish what is left out
-A symbolic link SHALL be judged by its target as well as by its own name. A link to a file or folder that is left out because of a name in its path SHALL be an error that names the link and the target. So SHALL a link into the output folder or into a folder that an earlier build wrote to. Links between the folders `templates`, `grammars` and `extensions` SHALL be possible, because nothing in them is published.
+A symbolic link SHALL be judged by its target as well as by its own name. A link to a file or folder that is left out because of a name in its path SHALL be an error that names the link and the target. So SHALL a link into the output folder or into a folder that an earlier build wrote to. Links from the settings, the theme file and the folders `templates`, `grammars` and `extensions` to each other SHALL be possible, because nothing in them is published.
 
 #### Scenario: Link to a hidden file
 - **WHEN** the source holds `.env` and a link `notes.txt` that leads to it
@@ -131,6 +139,14 @@ A symbolic link SHALL be judged by its target as well as by its own name. A link
 #### Scenario: Link from the templates to a hidden file
 - **WHEN** `templates/page.html` is a link to `.env`
 - **THEN** the build fails and names both
+
+#### Scenario: Settings in the output folder
+- **WHEN** `bloodbinder.toml` is a link to a file in the output folder
+- **THEN** the build fails and names both
+
+#### Scenario: Theme file of an extension
+- **WHEN** the theme file is a link to a file in `extensions`
+- **THEN** its colours are used and it is not published
 
 #### Scenario: Link between templates
 - **WHEN** `templates/home.html` is a link to `templates/page.html`

@@ -66,7 +66,7 @@ priv fn look_at(source: Source, path: str, name: str, real_folder: str, is_link:
     }
     if is_link {
         if why_left_out(source, path, real, stat.kind is .Dir) is .Some(why) {
-            fail Fault { line: 0, text: "this link leads to ${bloodbinder.shown(inside(source, real))}, $why; expected a target that is published under its own name. Remove the link, or put a copy in its place if everybody may read it" }
+            fail Fault { line: 0, text: "this link leads to ${bloodbinder.shown(inside(source, real))}, $why; ${if is_unpublished(source, path) { "expected another target. Put a copy in the place of the link" } else { "expected a target that is published under its own name. Remove the link, or put a copy in its place if everybody may read it" }}" }
         }
     } else if source.former.contains(real) && stat.kind is .Dir { return .Output }
     match stat.kind {
@@ -82,6 +82,9 @@ priv fn inside(source: Source, real: str) -> str { real[(if source.real == "/" {
 /// Whether the file or folder at `path` is used by the program and never published: the settings, and what is in the folders for parts.
 priv fn is_part(path: str) -> bool { path == SETTINGS_FILE || holds_parts(path.split("/")[0]) }
 
+/// Whether nothing at `path` is published, whatever it holds.
+priv fn is_unpublished(source: Source, path: str) -> bool { is_part(path) || (!source.theme.is_empty() && path == source.theme) }
+
 priv fn holds_parts(name: str) -> bool {
     for part in PARTS { if name == part { return true } }
     false
@@ -94,11 +97,11 @@ priv fn why_left_out(source: Source, path: str, real: str, is_folder: bool) -> O
     let target = inside(source, real)
     let parts = target.split("/")
     for part in parts { if part.starts_with(".") { return .Some("which is not published because `${bloodbinder.shown(part)}` starts with a dot") } }
-    // Links among parts publish nothing.
-    if is_part(path) { return .None }
+    // Links among these publish nothing.
+    if is_unpublished(source, path) { return .None }
     if holds_parts(parts[0]) && (parts.len() > 1 || is_folder) { return .Some("which is not published because it belongs to the folder `${parts[0]}`") }
     if target == SETTINGS_FILE { return .Some("which is not published because it holds the settings") }
-    if real == source.theme_real && path != source.theme { return .Some("which is not published because it is the theme file") }
+    if real == source.theme_real { return .Some("which is not published because it is the theme file") }
     .None
 }
 
@@ -125,7 +128,7 @@ priv fn walk(source: Source, path: str, name: str, real: str, mut open: Vec<str>
         let target = look_at(source, at, entry.name, real, is_link) catch { Fault { text, .. } => { messages.push(error(at, 0, text)); continue } }
         match target {
             .Output => {},
-            .File(inner) => if is_markdown(entry.name) { folder.markdown.push(move at) } else if at != source.theme && inner != source.theme_real { folder.others.push(move at) },
+            .File(inner) => if at == source.theme || inner == source.theme_real { } else if is_markdown(entry.name) { folder.markdown.push(move at) } else { folder.others.push(move at) },
             .Folder(inner) => {
                 let circle = false
                 for o in open { if inner == o || (is_link && is_inside(o, inner)) { circle = true } }
@@ -162,7 +165,6 @@ priv fn warn_of_former(source: Source, written: [output.Written], mut messages: 
     except.push(source.output_real.clone())
     except.push(source.output_entry.clone())
     for w in written {
-        if !source.former.contains(std.path.join(source.real, w.folder)) { continue }
         let file = output.first_other(source.real, w, except) ?? continue
         messages.push(bloodbinder.Message { level: .Warning, file: w.folder.clone(), line: 0,
             text: "an earlier build wrote a site into this folder, so nothing in it is read as content, but it also holds other files such as ${bloodbinder.shown(file)}; expected your own files outside it. Move them, and delete the folder. To use this folder for content, delete what the build wrote in it and then ${w.list}" })

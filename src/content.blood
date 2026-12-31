@@ -73,19 +73,27 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
         let (file, line) = if options.output.is_empty() { (SETTINGS_FILE, c.output_line) } else { ("", 0u64) }
         work.messages.push(error(file, line, "the output folder is the source folder itself; expected another folder"))
     }
-    let written_before = output.written_folders(source.real, mut work.messages)
-    for w in written_before {
-        let place = std.path.join(source.real, w.folder)
+    let old: Vec<output.Written> = []
+    for w in output.written_folders(source.real, mut work.messages) {
+        // A folder above it can have become a link since.
+        let place = std.sys.Fs.resolve(std.path.join(source.real, w.folder)) ?? continue
         let is_folder = try { std.sys.Fs.stat(place)?.kind is .Dir } catch { std.sys.IoError { .. } => false }
-        if is_folder && place != source.output_real && place != source.output_entry { source.former.push(place) }
+        if !is_folder || place == source.real || !is_inside(place, source.real) { continue }
+        // Nothing in the present output folder is read anyway.
+        if !source.output_real.is_empty() && is_inside(place, source.output_real) { continue }
+        let known = w.clone()
+        known.folder = inside(source, place)
+        old.push(move known)
+        source.former.push(place)
     }
     if !c.settings.theme.is_empty() { check_theme(mut source, mut c, mut work.messages) }
+    check_settings_link(source, mut work.messages)
 
     let open: Vec<str> = []
     let name = std.path.file_name(source.real) ?? ""
     let root = walk(source, "", name, source.real, mut open, mut work.messages)
     warn_of_hidden_pages(source, mut work.messages)
-    warn_of_former(source, written_before, mut work.messages)
+    warn_of_former(source, old, mut work.messages)
     let parts: Vec<str> = []
     let kept: Vec<Folder> = []
     for f in root.folders {
@@ -134,6 +142,14 @@ priv fn configured(source: Source, mut messages: Vec<bloodbinder.Message>) -> Co
         read_text(source, SETTINGS_FILE)?
     } catch { Fault { line, text } => { messages.push(error(SETTINGS_FILE, line, text)); return none } }
     read_settings(text, mut messages)
+}
+
+/// The settings are read before the output folder is known, so a link from them into one is found here.
+priv fn check_settings_link(source: Source, mut messages: Vec<bloodbinder.Message>) needs { std.sys.Fs } {
+    if bloodbinder.has_errors(messages) { return }
+    let is_link = try { std.sys.Fs.stat(on_disk(source, SETTINGS_FILE))?.kind is .Symlink } catch { std.sys.IoError { .. } => false }
+    if !is_link { return }
+    let _ = look_at(source, SETTINGS_FILE, SETTINGS_FILE, source.real, true) catch { Fault { text, .. } => { messages.push(error(SETTINGS_FILE, 0, text)); return } }
 }
 
 /// Makes the theme's path one that can be compared with the paths of files, and notes where the file is, so that it is not published.
