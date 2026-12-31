@@ -81,6 +81,13 @@ expect() {
   mistake grammars 'expected the notice' "rm packages/grammars/notices/pygments.txt"
   mistake grammars "needs the notice 'pygments'" "sed -i 's/chroma pygments/chroma/' packages/grammars/origins.tsv"
   mistake grammars 'there is no file' "rm packages/grammars/chroma/go.xml"
+  mistake built_in 'src/built_in/grammars.blood: is not what' "sed -i 's/Keyword/Name/' packages/grammars/chroma/go.xml"
+  mistake built_in 'src/built_in/notices.blood: is not what' "sed -i 's/2017/2018/' packages/grammars/notices/chroma.txt"
+  mistake built_in 'src/built_in/look.blood: is not what' "mkdir -p built-in/templates && echo x > built-in/templates/new.html"
+  mistake built_in 'src/built_in/look.blood: is not what' "echo '// more' >> src/built_in/look.blood"
+  mistake built_in 'does not make this file' "echo 'fn f() { md.parse() }' > src/built_in/more.blood"
+  mistake built_in 'expected a file in templates or style' "echo x > built-in/new.html"
+  mistake built_in 'expected text in UTF-8' "mkdir -p built-in/style && printf '\\377' > built-in/style/new.css"
 } > "$work/7.out" &
 {
   mistake spikes 'FAIL  theme does not build' "echo 'nonsense' >> spikes/theme/main.blood"
@@ -141,6 +148,6 @@ wait
 cat "$work"/[1-7].out
 count=$(cat "$work"/[1-7].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=60
+expected=67
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]

@@ -1,6 +1,6 @@
 # Grammars
 
-This folder holds the 241 grammars that Bloodbinder ships, as data. `src/colours.blood` loads the grammars that its caller hands over, together with those of a site. So far only tests hand over these. They are not part of a program yet: that comes with task 6.2. This page says
+This folder holds the 241 grammars that Bloodbinder ships, as data. `tools/built-in.pl` makes them and their notices part of the program; run it after an edit here. This page says
 which of [Chroma](https://github.com/alecthomas/chroma)'s grammars we take, which languages needed work of our own, and why the others are left out.
 
 | Path | Content |
@@ -90,8 +90,16 @@ JSONata, Jungle and Standard ML also give a warning in broken text, because thei
 
 ## Size
 
-Measured on Linux x86-64 with Blood 0.0.28, in the container: a program with all 241 grammars as text constants (1.8 MB) has 2.4 MB and builds in 5.0 s;
-the same program without grammars has 0.6 MB and builds in 1.6 s. Loading all 241 when it starts takes 0.34 s.
+Measured on Linux x86-64 with Blood 0.0.28, in the container, on a computer under high load. The program is Bloodbinder with a trial command that loads the grammars:
+
+| | With all 241 grammars | Without |
+|---|---:|---:|
+| Release build from nothing, two runs | 10.1 and 10.3 s | 10.6 and 10.0 s |
+| Program | 4.0 MB | 2.1 MB |
+| Start until all grammars are loaded, median of 25 runs | 290 ms | – |
+
+Copying the texts out of the program takes less than 2 ms of the start; the rest is reading the XML and preparing the expressions. Loading only eight of them (Bash, CSS,
+HTML, JavaScript, JSON, Python, TypeScript, YAML) takes 22 ms.
 
 ## Left out
 

@@ -1,0 +1,35 @@
+/// The files that are part of the program are the same as those in the repository. That none is missing is checked by `tools/built-in.pl --check`.
+namespace built_in
+
+test "the built-in grammars are the files, and all can be used" {
+    let all = grammars()
+    assert all.len() == 241
+    let returns: u64 = 0
+    provide { std.sys.Host } { for g in all { assert g.text == std.sys.Fs.read_text("packages/grammars/${g.file}")?; returns += g.text.count("\r") } }
+    // One of Chroma's files has them, and a text in the source of a program could lose them.
+    assert returns > 0
+    let library = highlight.Library.load(all)
+    assert library.faults.is_empty() && library.languages().len() == 241
+}
+
+test "each language has its notices, which are the files" {
+    let all = notices()
+    let list = ""
+    provide { std.sys.Host } {
+        list = std.sys.Fs.read_text("packages/grammars/origins.tsv")?
+        for n in all { assert !n.text.trim().is_empty() && n.text == std.sys.Fs.read_text("packages/grammars/notices/${n.name}.txt")? }
+    }
+    let rows = list.trim().split("\n")
+    assert rows.len() == 242
+    for row in rows[1..] {
+        let cells = row.split("\t")
+        for name in cells[3].split(" ") {
+            let .Some(i) = all.find_index({ n => n.name == name }) else { assert false; return }
+            assert all[i].languages.split(", ").contains(cells[1])
+        }
+    }
+}
+
+test "the files of the look are the files" {
+    provide { std.sys.Host } { for f in look() { assert f.text == std.sys.Fs.read_text("built-in/${f.path}")? } }
+}

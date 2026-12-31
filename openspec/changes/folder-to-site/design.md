@@ -156,8 +156,15 @@ command says so when it can, and the next build repairs it.
 
 ### 7. Built-in files become Blood source
 
-A script turns the built-in templates, theme and grammars into a Blood file of text constants, and a check fails when that file is
-out of date. When Blood can embed files, the script goes.
+`tools/built-in.pl` turns the built-in templates, theme and grammars, and the notices that the grammars need, into Blood files of text constants
+in `src/built_in/`. They are part of the repository, so that `blood build` is enough to build the program, and a check fails when they are out of
+date. When Blood can embed files, the script goes.
+
+- **Exact text:** each file is a raw text with more `#` than any quote inside it, so nothing in it is escaped, and a test compares each constant with
+  its file.
+- **One place for each file:** templates and style are in `built-in/`, grammars and notices stay in `packages/grammars`. The generated files are never edited.
+- *Reading the files from a folder beside the program* would end "one file to download". *Making the constants during each build* would need a
+  step before `blood build`, also for those who only want to compile the program.
 
 ### 8. What people download
 

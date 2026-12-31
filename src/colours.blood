@@ -4,7 +4,7 @@ namespace colours
 /// Made once for a build. `theme` is there when the settings name one. Nothing may be written when a message is an error.
 pub struct Colours { pub library: highlight.Library, pub theme: Option<highlight.Theme>, pub messages: Vec<bloodbinder.Message> }
 
-/// `folder` is the source folder that `site` was read from, and `shipped` are the grammars that come with the program. A grammar of the site takes the
+/// `folder` is the source folder that `site` was read from, and `shipped` are the grammars that come with the program, from `built_in.grammars`. A grammar of the site takes the
 /// place of a shipped one with the same name.
 pub fn load(folder: str, site: pages.Site, shipped: [highlight.Source]) -> Colours needs { std.sys.Fs } {
     let messages: Vec<bloodbinder.Message> = []
