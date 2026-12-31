@@ -30,7 +30,10 @@ priv fn message(level: bloodbinder.Level, file: str, line: u64, text: str) -> bl
 }
 
 priv fn push_faults(library: highlight.Library, own: [str], mut messages: Vec<bloodbinder.Message>) {
-    for f in library.faults { if own.find_index({ path => path == f.file }) is .Some(_) { messages.push(message(.Error, f.file, f.line, "this grammar cannot be used: ${f.why}")) } }
+    for f in library.faults {
+        if own.find_index({ path => path == f.file }) is .Some(_) { messages.push(message(.Error, f.file, f.line, "this grammar cannot be used: ${f.why}")) }
+        else if own.find_index({ path => path == f.importer }) is .Some(_) { messages.push(message(.Error, f.importer, 0, "this grammar cannot be used: ${f.file}:${f.line}: ${f.why}")) }
+    }
     // One faulty grammar makes others faulty that use it, so those that are shipped are named only when the site's own are in order.
     if bloodbinder.has_errors(messages) { return }
     for f in library.faults {

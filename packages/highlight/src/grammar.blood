@@ -4,9 +4,9 @@ namespace highlight
 /// A grammar file as the caller read it. `file` appears in messages only.
 pub struct Source { pub file: str, pub text: str }
 
-/// Why a grammar cannot be used, and where.
+/// Why a grammar cannot be used, and where. When the place is in a part that the grammar imports, `importer` is the grammar's own file; otherwise it is empty.
 @derive(Eq, Show)
-pub struct BadGrammar { pub file: str, pub line: u64, pub why: str }
+pub struct BadGrammar { pub file: str, pub line: u64, pub why: str, pub importer: str = "" }
 
 @derive(Copy)
 priv struct Swap { priv from: Kind, priv to: Kind }

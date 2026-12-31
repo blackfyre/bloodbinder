@@ -130,6 +130,15 @@ test "a grammar that leaves out what a shipped one uses is an error that names b
     }
 }
 
+test "a fault that shows in an imported part is reported at the grammar of the site, beside its other faults" {
+    let base = highlight.Source { file: "chroma/base.xml", text: "<lexer><config><name>Base</name></config><rules>\n<state name=\"root\"><rule><include state=\"x\"/></rule></state><state name=\"x\"/></rules></lexer>" }
+    let own = "<lexer><config><name>B</name></config><rules><import lexer=\"Base\"/><state name=\"x\"><rule><include state=\"root\"/></rule></state></rules></lexer>"
+    provide { std.sys.MemFs } {
+        let found = in_site_with([("a.md", "x"), ("grammars/b.xml", own), ("grammars/c.xml", "no grammar")], "a.md", [base])?
+        assert found.contains("grammars/b.xml: error: this grammar cannot be used: chroma/base.xml:2: the state 'root' includes itself") && found.contains("grammars/c.xml:1: error: ") && found.count(" error: ") == 2
+    }
+}
+
 test "a grammar that never moves forward ends, keeps the text and gives a warning" {
     let html = notes_with("x\n\n```odd\nab\ncd\n```\n", [("grammars/odd.xml", with_rules("<rule pattern=\"\"><token type=\"Name\"/></rule>"))])
     assert words_in(html[0..html.find("notes.md:")?].clone()) == "x\nab\ncd\n\n"

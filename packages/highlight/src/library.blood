@@ -94,7 +94,7 @@ pub fn Library.load(sources: [Source]) -> Library {
 /// A fault in an imported part has the place of that part, so its reason names the grammar that cannot be used.
 priv fn with_importer(bad: BadGrammar, name: str, file: str) -> BadGrammar {
     if bad.file == file { return bad.clone() }
-    BadGrammar { file: bad.file.clone(), line: bad.line, why: "${bad.why}; the grammar '$name' ($file) imports this" }
+    BadGrammar { file: bad.file.clone(), line: bad.line, why: "${bad.why}; the grammar '$name' ($file) imports this", importer: file.clone() }
 }
 
 priv fn index(move grammars: Vec<Grammar>) -> Library {
