@@ -3,7 +3,7 @@ namespace content
 
 priv const PAGE_KEYS: [str; 10] = ["title", "description", "date", "updated", "draft", "weight", "slug", "url", "template", "params"]
 
-/// What a file says. `draft_line`, `slug_line` and `url_line` are the lines of these keys.
+/// What a file says. `draft_line`, `slug_line`, `url_line` and `template_line` are the lines of these keys.
 priv struct Front {
     priv title: str = "",
     priv description: str = "",
@@ -17,6 +17,7 @@ priv struct Front {
     priv url: Option<str> = .None,
     priv url_line: u64 = 0,
     priv template: str = "",
+    priv template_line: u64 = 0,
     priv params: Vec<pages.Entry> = [],
     priv body: str = "",
     priv body_line: u64 = 1,
@@ -87,7 +88,7 @@ priv fn use_field(mut front: Front, file: str, f: Field, mut messages: Vec<blood
         "weight" => front.weight = .Some(as_whole(f)?),
         "slug" => { front.slug = .Some(as_text(f)?); front.slug_line = f.line },
         "url" => { front.url = .Some(as_text(f)?); front.url_line = f.line },
-        "template" => front.template = as_text(f)?,
+        "template" => { front.template = as_text(f)?; front.template_line = f.line },
         "params" => for entry in as_map(f)? { add_param(mut front, entry, f.line)? },
         _ => {
             add_param(mut front, pages.Entry { name: f.name.clone(), value: f.value.clone() }, f.line)?

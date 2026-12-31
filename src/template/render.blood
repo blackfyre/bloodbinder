@@ -45,8 +45,8 @@ priv enum Found { Here { value: Value }, Missing { fault: Fault } }
 /// Whether there is a template of this name.
 pub fn Templates.has(t: Templates, name: str) -> bool { t.names.contains(name) }
 
-/// Writes the page that the template `name` makes of `data`. The entries of `data` are the names that templates can use.
-pub fn Templates.render(t: Templates, name: str, data: [Entry]) -> Rendering {
+/// Writes the page that the template `name` makes of `data`.
+pub fn Templates.render(t: Templates, name: str, data: Data) -> Rendering {
     let run = Run { page: new_page(), locals: [], held: 0, frame: 0, file: 0, open: [], chain: [], block: .None, depth: 0, steps: 0, messages: [] }
     let .Some(first) = t.names.lookup(name) else {
         return Rendering { html: .None, messages: [error(name, 0, no_template(name, [x.name.clone() for x in t.list]))] }
@@ -60,7 +60,7 @@ pub fn Templates.render(t: Templates, name: str, data: [Entry]) -> Rendering {
 }
 
 /// `line` is where the present template names this one.
-priv fn run_template(t: Templates, data: [Entry], mut run: Run, which: u64, line: u64) fails { Fault } {
+priv fn run_template(t: Templates, data: Data, mut run: Run, which: u64, line: u64) fails { Fault } {
     run.open.push(which)
     // Checked while the messages still name the template that has the include.
     if run.open.len() > MAX_INCLUDES || run.depth >= MAX_DEPTH { fail too_deep(t, run, line) }
@@ -157,14 +157,14 @@ priv fn charge(mut run: Run, v: Value, line: u64) fails { Fault } {
     check_steps(run, line)?
 }
 
-priv fn run_nodes(t: Templates, data: [Entry], mut run: Run, nodes: [Node], line: u64) fails { Fault } {
+priv fn run_nodes(t: Templates, data: Data, mut run: Run, nodes: [Node], line: u64) fails { Fault } {
     if run.depth >= MAX_DEPTH { fail too_deep(t, run, line) }
     run.depth += 1
     for node in nodes { run_node(t, data, mut run, node)? }
     run.depth -= 1
 }
 
-priv fn run_node(t: Templates, data: [Entry], mut run: Run, node: Node) fails { Fault } {
+priv fn run_node(t: Templates, data: Data, mut run: Run, node: Node) fails { Fault } {
     let line = match node {
         .Text { line, .. } | .Show { line, .. } | .Super { line } | .For { line, .. } | .Set { line, .. } | .Include { line, .. } | .Block { line, .. } => line,
         .If { arms, .. } => arms[0].line,
@@ -226,7 +226,7 @@ priv fn warn(t: Templates, mut run: Run, line: u64, warning: str) {
 }
 
 /// The block from the first template of the chain, at or after `level`, that has it.
-priv fn run_block(t: Templates, data: [Entry], mut run: Run, name: str, level: u64, line: u64) fails { Fault } {
+priv fn run_block(t: Templates, data: Data, mut run: Run, name: str, level: u64, line: u64) fails { Fault } {
     for at in level..run.chain.len() {
         let which = run.chain[at]
         for b in t.list[which].blocks {
@@ -247,7 +247,7 @@ priv fn run_block(t: Templates, data: [Entry], mut run: Run, name: str, level: u
     fail Fault { line, text: "no base template has a block `$name` that `super()` could show; expected one, or no `super()`" }
 }
 
-priv fn run_loop(t: Templates, data: [Entry], mut run: Run, key: str, name: str, list: Expr, body: [Node], other: [Node], line: u64) fails { Fault } {
+priv fn run_loop(t: Templates, data: Data, mut run: Run, key: str, name: str, list: Expr, body: [Node], other: [Node], line: u64) fails { Fault } {
     let turns: Vec<(str, Value)> = []
     let whole = value_of(t, data, mut run, list, line)?
     let size = hold(mut run, whole, line)?
@@ -292,7 +292,7 @@ priv fn loop_state(i: u64, count: u64) -> Value {
 }
 
 /// The value of an expression that has to be there. `line` is used where the expression knows none.
-priv fn value_of(t: Templates, data: [Entry], mut run: Run, e: Expr, line: u64) -> Value fails { Fault } {
+priv fn value_of(t: Templates, data: Data, mut run: Run, e: Expr, line: u64) -> Value fails { Fault } {
     match find(t, data, mut run, e, line, true)? {
         .Here(value) => value,
         .Missing(fault) => fail Fault { line: fault.line, text: fault.text.clone() },
@@ -300,7 +300,7 @@ priv fn value_of(t: Templates, data: [Entry], mut run: Run, e: Expr, line: u64) 
 }
 
 /// `hint` is whether a missing name is going to be reported, so that the nearest known name is worth looking for.
-priv fn find(t: Templates, data: [Entry], mut run: Run, e: Expr, line: u64, hint: bool) -> Found fails { Fault } {
+priv fn find(t: Templates, data: Data, mut run: Run, e: Expr, line: u64, hint: bool) -> Found fails { Fault } {
     match e {
         .Fixed { value } => { charge(mut run, value, line)?; .Here(value.clone()) },
         .Name { name, line: at } => {
@@ -344,7 +344,7 @@ priv fn find(t: Templates, data: [Entry], mut run: Run, e: Expr, line: u64, hint
         .Compare { how, left, right, line: at } => {
             let a = value_of(t, data, mut run, left, at)?
             let b = value_of(t, data, mut run, right, at)?
-            .Here(.Flag(compared(how, a, b, at)?))
+            .Here(.Flag(compared(data, how, a, b, at)?))
         },
         .Defined { value } => match find(t, data, mut run, value, line, false)? {
             .Here(v) => .Here(.Flag(!(v is .Nothing))),
@@ -365,16 +365,16 @@ priv fn find(t: Templates, data: [Entry], mut run: Run, e: Expr, line: u64, hint
     }
 }
 
-priv fn find_name(data: [Entry], run: Run, name: str, line: u64, hint: bool) -> Found {
+priv fn find_name(data: Data, run: Run, name: str, line: u64, hint: bool) -> Found {
     let i = run.locals.len()
     while i > 0 {
         i -= 1
         if run.locals[i].name == name { return .Here(run.locals[i].value.clone()) }
     }
-    for e in data { if e.name == name { return .Here(e.value.clone()) } }
+    for e in data.names { if e.name == name { return .Here(e.value.clone()) } }
     if !hint { return .Missing(Fault { line, text: "" }) }
     let known = [l.name.clone() for l in run.locals]
-    for e in data { known.push(e.name.clone()) }
+    for e in data.names { known.push(e.name.clone()) }
     .Missing(Fault { line, text: "unknown name `$name`${nearest_hint(name, known)}" })
 }
 
@@ -388,7 +388,7 @@ priv fn is_reported(steps: [Step], wanted: bool) -> bool {
 }
 
 /// A value with its steps. Those up to the first filter are walked without a copy of what lies around the value.
-priv fn find_chain(t: Templates, data: [Entry], mut run: Run, start: Expr, steps: [Step], line: u64, wanted: bool) -> Found fails { Fault } {
+priv fn find_chain(t: Templates, data: Data, mut run: Run, start: Expr, steps: [Step], line: u64, wanted: bool) -> Found fails { Fault } {
     let taken: u64 = 0
     let found = Found.Here(.Nothing)
     if start is .Name { name, line: at } {
@@ -409,10 +409,10 @@ priv fn find_chain(t: Templates, data: [Entry], mut run: Run, start: Expr, steps
         let hint = is_reported(steps[next..], wanted)
         next += 1
         match step {
-            .Key { name, line: at } => { if found is .Here(v) { found = entry_of(v, name, at, hint)? } },
+            .Key { name, line: at } => { if found is .Here(v) { found = entry_of(data, v, name, at, hint)? } },
             .At { index, line: at } => {
                 let i = value_of(t, data, mut run, index, at)?
-                if found is .Here(v) { found = item_of(v, i, at, hint)? }
+                if found is .Here(v) { found = item_of(data, v, i, at, hint)? }
             },
             .Filter { name, args, line: at } => {
                 if name == "default" {
@@ -443,50 +443,54 @@ priv fn find_chain(t: Templates, data: [Entry], mut run: Run, start: Expr, steps
 }
 
 /// `page.params.author`: the entry of an entry of a name.
-priv fn walk(data: [Entry], run: Run, name: str, path: [Reach], line: u64, hint: bool) -> Found fails { Fault } {
+priv fn walk(data: Data, run: Run, name: str, path: [Reach], line: u64, hint: bool) -> Found fails { Fault } {
     let i = run.locals.len()
     while i > 0 {
         i -= 1
-        if run.locals[i].name == name { return walk_from(run.locals[i].value, path, hint)? }
+        if run.locals[i].name == name { return walk_from(data, run.locals[i].value, path, hint)? }
     }
-    for e in data { if e.name == name { return walk_from(e.value, path, hint)? } }
+    for e in data.names { if e.name == name { return walk_from(data, e.value, path, hint)? } }
     find_name(data, run, name, line, hint)
 }
 
-priv fn walk_from(v: Value, path: [Reach], hint: bool) -> Found fails { Fault } {
+priv fn walk_from(data: Data, v: Value, path: [Reach], hint: bool) -> Found fails { Fault } {
     if path.is_empty() { return .Here(v.clone()) }
     let line = path[0].line
-    if v is .Map(entries) && path[0].index is .Text(name) {
-        for e in entries { if e.name == name { return walk_from(e.value, path[1..], hint)? } }
+    if path[0].index is .Text(name) {
+        if v is .Map(entries) { for e in entries { if e.name == name { return walk_from(data, e.value, path[1..], hint)? } } }
+        if v is .Shared(at) { for e in data.shared[at] { if e.name == name { return walk_from(data, e.value, path[1..], hint)? } } }
     }
     if !path[0].by_name && v is .List(items) && path[0].index is .Whole(n) {
-        if n >= 0 && n.to_u64() < items.len() { return walk_from(items[n.to_u64()], path[1..], hint)? }
+        if n >= 0 && n.to_u64() < items.len() { return walk_from(data, items[n.to_u64()], path[1..], hint)? }
     }
     // What is wrong here, or an empty value.
-    if path[0].by_name && path[0].index is .Text(name) { return entry_of(v, name, line, hint)? }
-    item_of(v, path[0].index, line, hint)?
+    if path[0].by_name && path[0].index is .Text(name) { return entry_of(data, v, name, line, hint)? }
+    item_of(data, v, path[0].index, line, hint)?
 }
 
-priv fn entry_of(v: Value, name: str, line: u64, hint: bool) -> Found fails { Fault } {
+priv fn entry_of(data: Data, v: Value, name: str, line: u64, hint: bool) -> Found fails { Fault } {
     match v {
-        .Map(entries) => {
-            for e in entries { if e.name == name { return .Here(e.value.clone()) } }
-            if !hint { return .Missing(Fault { line, text: "" }) }
-            .Missing(Fault { line, text: "unknown name `${bloodbinder.shown(name)}`${nearest_hint(name, [e.name.clone() for e in entries])}" })
-        },
+        .Map(entries) => entry_in(entries, name, line, hint),
+        .Shared(at) => entry_in(data.shared[at], name, line, hint),
         .Nothing => .Missing(Fault { line, text: "`${bloodbinder.shown(name)}` is looked for in an empty value; expected a map, or a default as in `value | default(\"\")`" }),
         _ => fail Fault { line, text: "`${bloodbinder.shown(name)}` is looked for in ${described(v)}; expected a map" },
     }
 }
 
-priv fn item_of(v: Value, index: Value, line: u64, hint: bool) -> Found fails { Fault } {
+priv fn entry_in(entries: [Entry], name: str, line: u64, hint: bool) -> Found {
+    for e in entries { if e.name == name { return .Here(e.value.clone()) } }
+    if !hint { return .Missing(Fault { line, text: "" }) }
+    .Missing(Fault { line, text: "unknown name `${bloodbinder.shown(name)}`${nearest_hint(name, [e.name.clone() for e in entries])}" })
+}
+
+priv fn item_of(data: Data, v: Value, index: Value, line: u64, hint: bool) -> Found fails { Fault } {
     match (v, index) {
         (.List(items), .Whole(n)) => {
             if n >= 0 && n.to_u64() < items.len() { return .Here(items[n.to_u64()].clone()) }
             .Missing(Fault { line, text: "there is no item `$n`; expected a number from 0 and below ${items.len()}, the length of the list" })
         },
         (.List(_), _) => fail Fault { line, text: "the position in a list is ${described(index)}; expected a whole number" },
-        (_, .Text(name)) => entry_of(v, name, line, hint)?,
+        (_, .Text(name)) => entry_of(data, v, name, line, hint)?,
         (.Nothing, _) => .Missing(Fault { line, text: "an item is looked for in an empty value; expected a list, or a default as in `value | default([])`" }),
         _ => fail Fault { line, text: "${described(index)} is looked for in ${described(v)}; expected a list with a position, or a map with a name" },
     }
@@ -504,16 +508,18 @@ priv fn is_true(v: Value) -> bool {
         .Moment(_) => true,
         .List(items) => !items.is_empty(),
         .Map(entries) => !entries.is_empty(),
+        .Shared(_) => true,
     }
 }
 
-priv fn compared(how: Compare, a: Value, b: Value, line: u64) -> bool fails { Fault } {
+priv fn compared(data: Data, how: Compare, a: Value, b: Value, line: u64) -> bool fails { Fault } {
     match how {
         .Same => return is_same(a, b),
         .Other => return !is_same(a, b),
         .In => return match b {
             .List(items) => { for item in items { if is_same(item, a) { return true } }; false },
             .Map(entries) => { if words_of(a) is .Some(name) { for e in entries { if e.name == name { return true } } }; false },
+            .Shared(at) => { if words_of(a) is .Some(name) { for e in data.shared[at] { if e.name == name { return true } } }; false },
             _ => {
                 if words_of(a) is .Some(part) && words_of(b) is .Some(whole) { return whole.contains(part) }
                 fail Fault { line, text: "`in` looks for ${described(a)} in ${described(b)}; expected a list, a map, or a text in a text" }
@@ -539,6 +545,7 @@ priv fn is_same(a: Value, b: Value) -> bool {
     match (a, b) {
         (.Nothing, .Nothing) => true,
         (.Flag(x), .Flag(y)) => x == y,
+        (.Shared(x), .Shared(y)) => x == y,
         (.List(x), .List(y)) => {
             if x.len() != y.len() { return false }
             for i in 0..x.len() { if !is_same(x[i], y[i]) { return false } }

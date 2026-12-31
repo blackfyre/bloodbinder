@@ -1,0 +1,129 @@
+/// `docs/site/templates.md` is run here, so that the page cannot promise something else.
+namespace template
+
+/// The code blocks of the page.
+priv fn blocks_of(page: str) -> Vec<pages.CodeBlock> {
+    let out: Vec<pages.CodeBlock> = []
+    for part in markdown.render(page, "templates.md", 1, markdown.Options { }).content.parts { if part is .Code { block } { out.push(block.clone()) } }
+    out
+}
+
+priv fn file_of(b: pages.CodeBlock) -> str {
+    for a in b.attributes { if a.name == "file" { return a.value.clone() } }
+    ""
+}
+
+/// The site that the page describes.
+priv fn example_site(blocks: [pages.CodeBlock]) -> pages.Site needs { std.sys.Fs, std.test.Asserts } fails { std.sys.IoError, std.NotFound } {
+    let count: u64 = 0
+    for b in blocks {
+        let file = file_of(b)
+        if file.is_empty() || file.starts_with("templates/") { continue }
+        std.sys.Fs.make_dir_all(std.path.parent("/s/$file") ?? "/")?
+        std.sys.Fs.write("/s/$file", std.bytes.of_str(b.source))?
+        count += 1
+    }
+    assert count == 4
+    let r = content.read("/s", content.Options { })
+    assert listed(r.messages) == ""
+    r.site.ok_or(std.NotFound { })?
+}
+
+/// What the templates make of the page `guide/install.md`: the page, or the messages.
+priv fn installed(site: pages.Site, own: [Source]) -> str {
+    let w = write_site(site, markdown.render_site(site).contents, own)
+    let .Some(all) = w.pages else { return listed(w.messages) }
+    for i in 0..all.len() { if site.pages[i].file == "guide/install.md" { return "${listed(w.messages)}${all[i]}" } }
+    "no such page"
+}
+
+priv fn own_template(name: str, text: str) -> Source { Source { name: name.clone(), file: "templates/$name", text: text.clone() } }
+
+test "each example in the documentation" {
+    let page = ""
+    provide { std.sys.Host } { page = std.sys.Fs.read_text("docs/site/templates.md")? }
+    let blocks = blocks_of(page)
+    provide { std.sys.MemFs } {
+        let site = example_site(blocks)?
+        let own: Vec<Source> = []
+        let examples: u64 = 0
+        for b in blocks {
+            if b.language == "jinja" {
+                let file = file_of(b)
+                own.push(own_template(template_name(file) ?? "page.html", b.source))
+                continue
+            }
+            if own.is_empty() { continue }
+            examples += 1
+            let got = installed(site, own)
+            expect(got.trim() == b.source.trim(), "line ${b.line}\n gave $got\n expected ${b.source}")
+            own = []
+        }
+        assert examples == 9 && own.is_empty()
+        // The command, which runs in the folder of the site.
+        for i in 0..blocks.len() {
+            if blocks[i].language != "sh" { continue }
+            let file = std.text.strip_prefix(blocks[i].source.trim(), "bloodbinder explain ") ?? ""
+            let e = bloodbinder.explain("/s", file)
+            assert e.errors == ""
+            expect(e.text == blocks[i + 1].source, "gave ${std.text.fmt_quoted(e.text)}\n expected ${std.text.fmt_quoted(blocks[i + 1].source)}")
+        }
+    }
+}
+
+/// The cells of the rows of each table below the heading `title`, up to the next heading. `\|` stands for `|` in a cell.
+priv fn rows(page: str, title: str) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    let inside = false
+    for line in page.lines() {
+        if line.starts_with("#") { inside = line == title }
+        if !inside || !line.starts_with("| ") { continue }
+        let cells: Vec<str> = []
+        for cell in line.replace("\\|", "\u{1}").split("|") { cells.push(cell.replace("\u{1}", "|").trim()) }
+        out.push(cells)
+    }
+    out
+}
+
+priv fn code_in(cell: str) -> str { if cell.len() > 1 && cell.starts_with("`") && cell.ends_with("`") { cell[1..cell.len() - 1].clone() } else { "" } }
+
+test "every filter is in the documentation, with an example that gives the result shown" {
+    let page = ""
+    provide { std.sys.Host } { page = std.sys.Fs.read_text("docs/site/templates.md")? }
+    provide { std.sys.MemFs } {
+        let site = example_site(blocks_of(page))?
+        let described_: Vec<str> = []
+        for cells in rows(page, "## Filters") {
+            let name = code_in(cells[1])
+            // The first row has the titles of the columns.
+            if name.is_empty() { continue }
+            let example = code_in(cells[3])
+            expect(example.contains("| $name"), "the example for `$name` does not use it")
+            let got = installed(site, [own_template("page.html", example)])
+            expect(got == code_in(cells[4]), "$example gave $got")
+            described_.push(name)
+        }
+        assert described_ == [f.0.clone() for f in FILTERS]
+    }
+}
+
+test "every entry of the data is in the documentation, and nothing else" {
+    let page = ""
+    provide { std.sys.Host } { page = std.sys.Fs.read_text("docs/site/templates.md")? }
+    provide { std.sys.MemFs } {
+        let site = example_site(blocks_of(page))?
+        let contents = markdown.render_site(site).contents
+        let shared = shared_data(site, contents)
+        shared[1].push(entry("content", .Nothing))
+        let code: Vec<Entry> = []
+        for c in contents { for part in c.parts { if part is .Code { block } && code_data(block) is .Map(found) { code = found.clone() } } }
+        for (title, prefix, entries) in [("### site", "site.", shared[0].clone()), ("### page", "page.", shared[1].clone()), ("### code", "code.", code)] {
+            let there: Vec<str> = []
+            for cells in rows(page, title) { let name = code_in(cells[1]); if name.starts_with(prefix) { there.push(name[prefix.len()..].clone()) } }
+            let known = [e.name.clone() for e in entries]
+            there.sort()
+            known.sort()
+            expect(there == known, "$title has ${std.text.join(there, " ")}\n the program ${std.text.join(known, " ")}")
+        }
+    }
+}

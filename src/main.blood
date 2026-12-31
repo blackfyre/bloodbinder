@@ -1,12 +1,39 @@
-/// Entry point. The generator does not exist yet: this program only reports its version.
+/// Entry point. The generator is not finished: this program explains which template a page gets, and reports its version.
 namespace bloodbinder
 
 pub const VERSION: str = "0.0.0"
+
+priv const USAGE: str = "usage: bloodbinder explain FILE [--source FOLDER]\n       bloodbinder version\n"
 
 pub fn version_line() -> str {
     "bloodbinder $VERSION"
 }
 
-pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out("${version_line()}\n")?
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    run(std.os.args())?
+}
+
+/// The exit code is 1 when something is wrong with the site, and 2 when the command itself is.
+priv fn run(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if args.is_empty() || (args.len() == 1 && args[0] == "version") {
+        std.sys.Stdio.write_out("${version_line()}\n")?
+        return 0
+    }
+    let (file, folder) = ("", ".")
+    let ok = args[0] == "explain"
+    let i: u64 = 1
+    while i < args.len() {
+        if args[i] == "--source" && i + 1 < args.len() && !args[i + 1].is_empty() { folder = args[i + 1].clone(); i += 2; continue }
+        if !file.is_empty() || args[i].is_empty() || args[i].starts_with("-") { ok = false }
+        file = args[i].clone()
+        i += 1
+    }
+    if !ok || file.is_empty() {
+        std.sys.Stdio.write_err_bytes(USAGE)?
+        return 2
+    }
+    let e = explain(folder, file)
+    std.sys.Stdio.write_out(e.text)?
+    std.sys.Stdio.write_err_bytes(e.errors)?
+    if e.errors.is_empty() { 0 } else { 1 }
 }

@@ -58,12 +58,41 @@ An unknown name, filter, block or template SHALL fail the build with the templat
 - **WHEN** a template has `{{ page.params.author | default("unknown") }}` and the page sets no author
 - **THEN** the result is `unknown`
 
+### Requirement: Data of templates
+Every template SHALL get the site and the page, with everything that navigation, the place of the page in the site and a table of contents need: the pages above and below a page, headings, addresses, language, dates and the site's and the page's own parameters. A page SHALL lead to other pages with all of their data, however large the site is.
+
+#### Scenario: Place of the page
+- **WHEN** the template of `guide/start.md` writes the title and address of each page above it
+- **THEN** the result has the home page and the section `guide`, in that order
+
+#### Scenario: Navigation
+- **WHEN** a template lists the pages of a section and marks the one that is being written
+- **THEN** exactly that page is marked
+
+### Requirement: Template for code blocks
+Each code block in a page SHALL be written by the template `code.html`, which gets its language, attributes, source and lines of tokens. The built-in one SHALL keep the text of the block.
+
+#### Scenario: Numbered lines
+- **WHEN** a site has a `templates/code.html` that writes the number of each line
+- **THEN** every code block of the site has numbers, and the rest of each page is as before
+
+### Requirement: Dates
+The filter `date` SHALL write a date in a form that the template gives, with numbers only. A form that asks for the name of a month or a day SHALL fail the build with file and line.
+
+#### Scenario: Another form
+- **WHEN** a page has the date 2026-12-31 and a template has `{{ page.date | date("%d.%m.%Y") }}`
+- **THEN** the result is `31.12.2026`
+
 ### Requirement: Choice of template
-A page SHALL use the template that its front matter names, or else `home.html`, `section.html` or `page.html` by its kind.
+A page SHALL use the template that its front matter names, or else `home.html`, `section.html` or `page.html` by its kind. A template in the site's `templates` folder SHALL come before the built-in one of the same name.
 
 #### Scenario: Reason is visible
 - **WHEN** the user runs `bloodbinder explain guide/start.md`
 - **THEN** the command prints the page's address, its template and every place it looked for one, in order
+
+#### Scenario: Template that does not exist
+- **WHEN** line 3 of `guide/start.md` names a template that is neither in the site's `templates` folder nor built in
+- **THEN** the build fails and the message has `guide/start.md:3` and the nearest known name
 
 ### Requirement: Templates always end
 A template that includes or extends itself without end SHALL fail the build with the chain of files. Templates that are nested too deeply, take too many steps or make too large a value or page SHALL fail the build with file and line.

@@ -1,0 +1,96 @@
+/// What templates get: the site, its pages and the code blocks as values. `docs/site/templates.md` describes each entry.
+namespace template
+
+priv fn entry(name: str, move value: Value) -> Entry { Entry { name: name.clone(), value } }
+
+/// The value that means a page, by its position in `Site.pages`.
+priv fn page_at(i: u64) -> Value { .Shared(i + 1) }
+priv fn pages_at(list: [u64]) -> Value { .List([page_at(i) for i in list]) }
+
+/// The site and all pages. The entry `content` of a page is added when its code blocks are written.
+priv fn shared_data(site: pages.Site, contents: [pages.Content]) -> Vec<Vec<Entry>> {
+    let out = [site_entries(site)]
+    for i in 0..site.pages.len() { out.push(page_entries(site, i, contents[i].headings)) }
+    out
+}
+
+priv fn site_entries(site: pages.Site) -> Vec<Entry> {
+    let s = site.settings
+    [
+        entry("title", text(if s.title.is_empty() { site.pages[0].title.clone() } else { s.title.clone() })),
+        entry("description", text(s.description)),
+        entry("language", text(s.language)),
+        entry("base_url", text(s.base_url)),
+        entry("base_path", text(site.base_path)),
+        entry("params", params(s.params)),
+        entry("home", page_at(0)),
+        entry("pages", .List([page_at(i) for i in 0..site.pages.len()])),
+        entry("files", files(site.files)),
+    ]
+}
+
+priv fn page_entries(site: pages.Site, i: u64, headings: [pages.Heading]) -> Vec<Entry> {
+    let p = site.pages[i]
+    let ancestors: Vec<Value> = []
+    let above = p.parent
+    while above is .Some(k) { ancestors.push(page_at(k)); above = site.pages[k].parent }
+    ancestors.reverse()
+    let base_url = site.settings.base_url
+    [
+        entry("kind", text(match p.kind { .Home => "home", .Section => "section", .Page => "page" })),
+        entry("title", text(p.title)),
+        entry("title_in_content", .Flag(p.title_in_body)),
+        entry("description", text(p.description)),
+        entry("url", text(p.url)),
+        // Both start with the path of the base address.
+        entry("absolute_url", if base_url.is_empty() { .Nothing } else { .Text("$base_url${p.url[site.base_path.len()..]}") }),
+        entry("date", moment(p.date)),
+        entry("updated", moment(p.updated)),
+        entry("weight", if p.weight is .Some(n) { .Whole(n) } else { .Nothing }),
+        entry("params", params(p.params)),
+        entry("file", if p.has_file { text(p.file) } else { .Nothing }),
+        entry("files", files(p.files)),
+        entry("headings", headings_as(headings)),
+        entry("heading_count", .Whole(count_headings(headings).to_i64())),
+        entry("parent", if p.parent is .Some(k) { page_at(k) } else { .Nothing }),
+        entry("ancestors", .List(ancestors)),
+        entry("pages", pages_at(p.pages)),
+        entry("sections", pages_at(p.sections)),
+    ]
+}
+
+priv fn moment(d: Option<pages.Date>) -> Value { if d is .Some(date) { .Moment(date) } else { .Nothing } }
+
+priv fn params(entries: [pages.Entry]) -> Value { .Map([entry(e.name, from_page_value(e.value)) for e in entries]) }
+
+priv fn files(list: [pages.File]) -> Value {
+    .List([.Map([entry("name", text(std.path.file_name(f.file) ?? f.file.clone())), entry("file", text(f.file)), entry("url", text(f.url))]) for f in list])
+}
+
+priv fn headings_as(list: [pages.Heading]) -> Value {
+    .List([.Map([
+        entry("level", .Whole(h.level.to_i64())), entry("id", text(h.id)), entry("text", text(h.text)), entry("headings", headings_as(h.headings)),
+    ]) for h in list])
+}
+
+priv fn count_headings(list: [pages.Heading]) -> u64 {
+    let n = list.len()
+    for h in list { n += count_headings(h.headings) }
+    n
+}
+
+/// A line is a map and not a list of tokens, so that it can say more about itself later, such as whether it is marked.
+priv fn code_data(b: pages.CodeBlock) -> Value {
+    // A tag has no place for the name of an attribute as a value. The Markdown part lets only harmless names and values through.
+    let attributes = ""
+    for a in b.html_attributes { attributes.push(" ${a.name}=\"${escaped(a.value)}\"") }
+    .Map([
+        entry("language", text(b.language)),
+        entry("id", text(b.id)),
+        entry("classes", .List([text(c) for c in b.classes])),
+        entry("attributes", .Map([entry(a.name, text(a.value)) for a in b.attributes])),
+        entry("html_attributes", .Marked { text: attributes, form: .Raw }),
+        entry("source", text(b.source)),
+        entry("lines", .List([.Map([entry("tokens", .List([.Map([entry("class", text(t.class)), entry("text", text(t.text))]) for t in line]))]) for line in b.lines])),
+    ])
+}

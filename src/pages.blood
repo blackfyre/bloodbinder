@@ -52,8 +52,9 @@ pub struct Page {
     pub date: Option<Date>,
     pub updated: Option<Date>,
     pub weight: Option<i64>,
-    /// The template that the front matter names, or empty.
+    /// The template that the front matter names, or empty, and the line of the file that names it.
     pub template: str,
+    pub template_line: u64,
     pub params: Vec<Entry>,
     /// The Markdown text without the front matter, and the line of the file at which it starts.
     pub body: str,
