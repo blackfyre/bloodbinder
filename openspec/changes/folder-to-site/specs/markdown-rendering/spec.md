@@ -51,6 +51,49 @@ An image that is the only content of its paragraph SHALL be written without the 
 - **WHEN** a line with one image stands between two paragraphs
 - **THEN** the image is not inside a `<p>` element
 
+### Requirement: Place of a picture
+An image in Markdown whose target is a file of the site SHALL state the width and height of that file in pixels, turned as the picture is shown, so that the text does not
+move when it arrives. This holds for PNG, JPEG, GIF, WebP and SVG files that state a size. Values that the author gives SHALL stay. No size SHALL be guessed.
+
+#### Scenario: Picture of the site
+- **WHEN** a page contains `![Map](map.png)` and the file is 1200 pixels wide and 800 high
+- **THEN** the image has `width="1200"` and `height="800"`
+
+#### Scenario: Photograph from a camera that lay on its side
+- **WHEN** a JPEG file has 4000 times 3000 pixels and its Exif data say that it is to be turned by a quarter
+- **THEN** the image has `width="3000"` and `height="4000"`
+
+#### Scenario: Width by the author
+- **WHEN** a page contains `![Map](map.png){width=300}` and the file is 1200 pixels wide and 800 high
+- **THEN** the image has `width="300"` and `height="200"`
+
+#### Scenario: Width that is no number of pixels
+- **WHEN** a page contains `![Map](map.png){width=50%}`
+- **THEN** the width stays and no height is added
+
+#### Scenario: Picture on another server
+- **WHEN** a page shows `https://example.org/map.png`
+- **THEN** the image has no size, and nothing is requested
+
+#### Scenario: Size that is not known
+- **WHEN** a page shows an SVG file that states only a `viewBox`, or a file of a kind that is not in this list
+- **THEN** the image has no size and no warning is given
+
+#### Scenario: Raw HTML
+- **WHEN** raw HTML is allowed and a page contains `<img src="map.png">`
+- **THEN** no size is added to it
+
+### Requirement: Picture files are not trusted
+The build SHALL read only a limited part of the head of each picture file. A file SHALL give a warning only when no browser could show it and a page shows it.
+
+#### Scenario: Broken file
+- **WHEN** two pages show `map.png`, and the file is empty, ends within its head or is no picture
+- **THEN** one warning names `map.png` and says why, and the images have no size
+
+#### Scenario: Hostile file
+- **WHEN** a file states a length or place beyond its end, a size larger than HTML can hold, or parts without end
+- **THEN** the build goes on after it has read a limited part of the file, and the image has no size
+
 ### Requirement: Links are checked
 A relative link or image that points to a source file SHALL be written as that file's address, and the build SHALL fail when the target or its heading does not exist.
 

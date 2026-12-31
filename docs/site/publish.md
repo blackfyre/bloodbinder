@@ -48,8 +48,8 @@ Then start the server with `--directory preview`.
 
 ## Files that the host asks for
 
-A host can ask for a file with a fixed name, such as `CNAME` with the name of your domain, or `robots.txt`. **Put it into the source folder,** beside
-`bloodbinder.toml`. The build copies it to the top of the site.
+A host can ask for a file with a fixed name, such as `CNAME` with the name of your domain, `robots.txt` or `.nojekyll`. **Put it into the source folder,** beside
+`bloodbinder.toml`. The build copies it to the top of the site. Other names that start with a dot are not published, except [the folder `.well-known`](content.md#files-and-folders).
 
 Do not put it into the output folder. Bloodbinder calls every file there that it did not write foreign: it leaves the file alone, warns about it in each
 build, and with `--strict` it stops.

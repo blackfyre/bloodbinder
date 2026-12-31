@@ -41,7 +41,11 @@ pub struct Date {
 ///
 /// `address` is where it is found below the base address, in plain text: `/guide/első-lépés/`. `url` is what a link to it says: with the
 /// path of the base address, percent-encoded.
-pub struct File { pub file: str, pub address: str, pub url: str }
+pub struct File { pub file: str, pub address: str, pub url: str, pub size: Size = .Unknown }
+
+/// How large a picture is, in the way in which it is shown. `Broken` says why no browser can show it, and `Unknown` stands for all other files too.
+@derive(Eq, Show)
+pub enum Size { Unknown, Broken { why: str }, Pixels { width: u64, height: u64 } }
 
 pub struct Page {
     pub kind: Kind,

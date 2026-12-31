@@ -260,7 +260,7 @@ priv fn write_event(mut s: State, ev: md.Inline, can_skip: bool) {
             let link: Option<u64> = .None
             if is_shown {
                 put(mut s, "<a href=\"")
-                link = put_address(mut s, address, false)
+                link = put_address(mut s, address, .None)
                 put(mut s, "\"${title_of(s, title)}>")
             }
             s.in_link += 1
@@ -279,7 +279,7 @@ priv fn write_event(mut s: State, ev: md.Inline, can_skip: bool) {
                 slot = .Some(k)
                 if title is .Some(_) { s.slots[k].others.push(pages.Attribute { name: "title", value: title_text(s, title) }) }
                 put(mut s, "<img src=\"")
-                link = put_address(mut s, address, true)
+                link = put_address(mut s, address, slot)
                 put(mut s, "\" alt=\"")
                 end = "\""
             }
@@ -307,15 +307,19 @@ priv fn end_target(mut s: State) {
     if t.refused { warn_address(mut s, t.address, t.title, line) }
     if t.link is .Some(k) { s.links[k].line = line }
     put(mut s, t.end)
-    if t.slot is .Some(slot) { put_place(mut s, "A", slot); put(mut s, ">") }
+    if t.slot is .Some(slot) {
+        put_place(mut s, "A", slot)
+        if t.link is .Some(k) { put_place(mut s, "S", k) }
+        put(mut s, ">")
+    }
     s.image = t.slot
     write_waiting(mut s)
 }
 
 /// Writes an address, or leaves its place open when it could lead to something in the site. Gives the number of that place.
-priv fn put_address(mut s: State, address: str, is_image: bool) -> Option<u64> {
+priv fn put_address(mut s: State, address: str, image: Option<u64>) -> Option<u64> {
     if !is_local(address) { put(mut s, escaped(encoded_address(address))); return .None }
-    s.links.push(Link { address: address.clone(), is_image, line: s.cursor.line })
+    s.links.push(Link { address: address.clone(), image, line: s.cursor.line })
     put_place(mut s, "L", s.links.len() - 1)
     .Some(s.links.len() - 1)
 }

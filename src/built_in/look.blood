@@ -20,7 +20,7 @@ priv const LOOK: [(str, str); 11] = [
 *, ::before, ::after { box-sizing: border-box }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100% }
 body { margin: 0; background: var(--page); color: var(--text); font: 1rem/1.65 system-ui, sans-serif; overflow-wrap: break-word }
-a { color: var(--link); text-underline-offset: .15em }
+a { color: var(--link); text-underline-offset: .2em }
 a:hover { text-decoration-thickness: .15em }
 :focus-visible { outline: .1875rem solid var(--link); outline-offset: .125rem }
 .skip { position: absolute; inset-inline-start: 1rem; top: 0; padding: .5rem 1rem; background: var(--page) }
@@ -83,8 +83,11 @@ time { white-space: nowrap }
 .list time { margin-inline-start: .5rem; color: var(--quiet); font-size: .875rem }
 
 /* What Markdown gives */
-h1, h2, h3, h4, h5, h6 { margin: 2rem 0 .75rem; line-height: 1.25; text-wrap: balance }
-h1 { margin-top: 0; font-size: 2rem }
+/* With the scroll margin, a heading that a link leads to does not touch the edge. */
+h1, h2, h3, h4, h5, h6 { margin: 2rem 0 .75rem; scroll-margin-top: 1rem; line-height: 1.25; text-wrap: balance }
+/* 2rem at 320 pixels, 2.5rem from 1280 pixels on */
+h1 { margin-top: 0; font-size: clamp(2rem, 1.8333rem + .8333vw, 2.5rem); line-height: 1.15 }
+p { text-wrap: pretty }
 h2 { font-size: 1.5rem }
 h3 { font-size: 1.25rem }
 h4 { font-size: 1.0625rem }

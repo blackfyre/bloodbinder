@@ -78,7 +78,7 @@ The exit code is 0 when all is well, 1 when something is wrong with the site, an
 
 - **Only the files of earlier builds are changed or removed.** Every other file in the output folder stays as it is, and a warning names it. When such a
   file is at a place that the build needs, that is an error.
-- **A file such as `CNAME` belongs in the source folder.** From there it is copied, and no warning names it.
+- **A file such as `CNAME` or `.nojekyll` belongs in the source folder.** From there it is copied, and no warning names it.
 - **`.git` in the output folder** stays as it is too, without a warning, so that the folder can be a copy of the [branch that you publish](publish.md#into-a-branch-of-git).
   A page cannot have an address in `.git`.
 - **The folder `.bloodbinder`** in the source folder has the list of the files that were written. Keep it, and do not publish it: without it, the next build takes

@@ -48,6 +48,10 @@ command SHALL write no file through a link inside the output folder.
 - **WHEN** the output folder directly holds an entry with the name `.git`, a file or a folder, that no build wrote
 - **THEN** it is unchanged and gives no warning, also with `--strict`. An entry of this name deeper in the output folder gives one, as every foreign file does
 
+#### Scenario: Address in the repository
+- **WHEN** a page has the address `/.git/hooks/`, or one in a folder `.git` anywhere else, in capitals or not
+- **THEN** the build fails and names the address, and no file has changed
+
 #### Scenario: Foreign file where a page belongs
 - **WHEN** a foreign file with other content, a link or a foreign folder is where the build has to write a file
 - **THEN** no file in the output folder has changed, an error names what is in the way, and the exit code is 1

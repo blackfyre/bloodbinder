@@ -1,0 +1,319 @@
+/// The size of a picture, read from the head of its file, so that a page can keep the place of the picture free before it is there.
+///
+/// The files come from anybody. No pixel is read or decoded, a length in the file is never the size of memory, and `LIMIT` ends the reading of any file.
+namespace picture
+
+/// So many bytes of one file are read at most. What describes a photograph, such as a small copy of it, stands before its size and is passed over.
+priv const LIMIT: u64 = 262_144
+/// So many bytes are read at once.
+priv const STEP: u64 = 512
+/// In an SVG file, the first element has to end within so many bytes.
+priv const SVG_HEAD: u64 = 65_536
+/// HTML has no larger numbers.
+pub const MAX_SIZE: u64 = 2_147_483_647
+
+/// Why there is no size. A file is `Broken` only when no browser could show it.
+priv enum Stop { Unknown, Broken { why: str } }
+
+/// The bytes of the file from `start` on that were read last. `left` is what may still be read.
+priv struct Head { priv len: u64, priv bytes: std.bytes.Bytes, priv start: u64, priv left: u64 }
+
+/// Whether the name is that of a picture whose size this module may know.
+pub fn is_picture(name: str) -> bool {
+    let small = std.text.ascii_lower_str(name)
+    for end in [".png", ".apng", ".jpg", ".jpeg", ".jfif", ".gif", ".webp", ".svg"] { if small.ends_with(end) { return true } }
+    false
+}
+
+/// `path` is the real path of a file, which is no link, and `name` the name under which it is published. What cannot be read has an unknown size: whoever copies the file says why.
+pub fn size_of(path: str, name: str) -> pages.Size needs { std.sys.Fs } {
+    try {
+        let file = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
+        defer std.sys.Fs.close_quiet(move file)
+        let stat = std.sys.Fs.stat_fd(file)?
+        if !(stat.kind is .File) { return .Unknown }
+        if stat.len == 0 { fail Stop.Broken { why: "the file is empty" } }
+        let h = Head { len: stat.len, bytes: std.bytes.Bytes.new(), start: 0, left: LIMIT }
+        let (width, height) = if std.text.ascii_lower_str(name).ends_with(".svg") { of_svg(file, mut h)? } else { of_pixels(file, mut h)? }
+        if width == 0 || height == 0 { fail Stop.Broken { why: "its width or height is 0" } }
+        if width > MAX_SIZE || height > MAX_SIZE { fail Stop.Broken { why: "its width or height is larger than any picture can be" } }
+        .Pixels { width, height }
+    } catch {
+        Stop.Unknown => .Unknown,
+        Stop.Broken { why } => .Broken { why },
+        std.sys.IoError { .. } => .Unknown,
+    }
+}
+
+/// Makes the bytes from `at` on, `len` of them, those that `h` holds.
+priv fn need(file: std.os.Fd, mut h: Head, at: u64, len: u64) needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
+    if at > h.len || len > h.len - at { fail Stop.Broken { why: "the file ends before its size is known" } }
+    if at >= h.start && at + len <= h.start + h.bytes.len() { return }
+    let wanted = std.num.min(std.num.max(len, STEP), h.len - at)
+    if wanted > h.left { fail Stop.Unknown }
+    h.left -= wanted
+    h.bytes.clear()
+    h.start = at
+    // Fewer bytes than the file had a moment ago: somebody changes it.
+    if std.sys.Fs.read_at(file, at, wanted, mut h.bytes)? < len { fail Stop.Unknown }
+}
+
+/// The number in `len` bytes, at most 4, with the highest byte first.
+priv fn high_first(file: std.os.Fd, mut h: Head, at: u64, len: u64) -> u64 needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
+    need(file, mut h, at, len)?
+    let n: u64 = 0
+    for i in at - h.start..at - h.start + len { n = n * 256 + h.bytes.byte(i).to_u64() }
+    n
+}
+
+/// The same with the lowest byte first.
+priv fn low_first(file: std.os.Fd, mut h: Head, at: u64, len: u64) -> u64 needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
+    need(file, mut h, at, len)?
+    let n: u64 = 0
+    for i in 0..len { n = n * 256 + h.bytes.byte(at - h.start + len - 1 - i).to_u64() }
+    n
+}
+
+/// Whether `sign` stands at `at`. A file that ends before has it not.
+priv fn has(file: std.os.Fd, mut h: Head, at: u64, sign: [u8]) -> bool needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
+    if at > h.len || sign.len() > h.len - at { return false }
+    need(file, mut h, at, sign.len())?
+    std.bytes.eq(h.bytes.view_of()[at - h.start..at - h.start + sign.len()], sign)
+}
+
+/// A browser goes by the content of such a file and not by its name, and so does this.
+priv fn of_pixels(file: std.os.Fd, mut h: Head) -> (u64, u64) needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
+    if has(file, mut h, 0, b"\x89PNG\x0d\x0a\x1a\x0a")? {
+        // Apple's own kind of PNG has another part first, and Apple's browser may show it.
+        if has(file, mut h, 12, b"CgBI")? { fail Stop.Unknown }
+        if !has(file, mut h, 12, b"IHDR")? { fail Stop.Broken { why: "its first part is not the head of a PNG picture" } }
+        let (width, height) = (high_first(file, mut h, 16, 4)?, high_first(file, mut h, 20, 4)?)
+        return if png_turned(file, mut h)? { (height, width) } else { (width, height) }
+    }
+    if has(file, mut h, 0, b"\xff\xd8")? { return of_jpeg(file, mut h)? }
+    if has(file, mut h, 0, b"GIF87a")? || has(file, mut h, 0, b"GIF89a")? {
+        let (width, height) = (low_first(file, mut h, 6, 2)?, low_first(file, mut h, 8, 2)?)
+        // Browsers then take the size of the first picture in it.
+        if width == 0 || height == 0 || is_outgrown(file, mut h, width, height)? { fail Stop.Unknown }
+        return (width, height)
+    }
+    if has(file, mut h, 0, b"RIFF")? && has(file, mut h, 8, b"WEBP")? { return of_webp(file, mut h)? }
+    // AVIF, HEIC and JPEG XL, BMP, TIFF, icons and cursors. Their size is not read, but under a wrong name a browser may still show them.
+    for (at, sign) in [(4u64, b"ftyp".to_vec()), (4, b"JXL ".to_vec()), (0, b"\xff\x0a".to_vec()), (0, b"BM".to_vec()), (0, b"\x00\x00\x01\x00".to_vec()), (0, b"\x00\x00\x02\x00".to_vec()), (0, b"II\x2a\x00".to_vec()), (0, b"MM\x00\x2a".to_vec())] { if has(file, mut h, at, sign)? { fail Stop.Unknown } }
+    fail Stop.Broken { why: "it does not begin as a PNG, JPEG, GIF or WebP file does" }
+}
+
+/// Whether the first picture in a GIF file reaches beyond the size that the file states. Browsers then show a larger one.
+priv fn is_outgrown(file: std.os.Fd, mut h: Head, width: u64, height: u64) -> bool needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
+    if h.len < 13 { return false }
+    let flags = high_first(file, mut h, 10, 1)?
+    let at: u64 = 13
+    // A table of colours, with 3 bytes for each.
+    if flags >= 128 {
+        let size: u64 = 6
+        for _ in 0..flags % 8 { size = size * 2 }
+        at += size
+    }
+    // What stands before the picture is a mark, a kind, and pieces that each begin with their length. The last one is empty.
+    while has(file, mut h, at, b"\x21")? {
+        at += 2
+        while at < h.len {
+            let len = high_first(file, mut h, at, 1)?
+            at += len + 1
+            if len == 0 { break }
+        }
+    }
+    if !has(file, mut h, at, b"\x2c")? || at + 9 > h.len { return false }
+    low_first(file, mut h, at + 1, 2)? + low_first(file, mut h, at + 5, 2)? > width || low_first(file, mut h, at + 3, 2)? + low_first(file, mut h, at + 7, 2)? > height
+}
+
+priv fn of_webp(file: std.os.Fd, mut h: Head) -> (u64, u64) needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
+    if has(file, mut h, 12, b"VP8X")? { return (low_first(file, mut h, 24, 3)? + 1, low_first(file, mut h, 27, 3)? + 1) }
+    if has(file, mut h, 12, b"VP8L")? {
+        if !has(file, mut h, 20, b"\x2f")? { fail Stop.Broken { why: "the head of its picture is damaged" } }
+        let sizes = low_first(file, mut h, 21, 4)?
+        return (sizes % 16384 + 1, sizes / 16384 % 16384 + 1)
+    }
+    if has(file, mut h, 12, b"VP8 ")? {
+        if !has(file, mut h, 23, b"\x9d\x01\x2a")? { fail Stop.Broken { why: "the head of its picture is damaged" } }
+        // The two highest bits are a wish for the display and not part of the size.
+        return (low_first(file, mut h, 26, 2)? % 16384, low_first(file, mut h, 28, 2)? % 16384)
+    }
+    fail Stop.Broken { why: "it holds no picture where a WebP file has it" }
+}
+
+/// Whether Exif data before the pixels say that the picture lies on its side. The size is known already, so that a file which ends here is not turned.
+priv fn png_turned(file: std.os.Fd, mut h: Head) -> bool needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
+    // Behind the part with the size. Each part has a length, a name, its data and a check sum.
+    let at: u64 = 33
+    while at + 12 <= h.len && !has(file, mut h, at + 4, b"IDAT")? {
+        let end = at + 8 + high_first(file, mut h, at, 4)?
+        if end > h.len { break }
+        if has(file, mut h, at + 4, b"eXIf")? { return turned(file, mut h, at + 8, end)? ?? false }
+        at = end + 4
+    }
+    false
+}
+
+/// Goes from segment to segment until the pixels start. The size is in one of them, and the way a camera was held in another one.
+priv fn of_jpeg(file: std.os.Fd, mut h: Head) -> (u64, u64) needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
+    let at: u64 = 2
+    let size: Option<(u64, u64)> = .None
+    let is_turned: Option<bool> = .None
+    loop {
+        // Browsers look for the next segment when there is something else between two.
+        if high_first(file, mut h, at, 1)? != 0xFF { fail Stop.Unknown }
+        let kind = high_first(file, mut h, at + 1, 1)?
+        // Any number of these bytes may stand before a segment.
+        if kind == 0xFF { at += 1; continue }
+        // This is no segment, and browsers pass over it.
+        if kind == 0 { fail Stop.Unknown }
+        at += 2
+        // Segments of two bytes only.
+        if kind == 0x01 || (kind >= 0xD0 && kind <= 0xD8) { continue }
+        // The pixels or the end.
+        if kind == 0xDA || kind == 0xD9 { break }
+        let len = high_first(file, mut h, at, 2)?
+        if len < 2 { fail Stop.Broken { why: "the length of a part in its head is wrong" } }
+        if kind >= 0xC0 && kind <= 0xCF && kind != 0xC4 && kind != 0xC8 && kind != 0xCC {
+            size = .Some((high_first(file, mut h, at + 5, 2)?, high_first(file, mut h, at + 3, 2)?))
+        }
+        if kind == 0xE1 && is_turned is .None && len >= 8 && has(file, mut h, at + 2, b"Exif\x00")? { is_turned = turned(file, mut h, at + 8, at + len)? }
+        at += len
+    }
+    let .Some((width, height)) = size else { fail Stop.Broken { why: "it has no size before its pixels" } }
+    // The height can also stand behind the pixels.
+    if height == 0 { fail Stop.Unknown }
+    if is_turned ?? false { (height, width) } else { (width, height) }
+}
+
+/// Whether the Exif data between `start` and `end` say that the picture lies on its side. Nothing when they are none.
+priv fn turned(file: std.os.Fd, mut h: Head, start: u64, end: u64) -> Option<bool> needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
+    if start + 8 > end { return .None }
+    let is_low = has(file, mut h, start, b"II\x2a\x00")?
+    if !is_low && !has(file, mut h, start, b"MM\x00\x2a")? { return .None }
+    let list = start + number(file, mut h, start + 4, 4, is_low)?
+    if list + 2 > end { return .Some(false) }
+    let count = number(file, mut h, list, 2, is_low)?
+    for i in 0..count {
+        let entry = list + 2 + i * 12
+        if entry + 12 > end { break }
+        // The orientation, as one number of two bytes.
+        if number(file, mut h, entry, 2, is_low)? != 0x112 { continue }
+        if number(file, mut h, entry + 2, 2, is_low)? != 3 || number(file, mut h, entry + 4, 4, is_low)? != 1 { break }
+        let value = number(file, mut h, entry + 8, 2, is_low)?
+        return .Some(value >= 5 && value <= 8)
+    }
+    .Some(false)
+}
+
+priv fn number(file: std.os.Fd, mut h: Head, at: u64, len: u64, is_low: bool) -> u64 needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
+    if is_low { low_first(file, mut h, at, len)? } else { high_first(file, mut h, at, len)? }
+}
+
+priv fn of_svg(file: std.os.Fd, mut h: Head) -> (u64, u64) needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
+    let len = std.num.min(h.len, SVG_HEAD)
+    need(file, mut h, 0, len)?
+    svg_size(h.bytes.view_of()[0..len], h.len <= SVG_HEAD)?
+}
+
+/// The size that the first element of an SVG file states. Only what stands before it and its attributes are read, and no name in the text is replaced.
+/// `is_whole` says that nothing follows `text`.
+priv fn svg_size(text: [u8], is_whole: bool) -> (u64, u64) fails { Stop } {
+    let end = text.len()
+    // Text in two bytes for each letter, or packed.
+    if std.bytes.find_byte(text, 0, end, 0) < end || std.bytes.starts_with(text, b"\x1f\x8b") { fail Stop.Unknown }
+    let at: u64 = if std.bytes.starts_with(text, b"\xef\xbb\xbf") { 3 } else { 0 }
+    loop {
+        at = after_space(text, at)
+        if at == end { fail cut(is_whole) }
+        if text[at] != '<' { fail Stop.Broken { why: "it does not begin as an SVG file does" } }
+        let rest = text[at..]
+        if std.bytes.starts_with(rest, b"<?") { at = behind(text, at, b"?>", is_whole)? }
+        else if std.bytes.starts_with(rest, b"<!--") { at = behind(text, at + 4, b"-->", is_whole)? }
+        else if std.bytes.starts_with(rest, b"<!") { at = behind_type(text, at + 2, is_whole)? }
+        else { break }
+    }
+    let from = at + 1
+    at = from
+    while at < end && !ends_name(text[at]) { at += 1 }
+    if at == end { fail cut(is_whole) }
+    let name = text[from..at]
+    if !std.bytes.eq(name, b"svg") && !(name.len() > 4 && std.bytes.eq(name[name.len() - 4..], b":svg")) { fail Stop.Broken { why: "its first element is not `svg`" } }
+    let (width, height): (Option<u64>, Option<u64>) = (.None, .None)
+    loop {
+        at = after_space(text, at)
+        if at == end { fail cut(is_whole) }
+        if text[at] == '>' || text[at] == '/' { break }
+        let start = at
+        while at < end && !ends_name(text[at]) { at += 1 }
+        let name = text[start..at]
+        at = after_space(text, at)
+        if at == end { fail cut(is_whole) }
+        if name.len() == 0 || text[at] != '=' { fail Stop.Unknown }
+        at = after_space(text, at + 1)
+        if at == end { fail cut(is_whole) }
+        let quote = text[at]
+        if quote != '"' && quote != '\'' { fail Stop.Unknown }
+        let close = std.bytes.find_byte(text, at + 1, end, quote)
+        if close == end { fail cut(is_whole) }
+        let value = text[at + 1..close]
+        at = close + 1
+        if std.bytes.eq(name, b"width") { width = pixels(value) }
+        if std.bytes.eq(name, b"height") { height = pixels(value) }
+        // A style comes before the attributes.
+        if std.bytes.eq(name, b"style") && (std.bytes.find(value, 0, value.len(), b"width") < value.len() || std.bytes.find(value, 0, value.len(), b"height") < value.len()) { fail Stop.Unknown }
+    }
+    if width is .Some(w) && height is .Some(h) { return (w, h) }
+    fail Stop.Unknown
+}
+
+priv fn cut(is_whole: bool) -> Stop { if is_whole { .Broken { why: "the file ends before its first element does" } } else { .Unknown } }
+
+priv fn after_space(text: [u8], from: u64) -> u64 {
+    let at = from
+    while at < text.len() && std.text.is_ascii_space(text[at]) { at += 1 }
+    at
+}
+
+priv fn ends_name(b: u8) -> bool { std.text.is_ascii_space(b) || b == '=' || b == '>' || b == '/' || b == '"' || b == '\'' || b == '<' }
+
+/// The place behind the next `sign`.
+priv fn behind(text: [u8], from: u64, sign: [u8], is_whole: bool) -> u64 fails { Stop } {
+    let at = std.bytes.find(text, std.num.min(from, text.len()), text.len(), sign)
+    if at == text.len() { fail cut(is_whole) }
+    at + sign.len()
+}
+
+/// The place behind a `<!DOCTYPE`, which can hold definitions in square brackets.
+priv fn behind_type(text: [u8], from: u64, is_whole: bool) -> u64 fails { Stop } {
+    let at = from
+    let is_inside = false
+    while at < text.len() {
+        let b = text[at]
+        if b == '"' || b == '\'' { at = behind(text, at + 1, text[at..at + 1], is_whole)?; continue }
+        if b == '<' && std.bytes.starts_with(text[at..], b"<!--") { at = behind(text, at + 4, b"-->", is_whole)?; continue }
+        if b == '<' && std.bytes.starts_with(text[at..], b"<?") { at = behind(text, at, b"?>", is_whole)?; continue }
+        if b == '[' { is_inside = true }
+        if b == ']' { is_inside = false }
+        at += 1
+        if b == '>' && !is_inside { return at }
+    }
+    fail cut(is_whole)
+}
+
+/// A length such as `120`, `120px` or `4.5cm` in whole pixels. Nothing for one that depends on the page, such as `100%` or `10em`.
+priv fn pixels(value: [u8]) -> Option<u64> {
+    let text = std.text.ascii_lower_str(std.text.from_utf8_lossy(value).trim())
+    let units: Vec<(str, f64)> = [("px", 1.0), ("pt", 4.0 / 3.0), ("pc", 16.0), ("in", 96.0), ("cm", 96.0 / 2.54), ("mm", 96.0 / 25.4), ("", 1.0)]
+    for (unit, factor) in units {
+        if !text.ends_with(unit) { continue }
+        let number = text[0..text.len() - unit.len()].clone()
+        if number.is_empty() || number.len() > 32 { return .None }
+        for b in std.bytes.of_str(number) { if !std.text.is_ascii_digit(b) && b != '.' && b != 'e' && b != '+' && b != '-' { return .None } }
+        let size = (std.num.parse_f64(number) ?? 0.0) * factor
+        // Also false for a number that is none.
+        return if size >= 0.5 && size < 1_000_000_000.0 { .Some((size + 0.5).to_u64()) } else { .None }
+    }
+    .None
+}
