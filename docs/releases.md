@@ -74,8 +74,8 @@ difference, it fails.
 
 ## Publishing a release
 
-The workflows `release` and `pages` have never run. [What can fail](#what-can-fail) names what to look for. The commands need `gh`, logged in as an
-administrator of the repository. GitHub can ask for the right to edit workflows when a release belongs to a commit whose workflows are not those of `main`, so
+The workflows `release` and `pages` passed in their first runs, for version 0.1.0. [What can fail](#what-can-fail) names what to look for. The
+commands need `gh`, logged in as an administrator of the repository. GitHub can ask for the right to edit workflows when a release belongs to a commit whose workflows are not those of `main`, so
 the first command adds it. The others set names that the steps use:
 
 ```sh

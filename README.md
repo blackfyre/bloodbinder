@@ -10,7 +10,7 @@ commands. The program is one file for Linux on x86-64. The [quick start](https:/
 site in the browser with five commands. The [documentation](https://blackfyre.github.io/bloodbinder/) is a site that the program builds itself, from
 [`docs/site`](docs/site/index.md).
 
-What it does, as specified in [`openspec/changes/folder-to-site`](openspec/changes/folder-to-site/proposal.md):
+What it does, as specified in [`openspec/specs`](openspec/specs):
 
 - turns a folder of Markdown into a complete site with one command, without settings or templates;
 - gives it navigation and a light and a dark look, for narrow and wide screens and for the keyboard, without a script in the browser;
@@ -27,7 +27,8 @@ list](https://blackfyre.github.io/bloodbinder/status/), and the [roadmap](docs/r
 | Document | Content |
 |---|---|
 | [docs/roadmap.md](docs/roadmap.md) | Where the project stands, the phases, and what must be true before it is announced |
-| [openspec/changes/folder-to-site](openspec/changes/folder-to-site) | Proposal, design, specifications and tasks of the first release |
+| [openspec/specs](openspec/specs) | The specifications: what Bloodbinder has to do |
+| [openspec/changes/archive/2027-01-01-folder-to-site](openspec/changes/archive/2027-01-01-folder-to-site) | Proposal, design and tasks of the first release |
 | [docs/threats.md](docs/threats.md) | What can go wrong, what prevents it, and which test shows that |
 | [SECURITY.md](SECURITY.md) | How to report a fault privately |
 | [docs/hugo-inventory.md](docs/hugo-inventory.md) | Hugo's features, and which of them we take, change or leave out |
