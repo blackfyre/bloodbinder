@@ -14,7 +14,7 @@ my %allowed = (
     xml   => qr{^packages/highlight/},
 );
 # Our own packages may be used anywhere.
-my %own = map { $_ => 1 } qw(highlight);
+my %own = map { $_ => 1 } qw(highlight bloodbinder);
 
 my $root = shift or die "usage: check-imports.pl FOLDER\n";
 chdir $root or die "error: $root: $!\n";

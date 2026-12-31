@@ -99,3 +99,38 @@ pub fn output_path(address: str) -> str {
     if address.ends_with("/") { path.push("index.html") }
     path
 }
+
+/// The text of a page as finished HTML, with each code block kept as data so that a template can write it.
+pub struct Content {
+    pub parts: Vec<Part>,
+    /// The headings, each with those below it.
+    pub headings: Vec<Heading>,
+}
+
+pub enum Part { Html { html: str }, Code { block: CodeBlock } }
+
+pub struct Heading { pub level: u64, pub id: str, pub text: str, pub headings: Vec<Heading> }
+
+/// `value` is plain text: whoever writes it into a page escapes it.
+@derive(Eq, Show)
+pub struct Attribute { pub name: str, pub value: str }
+
+/// A piece of code with its class. The class is empty for plain text.
+pub struct Token { pub class: str, pub text: str }
+
+pub struct CodeBlock {
+    /// As the page names it, or empty.
+    pub language: str,
+    pub id: str,
+    pub classes: Vec<str>,
+    /// The other attributes, such as `file` and `mark`.
+    pub attributes: Vec<Attribute>,
+    /// Those of `attributes` that may stand in a tag. The others are for templates only.
+    pub html_attributes: Vec<Attribute>,
+    /// Line breaks are `\n`.
+    pub source: str,
+    /// Each line ends with its line break, if it has one. All tokens joined are `source`.
+    pub lines: Vec<Vec<Token>>,
+    /// The line of the file at which the block starts.
+    pub line: u64,
+}

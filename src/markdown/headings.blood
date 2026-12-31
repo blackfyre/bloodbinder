@@ -1,0 +1,37 @@
+/// Identifiers and the table of contents.
+namespace markdown
+
+/// A heading before the identifiers are given out. `slot` holds its attributes.
+priv struct Found { priv level: u64, priv text: str, priv slot: u64 }
+
+/// An identifier from the text of a heading, as GitHub makes it: small letters, a hyphen for each space, and no punctuation.
+priv fn identifier(text: str) -> str {
+    let out = ""
+    for c in bloodbinder.composed(std.text.lower(text.trim())).chars() {
+        let code: u32 = c
+        if code == 45 || code == 95 || std.text.is_alphanumeric(c) || std.text.mark_kind(c) is .Some(_) { out.push_char(c) } else if std.text.is_whitespace(c) { out.push("-") }
+    }
+    if out.is_empty() { "section" } else { out }
+}
+
+/// `base`, or `base-1` and so on when that is taken. `next` remembers where to go on, so that a thousand equal headings are not counted a thousand times.
+priv fn free_identifier(base: str, mut taken: Map<str, bool>, mut next: Map<str, u64>) -> str {
+    let id = base.clone()
+    let n = next.lookup(base) ?? 1
+    while taken.lookup(id) is .Some(_) { id = "$base-$n"; n += 1 }
+    next.insert(base.clone(), n)
+    taken.insert(id.clone(), true)
+    id
+}
+
+/// Puts each heading below the nearest one before it with a smaller level. A level that is skipped gives no entry.
+priv fn nested(list: [pages.Heading], mut at: u64, above: u64) -> Vec<pages.Heading> {
+    let out: Vec<pages.Heading> = []
+    while at < list.len() && list[at].level > above {
+        let h = list[at].clone()
+        at += 1
+        h.headings = nested(list, mut at, h.level)
+        out.push(move h)
+    }
+    out
+}

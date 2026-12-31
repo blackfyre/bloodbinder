@@ -14,6 +14,7 @@ next step. Behaviour is specified in `openspec/`; the specification is authorita
 openspec validate --all --strict
 tools/check.sh          # all of these, and pins, imports and spikes; PART... for some
 ./dev sh tools/chroma.sh  # the table of languages; with a language, the first difference in each of its files
+./dev sh tools/commonmark.sh  # the CommonMark examples; with numbers, the difference in each
 tools/test-tools.sh     # shows that the checks can fail; run it after an edit in tools/
 tools/try-blood.sh      # tries the newest Blood release on a copy
 ```

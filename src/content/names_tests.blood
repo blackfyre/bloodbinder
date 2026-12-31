@@ -9,12 +9,12 @@ test "an address has small letters and hyphens, and a link to it is percent-enco
 
 test "different Unicode forms of a name are one name" {
     // "Első" with marks of their own, a Hangul syllable in parts, and two marks in the order that Unicode does not prefer.
-    assert composed("Elso\u{30B}") == "Első"
-    assert composed("\u{1112}\u{1161}\u{11AB}") == "\u{D55C}"
-    assert composed("a\u{301}\u{323}") == composed("a\u{323}\u{301}")
-    assert composed("a\u{301}\u{323}") == "\u{1EA1}\u{301}"
+    assert bloodbinder.composed("Elso\u{30B}") == "Első"
+    assert bloodbinder.composed("\u{1112}\u{1161}\u{11AB}") == "\u{D55C}"
+    assert bloodbinder.composed("a\u{301}\u{323}") == bloodbinder.composed("a\u{323}\u{301}")
+    assert bloodbinder.composed("a\u{301}\u{323}") == "\u{1EA1}\u{301}"
     // The sign for ångström is another character for the same letter.
-    assert composed("\u{212B}") == "\u{C5}"
+    assert bloodbinder.composed("\u{212B}") == "\u{C5}"
     assert segment("E\u{301}tude") == segment("\u{C9}tude")
     assert segment("\u{130}") == segment("I\u{307}")
 }

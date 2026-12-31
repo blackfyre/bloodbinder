@@ -1,0 +1,133 @@
+/// Fills the places that were left open while the page was written.
+namespace markdown
+
+/// The numbers of footnotes: the notes in their order, the number of each note, and for each reference which one of its note it is.
+priv struct Numbers { priv order: Vec<u64>, priv of_note: Map<u64, u64>, priv uses: Vec<u64>, priv count: Map<u64, u64> }
+
+@derive(Copy)
+priv struct Place { priv kind: u8, priv number: u64, priv start: u64, priv end: u64 }
+
+priv fn find_place(text: [u8], from: u64) -> Option<Place> {
+    let start = std.bytes.find_byte(text, from, text.len(), 0)
+    if start == text.len() { return .None }
+    let i = start + 2
+    let number: u64 = 0
+    while text[i] != 0 { number = number * 10 + (text[i] - 48).to_u64(); i += 1 }
+    .Some(Place { kind: text[start + 1], number, start, end: i + 1 })
+}
+
+/// Gives numbers in the order in which references appear on the page: first those of the text, then those in the notes themselves.
+priv fn count_references(s: State, text: [u8], mut n: Numbers) {
+    let at: u64 = 0
+    while find_place(text, at) is .Some(place) {
+        at = place.end
+        if place.kind != 'N' { continue }
+        let note = s.references[place.number]
+        if n.of_note.lookup(note) is .None { n.order.push(note); n.of_note.insert(note, n.order.len()) }
+        let uses = (n.count.lookup(note) ?? 0) + 1
+        n.count.insert(note, uses)
+        n.uses[place.number] = uses
+    }
+}
+
+priv fn reference_id(number: u64, use_: u64) -> str { if use_ == 1 { "fnref:$number" } else { "fnref:$number:$use_" } }
+
+priv fn finish(mut s: State) -> Rendered {
+    let page = std.mem.take(mut s.out[0])
+    let n = Numbers { order: [], of_note: Map.new<u64, u64>(), uses: [], count: Map.new<u64, u64>() }
+    for _ in 0..s.references.len() { n.uses.push(0) }
+    count_references(s, page.view_of(), mut n)
+    let k: u64 = 0
+    while k < n.order.len() {
+        let html = s.notes[n.order[k]].clone() ?? ""
+        count_references(s, html, mut n)
+        k += 1
+    }
+    for i in 0..s.p.notes.len() {
+        let note = s.p.notes[i]
+        if n.of_note.lookup(i) is .None && s.note_of.lookup(key(note.name)) is .Some(first) && first == i {
+            warn(mut s, line_at(s, note.at), "nothing refers to the footnote `[^${note.name}]`, so it is not shown; expected [^${note.name}] in the text")
+        }
+    }
+    if n.order.len() > 0 {
+        page.push_str("<section class=\"footnotes\" role=\"doc-endnotes\">\n<ol>\n")
+        for k in 1..=n.order.len() {
+            let note = n.order[k - 1]
+            let html = s.notes[note].clone() ?? ""
+            let back = ""
+            for u in 1..=(n.count.lookup(note) ?? 0) {
+                back.push(" <a href=\"#${reference_id(k, u)}\" class=\"footnote-back\" role=\"doc-backlink\">\u{21A9}\u{FE0E}")
+                back.push(if u > 1 { "<sup>$u</sup></a>" } else { "</a>" })
+            }
+            page.push_str("<li id=\"fn:$k\">\n")
+            if html.ends_with("</p>\n") { page.push_str("${html[0..html.len() - 5]}$back</p>\n") } else { page.push_str("$html<p>${back.trim()}</p>\n") }
+            page.push_str("</li>\n")
+        }
+        page.push_str("</ol>\n</section>\n")
+    }
+    let headings = give_identifiers(mut s, n)
+
+    let parts: Vec<pages.Part> = []
+    let html = std.bytes.Bytes.new()
+    let text = page.view_of()
+    let at: u64 = 0
+    while find_place(text, at) is .Some(place) {
+        html.push_bytes(text[at..place.start])
+        at = place.end
+        match place.kind {
+            'A' => {
+                let slot = s.slots[place.number]
+                html.push_str(tag_attributes(slot.id, slot.classes, slot.others))
+            },
+            'N' => {
+                let number = n.of_note.lookup(s.references[place.number]) ?? 0
+                html.push_str("<sup id=\"${reference_id(number, n.uses[place.number])}\"><a href=\"#fn:$number\" class=\"footnote\" role=\"doc-noteref\">$number</a></sup>")
+            },
+            _ => {
+                if !html.is_empty() { parts.push(.Html { html: string(html.view_of()) }) }
+                html.clear()
+                parts.push(.Code { block: finished_code(s, place.number) })
+            },
+        }
+    }
+    html.push_bytes(text[at..])
+    if !html.is_empty() { parts.push(.Html { html: string(html.view_of()) }) }
+    let messages = std.mem.take(mut s.messages)
+    bloodbinder.sort_messages(mut messages)
+    Rendered { content: pages.Content { parts, headings }, messages }
+}
+
+priv fn finished_code(s: State, number: u64) -> pages.CodeBlock {
+    let block = s.codes[number].clone()
+    let slot = s.slots[s.code_slots[number]]
+    block.id = slot.id.clone()
+    block.classes = slot.classes.clone()
+    block.attributes = slot.others.clone()
+    for a in slot.others { if is_for_tag(a.name) { block.html_attributes.push(a.clone()) } }
+    block
+}
+
+/// Makes every identifier of the page different. What an author wrote comes before what is made from headings.
+priv fn give_identifiers(mut s: State, n: Numbers) -> Vec<pages.Heading> {
+    let taken: Map<str, bool> = Map.new<str, bool>()
+    let next: Map<str, u64> = Map.new<str, u64>()
+    for k in 1..=n.order.len() {
+        taken.insert("fn:$k", true)
+        for u in 1..=(n.count.lookup(n.order[k - 1]) ?? 0) { taken.insert(reference_id(k, u), true) }
+    }
+    for i in 0..s.slots.len() {
+        let id = s.slots[i].id.clone()
+        if id.is_empty() { continue }
+        if taken.lookup(id) is .Some(_) {
+            warn(mut s, s.slots[i].line, "the identifier `$id` is already used on this page; expected another one. It is left out here")
+            s.slots[i].id = ""
+        } else { taken.insert(id, true) }
+    }
+    let list: Vec<pages.Heading> = []
+    for h in s.headings {
+        if s.slots[h.slot].id.is_empty() { s.slots[h.slot].id = free_identifier(identifier(h.text), mut taken, mut next) }
+        if h.level > 0 { list.push(pages.Heading { level: h.level, id: s.slots[h.slot].id.clone(), text: h.text.clone(), headings: [] }) }
+    }
+    let at: u64 = 0
+    nested(list, mut at, 0)
+}

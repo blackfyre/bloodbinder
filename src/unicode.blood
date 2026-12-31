@@ -1,0 +1,46 @@
+/// Names and headings are compared in one form, whatever program or system stored them.
+namespace bloodbinder
+
+/// `text` in Unicode's composed form (NFC). Some systems store "é" as one character and some as "e" with a mark; both are the same name.
+pub fn composed(text: str) -> str {
+    let whole: Vec<u32> = []
+    for c in text.chars() { push_decomposed(mut whole, c) }
+    for i in 1..whole.len() {
+        let c = whole[i]
+        let class = class_of(c)
+        if class == 0 { continue }
+        let at = i
+        while at > 0 && class_of(whole[at - 1]) > class { whole[at] = whole[at - 1]; at -= 1 }
+        whole[at] = c
+    }
+    let out: Vec<u32> = []
+    let starter: Option<u64> = .None
+    let previous: u8 = 0
+    for c in whole {
+        let class = class_of(c)
+        if starter is .Some(at) && (previous == 0 || previous < class) {
+            if std.text.compose(std.text.Char(out[at]), std.text.Char(c)) is .Some(joined) {
+                let code: u32 = joined
+                out[at] = code
+                continue
+            }
+        }
+        if class == 0 { starter = .Some(out.len()) }
+        out.push(c)
+        previous = class
+    }
+    let result = ""
+    for c in out { result.push_scalar(c) }
+    result
+}
+
+priv fn class_of(c: u32) -> u8 { std.text.combining_class(std.text.Char(c)) }
+
+/// Adds `c` without its marks, then each mark.
+pub fn push_decomposed(mut out: Vec<u32>, c: u32) {
+    match std.text.decompose(std.text.Char(c)) {
+        .None => out.push(c),
+        .Some(.Single(a)) => push_decomposed(mut out, a),
+        .Some(.Pair(a, b)) => { push_decomposed(mut out, a); push_decomposed(mut out, b) },
+    }
+}

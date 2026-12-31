@@ -1,4 +1,4 @@
 Workspace {
-    members: [".", "packages/highlight", "tools/chroma"]
+    members: [".", "packages/highlight", "tools/chroma", "tools/commonmark"]
     toolchain: "0.0.28"
 }
