@@ -12,7 +12,8 @@ come from grammar files in the XML format of [Chroma](https://github.com/alectho
 
 ## State
 
-There is no release yet: the version is 0.0.0, there is no tag, and names can still change. To try it, name a commit, as the example does. Tested with
+The package comes with the tags of Bloodbinder, the first of which is `v0.1.0`. Its own version is still 0.0.0: names can change. To use it, name a commit, as the
+example does, or write `tag: "v0.1.0"` in place of `rev`. Tested with
 Blood 0.0.28 on Linux x86-64. Blood's own packages always have the version of the compiler, so another Blood version may refuse this package.
 
 ## Example

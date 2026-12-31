@@ -1,10 +1,11 @@
 # Publishes the documentation in docs/site at the address in its settings, with GitHub Pages. It starts when a release is published, and by hand on main.
+# A pre-release does not start it, so that the documentation stays that of the last release. When a pre-release becomes a release, it starts.
 # docs/releases.md says what has to be set in the repository before the first time.
 name: pages
 
 on:
   release:
-    types: [published]
+    types: [released]
   workflow_dispatch:
 
 permissions: {}

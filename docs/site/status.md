@@ -4,7 +4,7 @@ weight: 10
 ---
 # What works and what does not yet
 
-This is the state of the first release, which is not out yet.
+This is the state of version 0.1.0, the first release.
 
 > [!WARNING]
 > Bloodbinder is written in [Blood](https://github.com/anomalyco/blood), a language in early pre-alpha. Blood promises no compatibility before its
@@ -37,7 +37,7 @@ Search in the site, mathematics, diagrams made from text, and themes as packages
 ## Where it runs
 
 - **Linux on x86-64.** The program is one file and needs nothing else. It is tried in bare images of Debian 13 and Alpine.
-- **Not on macOS and Windows.** The release also has a container image, but nobody has tried it there.
+- **Not on macOS and Windows.** The release also has a file with a container image, but nobody has tried it there.
 - **Not on ARM processors.** There is no such program yet.
 
 ## What was not tried

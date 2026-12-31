@@ -40,6 +40,10 @@ The project's documentation site SHALL be built by the program from the same com
 - **WHEN** a release is published
 - **THEN** the documentation of the same commit is published at the `base_url` in its settings, and nothing is published for a commit without a release unless the maintainer starts it
 
+#### Scenario: Pre-release
+- **WHEN** a pre-release is published
+- **THEN** the published documentation stays as it is, until the pre-release becomes a release
+
 ### Requirement: Honest status
 The documentation SHALL list what the present version does and does not do, and SHALL state that it depends on a pre-alpha language.
 

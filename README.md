@@ -5,28 +5,23 @@ A static site generator written in [Blood](https://github.com/anomalyco/blood), 
 
 ## Status
 
-**Nothing is released yet, but the program builds sites.** `bloodbinder build FOLDER` turns a folder of Markdown into a complete site, and
-`bloodbinder help` names all commands. The documentation is in [`docs/site`](docs/site/index.md) and starts with a [quick
-start](docs/site/quick-start.md). It is a site that the program builds itself, and goes to
-https://blackfyre.github.io/bloodbinder/ with the first release. The highlighting engine in
-`packages/highlight` is measured against Chroma's test files, and the built-in look is checked in a browser with an accessibility checker.
+**Version 0.1.0 is the first release.** `bloodbinder build FOLDER` turns a folder of Markdown into a complete site, and `bloodbinder help` names all
+commands. The program is one file for Linux on x86-64. The [quick start](https://blackfyre.github.io/bloodbinder/quick-start/) goes from the download to a
+site in the browser with five commands. The [documentation](https://blackfyre.github.io/bloodbinder/) is a site that the program builds itself, from
+[`docs/site`](docs/site/index.md).
 
-To try it on Linux x86-64 with Podman, from a copy of this repository:
+What it does, as specified in [`openspec/changes/folder-to-site`](openspec/changes/folder-to-site/proposal.md):
 
-```sh
-tools/release.sh
-out/release/bloodbinder-linux-x86_64 build FOLDER
-```
+- turns a folder of Markdown into a complete site with one command, without settings or templates;
+- gives it navigation and a light and a dark look, for narrow and wide screens and for the keyboard, without a script in the browser;
+- reads CommonMark with tables, footnotes, alerts and attributes, and stops when a link between pages leads nowhere;
+- highlights code in 241 languages, and keeps the same line structure for languages that it does not know;
+- takes a new language as a grammar file, other colours as a theme file, and changed pages as template files, without a rebuild;
+- changes only its own files in the output folder, and leaves the old site as it was when a page has an error.
 
-What the first release does, as specified in
-[`openspec/changes/folder-to-site`](openspec/changes/folder-to-site/proposal.md):
-
-- turn a folder of Markdown into a complete, good-looking site with one command and no configuration;
-- highlight code without a script in the browser, in light and dark, and keep the same line structure for languages it does not know;
-- take a new language as a grammar file, and changed pages as template files, without a rebuild.
-
-What it will not do yet: extensions as programs or scripts (they come directly after it), feeds, tags, image processing, several
-languages, a preview server. The [roadmap](docs/roadmap.md) has the order.
+What it does not do yet: extensions as programs or scripts (they come next), feeds, tags, image processing, several languages in one site, a preview
+server. It does not run on ARM processors, and nobody has tried it on macOS or Windows. The documentation has [the whole
+list](https://blackfyre.github.io/bloodbinder/status/), and the [roadmap](docs/roadmap.md) the order.
 
 | Document | Content |
 |---|---|
@@ -41,7 +36,7 @@ languages, a preview server. The [roadmap](docs/roadmap.md) has the order.
 | [docs/commonmark.md](docs/commonmark.md) | The CommonMark examples, and each one whose result differs on purpose |
 | [docs/blood-releases.md](docs/blood-releases.md) | How a new Blood release is tried, and what follows from the result |
 | [docs/measurements.md](docs/measurements.md) | How long a build takes and how much memory it needs, and how to repeat the measurement |
-| [docs/releases.md](docs/releases.md) | The files that a release will have, how they are made and what is checked |
+| [docs/releases.md](docs/releases.md) | The files of a release, what is checked, and the steps to publish one |
 | [spikes/README.md](spikes/README.md) | Feasibility trials with their measured results |
 
 Blood is early pre-alpha. Its own README says that it has no backward compatibility before 1.0, that its ownership checker has

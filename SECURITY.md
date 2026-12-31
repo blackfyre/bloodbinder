@@ -21,7 +21,7 @@ If you do not know which of the two is at fault, report it here.
 
 ## Versions that get corrections
 
-None is released yet. Until the first release, corrections go to the branch `main` only. This section will name versions once there are some.
+Only the newest release, which is 0.1.x at present. A correction goes to the branch `main` and comes out with a new version. Older versions get none.
 
 ## What counts
 

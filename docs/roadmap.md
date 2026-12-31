@@ -8,9 +8,9 @@ gets its own OpenSpec change when it begins.
 
 | | |
 |---|---|
-| Done | Inventory, five feasibility trials, build environment, specification of phase 1, workspace, checks, trial of Blood releases, highlighting engine measured against Chroma's test files, reading a content folder, Markdown to HTML with checked links, code blocks with grammars and theme of the site, template language, the data and choice of templates, the built-in templates and style, the commands `build`, `explain`, `licences` and `version`, and the documentation site with a quick start that a check runs |
-| Next | Task 7.6, README and this page brought to the state reached, in [`openspec/changes/folder-to-site/tasks.md`](../openspec/changes/folder-to-site/tasks.md) |
-| Not yet there | A release, and the documentation site on the web |
+| Done | Phase 1 with version 0.1.0: a program that makes a site from a folder of Markdown, a container image as a file, and the [documentation](https://blackfyre.github.io/bloodbinder/) on the web. [What works and what does not yet](site/status.md) has the details |
+| Next | Phase 2, [extensions](#2-extensions). It begins with an OpenSpec change of its own |
+| Not yet there | Two of the points that must be true [before the project is announced](#when-people-can-try-it) |
 | Automatic | The workflow `check` for every pull request and for main. The workflow `blood-newest` for a daily trial of Blood releases. Its first run, started by hand on 31 December 2026, passed with Blood 0.0.28 |
 
 Somebody who takes over reads `README.md`, this page, then `proposal.md` and `design.md` of the change. The maintainer has confirmed
@@ -34,7 +34,7 @@ and all 25 minimum languages have a grammar and pass their test files, see
 
 ```mermaid
 flowchart LR
-  p1[1 First release]:::focus --> p2[2 Extensions]
+  p1[1 First release, done]:::done --> p2[2 Extensions, next]:::focus
   p1 --> p3[3 Blog]
   p2 --> p3
   p2 --> p4[4 Assets and images]
@@ -43,6 +43,7 @@ flowchart LR
   p4 --> p7[7 First user moves]
   p5 --> p7
   p6 --> p7
+  classDef done fill:#d1f5d8,stroke:#1a7f37,color:#0a2e14
   classDef focus fill:#ffe8a3,stroke:#9a6700,color:#1a1a1a,stroke-width:3px
 ```
 
@@ -55,8 +56,8 @@ places. Phase 6 can move forward if people ask for a preview server first.
 
 - **Result:** a person downloads one file, runs `bloodbinder build notes`, and opens a site with navigation, light and dark look and
   highlighted code. The documentation site is made this way.
+- **State:** done with version 0.1.0
 - **Depends on:** nothing
-- **Main risk:** the amount of work. Highlighting, the risk named here before, is measured
 - **Size:** large
 - **Change:** `folder-to-site`
 
@@ -76,7 +77,7 @@ places. Phase 6 can move forward if people ask for a preview server first.
 - **Main risk:** an interface that is fixed too early. It stays marked as experimental until phase 4 uses it for a real task
 - **Size:** medium
 
-Extensions are not in the first release for the same reason: the shape of pages and code blocks should have survived one real site first.
+Extensions were not in the first release for the same reason: the shape of pages and code blocks should have survived one real site first.
 Grammar files and templates already load without a rebuild in phase 1.
 
 ### 3. Blog
@@ -139,14 +140,14 @@ macOS and ARM. The inventory marks these as *later*. Extensions may make some of
 
 The project is announced when all of these are true, not before:
 
-1. **Install:** one program file for Linux x86-64 and a container image, both with checksums, on the repository's release page. That the program
-   builds a site in bare Debian 13 and Alpine images is tested; nothing is released yet.
+1. **Install:** one program file for Linux x86-64 and a container image, both with checksums, on the repository's release page. *True with version 0.1.0.* The image
+   is a file there and in no registry. That the program builds a site in bare Debian 13 and Alpine images is tested.
 2. **Platforms are stated honestly:** Linux x86-64 at first. macOS and Windows users can use the container; this must be tried on both before
-   we say so. Building from source needs Podman.
+   we say so. Building from source needs Podman. *Open: nobody has tried the image on macOS or Windows, and the documentation says so.*
 3. **Quick start from nothing:** no more than five commands from an empty system to a site in the browser. A check runs exactly these
-   commands in a bare image, and one person who does not know the project has followed them without help.
-4. **Documentation site online**, built by the released program, with a page on what does not work yet.
-5. **Blood's state is named:** pre-alpha, no promise of compatibility, known gaps in its ownership checker.
-6. **The daily trial of Blood releases has run** in the published repository at least once with success.
+   commands in a bare image, and one person who does not know the project has followed them without help. *Open: the check runs; no such person has followed them.*
+4. **Documentation site online**, built from the commit of the release by its own program, with a page on what does not work yet. *True with version 0.1.0.*
+5. **Blood's state is named:** pre-alpha, no promise of compatibility, known gaps in its ownership checker. *True.*
+6. **The daily trial of Blood releases has run** in the published repository at least once with success. *True.*
 
-Publishing, hosting and announcing need the maintainer's word. Points 1, 3 and 4 are tasks of the first change.
+Publishing, hosting and announcing need the maintainer's word.
