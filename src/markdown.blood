@@ -76,3 +76,18 @@ pub fn first_heading(body: str) -> Option<str> {
     }
     if title is .Some(t) && !t.is_empty() { .Some(t.clone()) } else { .None }
 }
+
+/// The lines of `body` that hold code or HTML, as the first and the last of each block. They count from 0.
+pub fn literal_lines(body: str) -> Vec<(u64, u64)> {
+    let p = prepare(body)
+    let s = state(p, "", 0, Options { })
+    let out: Vec<(u64, u64)> = []
+    md.parse_events(p.text, .Gfm) { batch, mut _ =>
+        for i in 0..batch.events.len {
+            if !(batch.events[i] is .Code { .. } | .Raw { .. }) { continue }
+            let span = batch.sources[i]
+            out.push((line_at(s, span.start), line_at(s, std.num.max(span.start + 1, span.end) - 1)))
+        }
+    }
+    out
+}

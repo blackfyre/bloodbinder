@@ -267,8 +267,49 @@ test "no form of front matter publishes a draft in silence" {
 test "text that only resembles front matter stays text" {
     for text in [
         "----\nText\n", "----\n\nText with a colon: here\n\n----\n", "--\n", "-- a\n", "- - -\n\n# Title\n", "***\n\ndate: 3 May\n", "***\ntitle: T\n***\n", "Title: a story\n\nText\n", "Note: this\n---\nText\n", "Title: a story\n==============\n", "Title: a story\n--------------\n",
-        "Date: 3 May\nand more words\n---\n", "\u{2014} said Ann\nurl: no\nmore\n", "```yaml\n---\ndraft: true\n---\n```\n", "# Title\n\nText\n\ndraft: true\n", "# Title\n\n## Part\n\n1. One\n   draft: true\n", "Text\n---\ndraft: true\n---\n", "- draft: true\n", "a: b\n\nc", "<!-- draft: true",
+        "Date: 3 May\nand more words\n---\n", "\u{2014} said Ann\nurl: no\nmore\n", "```yaml\n---\ndraft: true\n---\n```\n", "# Title\n\nText\n\ndraft: true\n", "# Title\n\n## Part\n\n1. One\n   draft: true\n", "- draft: true\n", "a: b\n\nc", "<!-- draft: true",
         "----\n# Title\n\ntitle: T\n", "Drafts: true\n\nText", "Date: 3 May 2026\n\n# Minutes\n\n- One\n- Two\n\n---\n\nMore", "Date: 3 May 2026\n\n---\n\nText", "Description: what it does\n---\nText", "Note: see\n\n```\ndraft: true\n```\n", "Note: see\n\n    draft: true\n",
         "The draft: true or not\n", "url: x\ntext\n---\n", "Draft: version one\n\nText", "Draft: yes, it is one\n", "----\nDate: 3 May\nDear Ann,\n",
+    ] { assert "$text ${said(text)}" == "$text " }
+}
+
+test "a draft below `params` in YAML is a warning" {
+    let why = "`draft` is below `params`, so it is a key of your own and not the key `draft`; expected the key beside `params`, not further to the right. If it is a key of your own, give it another name"
+    for (text, line) in [
+        ("---\nparams:\n  author: Ann\n  draft: true\n---\n", 4u64), ("---\ntitle: T\nparams:\n\n  # note\n  \"draft\": true\n  tags:\n  - a\nweight: 1\n---\n", 6), ("\n---\n  params: # own\n      draft: false\n---\n", 4),
+        ("---\nparams: &all\n  draft: true\n---\n", 3), ("---\nparams:\n  a: |\n    draft: x\n  draft: true\n---\n", 5), ("---\nparams:\n\tdraft: true\n---\n", 0), ("---\nparams: # {own}\n  draft: true\n---\n", 3),
+    ] {
+        // What the package refuses is an error already.
+        if line == 0 { assert said(text).contains("error: ") } else { assert "$text ${said(text)}" == "$text a.md:$line: warning: $why\n" }
+    }
+    // The author knows both, the key is deeper, or the braces show where it is, as in TOML.
+    for text in ["---\ndraft: false\nparams:\n  draft: true\n---\n", "---\nparams:\n  a:\n    draft: true\n---\n", "---\nparams: {draft: true}\n---\n", "---\nparams:\n  {draft: true}\n---\n", "---\nparams:\n  drafts: true\n---\n"] {
+        assert "$text ${said(text)}" == "$text "
+    }
+}
+
+test "a draft behind other text is not published in silence" {
+    let why = "this line looks like front matter behind other text"
+    for (text, line) in [
+        ("# Plan\n---\ndraft: true\n---\nsecret", 3u64), ("# Plan\n\n---\ntitle: T\ndraft: true\n---\nsecret", 5), ("Text\n---\ndraft: true\n---\n", 3), ("Text\n\n+++\ntitle = 'T'\n\ndraft = true\n+++\n", 6),
+        ("# Plan\r\n---\r\ndraft: true\r\n---\r\n", 3), ("# Plan\n----\nszerz\u{151}: Ann\ntags:\n  - a\n- b\n# c\nDraft: Yes\n----\n", 8), ("# Plan\n---yaml\n\ndraft: true\n---\n", 4), ("# Plan\n---\n{\n\"draft\": true\n}\n---\n", 4),
+        ("Text\n\n---\n\nMore\n\n---\ndraft: true\n---\n", 8), ("```\ncode\n```\n---\ndraft: true\n---\n", 5), ("- ```\n  code\n\nText\n\n---\ndraft: true\n---\n", 7), ("\u{FEFF}# Plan\n\n---\ndraft: true\n---\n", 4), ("---\n---\n# Plan\n---\ndraft: true\n---\n", 5),
+        // All that TOML can have at the start of a line.
+        ("# T\n\n+++\ntitle = 'X'\ntags = [\n'a',\n]\ndraft = true\n+++\n", 8), ("# T\n+++\ndescription = '''\nlong words\n'''\ndraft = true\n+++\n", 6), ("# T\n+++\na = \"\"\"b\"\"\"\nc = \"\"\"\nd\n\ne\"\"\"\nf = [\n1,\n[2]]\ndraft = true\n+++\n", 11),
+        // Without the second line.
+        ("# Plan\n---\ntitle: T\ndraft: true\n\nsecret", 4), ("Text\n\n---\ndraft: true\nsecret", 4),
+    ] { assert "$text ${said(text).split(", but").len()} ${said(text).split(" behind").len()}" == "$text 2 2" && said(text).starts_with("a.md:$line: error: $why, but it would be published as text, and the page with it; expected front matter at the start of the file.") }
+    for (text, line) in [("# Plan\n---\ntitle: T\n---\nText", 3u64), ("Text\n\n+++\nauthor = 'Ann'\nweight = 1\n+++\n", 5), ("# A\n---\nslug: a\n---\n\n# B\n---\nslug: b\n---\n", 3), ("# A\n+++\ntitle = 'T'\n[params]\nx = 1\n+++\n", 3)] {
+        assert "$text ${said(text)}" == "$text a.md:$line: warning: $why, so it is published as text; expected front matter at the start of the file. For a horizontal line above words such as these, write `***`\n"
+    }
+}
+
+test "text between horizontal lines stays text" {
+    for text in [
+        "# T\n\nText\n\n---\n\nMore: this\n\n---\n\nEnd\n", "# T\n\n---\n\nupdated: 3 May\n\n---\n", "# T\n\n---\nNote: this\n---\n", "Status\n------\nDraft: yes\nOwner: Ann\n\nHistory\n-------\n", "# T\n\n---\n\nDraft: yes\n\nText\n", "# T\n\n---\nDraft: yes, it is one\n---\n",
+        "# T\n\n***\ndraft: true\n***\n", "# T\n\n```yaml\n---\ndraft: true\n---\n```\n", "# T\n\n- One:\n\n  ~~~\n  ---\n  draft: true\n  ---\n  ~~~\n", "# T\n\n    ---\n    draft: true\n    ---\n", "# T\n\n<!--\n---\ndraft: true\n---\n-->\n", "> ---\n> draft: true\n> ---\n",
+        "# T\n\n---\n\n```\ndraft: true\n```\n\n---\n", "a | b\n--- | ---\ndraft: true | x\n", "# T\n\n-- said Ann\ndraft: true\n", "# T\n\n---\nTitle: a story\n---\n", "# T\n\n+++\na = '''\ndraft = true\n'''\n+++\n",
+        // A page with front matter of its own has said what it is.
+        "---\ntitle: T\n---\n# T\n---\ndraft: true\n---\n",
     ] { assert "$text ${said(text)}" == "$text " }
 }

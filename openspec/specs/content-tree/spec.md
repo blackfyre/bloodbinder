@@ -91,15 +91,35 @@ that are read. A line that makes a page a draft SHALL be such an error whatever 
 - **THEN** its front matter is read as with other line ends
 
 #### Scenario: Key below the author's own keys
-- **WHEN** front matter in TOML has `draft = true` below the line `[params]` and no `draft` above it
+- **WHEN** front matter in TOML has `draft = true` below the line `[params]`, or front matter in YAML has `draft: true` one step below `params:`, and there is no `draft` outside `params`, and `params` is not written in braces
 - **THEN** the build gives a warning with the file and the line
 
+### Requirement: Front matter behind other text
+In a page without front matter of its own, a line that makes a draft SHALL be an error with file and line also behind other text, when it stands between two lines such as `---` with nothing but data, or in the
+lines directly below one such line that does not underline a heading. Other known keys directly between two lines `---`, or two lines `+++`, SHALL give a warning.
+
+#### Scenario: Draft behind a heading or other text
+- **WHEN** a file begins with `# Plan`, and `draft: true` between two lines `---` follows
+- **THEN** the build fails and the message has the line of `draft: true` and says that front matter stands at the start of the file
+
+#### Scenario: Other keys behind a heading or other text
+- **WHEN** a file begins with `# Plan`, and lines `---` directly before and behind keys such as `title: Plan` follow, without one that makes a draft
+- **THEN** the build gives a warning with the line of the first known key, and the lines stay text
+
 ### Requirement: Text that resembles front matter
-Known keys other than a line that makes a draft SHALL be taken for front matter only between two lines such as `----`, or when at least two keys stand directly before a line `---`. A page SHALL be able to begin
-with a horizontal line, written as `***`, and with any other text.
+At the start of a page, known keys other than a line that makes a draft SHALL be taken for front matter only between two lines such as `----`, or when at least two keys stand directly before a line `---`. A page
+SHALL be able to begin with a horizontal line, written as `***`, and with any other text.
 
 #### Scenario: Text with a colon
 - **WHEN** a page without `draft: true` begins with one line such as `Date: 3 May 2026`, and a line `---` follows directly or later
+- **THEN** it is text, and no message is given
+
+#### Scenario: Example of front matter
+- **WHEN** a code block, a quote or a comment holds `draft: true` between two lines `---`
+- **THEN** it is text, and no message is given
+
+#### Scenario: Line about a draft in the text
+- **WHEN** a line `draft: true` stands in the text behind a heading, without a line such as `---` around it
 - **THEN** it is text, and no message is given
 
 #### Scenario: Text that begins with a brace
