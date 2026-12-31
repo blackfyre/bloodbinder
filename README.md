@@ -25,6 +25,8 @@ languages, a preview server. The [roadmap](docs/roadmap.md) has the order.
 |---|---|
 | [docs/roadmap.md](docs/roadmap.md) | Where the project stands, the phases, and what must be true before it is announced |
 | [openspec/changes/folder-to-site](openspec/changes/folder-to-site) | Proposal, design, specifications and tasks of the first release |
+| [docs/threats.md](docs/threats.md) | What can go wrong, what prevents it, and which test shows that |
+| [SECURITY.md](SECURITY.md) | How to report a fault privately |
 | [docs/hugo-inventory.md](docs/hugo-inventory.md) | Hugo's features, and which of them we take, change or leave out |
 | [docs/existing-work.md](docs/existing-work.md) | Site generators and libraries that already exist in Blood |
 | [packages/highlight](packages/highlight/README.md) | The highlighter as a package for other Blood programs, with an example |
@@ -47,8 +49,8 @@ and the pinned Blood release, checks the release's SHA-256, and runs a command i
 ./dev blood build -o out/bloodbinder
 ```
 
-`tools/check.sh` runs all checks that a change has to pass; it also needs Perl, and OpenSpec 2.4.1. The same checks run on GitHub for
-every push. A daily job tries new Blood releases, see [docs/blood-releases.md](docs/blood-releases.md).
+`tools/check.sh` runs all checks that a change has to pass; it also needs Perl, and OpenSpec 2.5.0 with Node.js 22.20 or newer. The same
+checks run on GitHub for every push. A daily job tries new Blood releases, see [docs/blood-releases.md](docs/blood-releases.md).
 
 The first run of `./dev` downloads packages and builds the image, which takes about 1.2 GB. The compiler cache stays in the Podman
 volume `bloodbinder-dev-cache`. To remove both:

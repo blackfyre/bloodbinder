@@ -5,7 +5,7 @@ next step. Behaviour is specified in `openspec/`; the specification is authorita
 
 ## Commands
 
-`./dev` provides the pinned Blood toolchain in a container. OpenSpec (2.4.1 was used) runs outside it:
+`./dev` provides the pinned Blood toolchain in a container. OpenSpec (2.5.0 was used, with Node.js 22.20 or newer) runs outside it:
 
 ```sh
 ./dev blood check       # types and ownership
@@ -36,6 +36,7 @@ Run `tools/check.sh` before a commit.
   breaking Blood release touches few files. The list is in `tools/check-imports.pl`.
 - **Text is never lost.** For any input, a code block's output with its tags removed equals its source. The trial
   `spikes/run.sh` checks samples, and `tools/check.sh random` checks random text in all shipped languages. Do not weaken them.
+- **A new way in or out needs its threats.** A change that reads or writes something new, or takes input from a new place, updates `docs/threats.md`.
 - **Errors name the file and line** and what was expected. Never write an empty or partial page in place of an error.
 - **No grammar without its origin.** `packages/grammars/origins.tsv` names origin, licence and notices of each file. Chroma's files stay unchanged.
 - **No code from Hugo or its documentation.** Hugo is Apache-2.0. Take ideas and behaviour, not text.

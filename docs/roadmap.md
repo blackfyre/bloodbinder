@@ -65,6 +65,13 @@ places. Phase 6 can move forward if people ask for a preview server first.
 - **Result:** a site adds a template function in Lua and a content source in another language, and both work with the released program.
   A template file changes how one Markdown element looks. An example of each is in the documentation.
 - **Contains:** the interface and its schemas, granted access, both forms, templates per Markdown element, shortcodes, checks and build steps
+- **Rules for the interface:**
+  - one small interface for each kind of extension, and none that covers everything
+  - one shared set of tests for each kind, which every extension of that kind must pass
+  - a name that is unknown or used twice stops the build
+  - messages have a schema, and a check says whether a change to it is compatible with the last release
+  - a failure has a category and not only a text
+- **Threats** that the design must answer are listed in [threats.md](threats.md#extensions-phase-2)
 - **Depends on:** phase 1, because the interface publishes its data model
 - **Main risk:** an interface that is fixed too early. It stays marked as experimental until phase 4 uses it for a real task
 - **Size:** medium
@@ -75,7 +82,11 @@ Grammar files and templates already load without a rebuild in phase 1.
 ### 3. Blog
 
 - **Result:** a blog with tags, pages of posts, a full-text feed, a sitemap and related posts passes a feed validator and a link check.
-- **Contains:** taxonomies, pagination, feeds, further output formats, data files, menus, summaries, aliases, address patterns, publication dates
+- **Contains:** taxonomies, pagination, feeds, further output formats, data files, menus, summaries, aliases, address patterns, publication dates,
+  structured data for articles
+- **Feeds:** an entry keeps its identifier when the address of its page changes
+- **Sitemap:** it takes the date from `updated` and lists only official addresses
+- **Plain Markdown:** a page can also be published as plain Markdown, when a site asks for it
 - **Depends on:** phase 1, and phase 2 for shortcodes in feeds and for output formats made by extensions
 - **Main risk:** many small rules that existing sites rely on, such as addresses and feed identifiers
 - **Size:** large
@@ -83,7 +94,9 @@ Grammar files and templates already load without a rebuild in phase 1.
 ### 4. Assets and images
 
 - **Result:** a page with large photographs is published with smaller copies in several widths, and style sheets have hashes in their names.
-- **Contains:** hashes, joining and minifying, resizing and cropping, WebP, a cache, calls to outside bundlers
+- **Contains:** hashes, joining and minifying, resizing and cropping, WebP, a cache, calls to outside bundlers, preview pictures for links with
+  their alternative text
+- **Cache:** it says what each entry is made from and when an entry is out of date, and it can always be deleted
 - **Depends on:** phase 2 for outside programs
 - **Main risk:** Blood writes no lossy WebP. In the trial, lossless files were 9.0 times as large. An outside encoder is needed, or JPEG
 - **Size:** large
@@ -91,6 +104,7 @@ Grammar files and templates already load without a rebuild in phase 1.
 ### 5. Languages
 
 - **Result:** one site in three languages, with links between translations, translated texts of the look and a feed for each language.
+- **Names and links:** each language is listed under its own name. The links between translations include the page itself and a default
 - **Depends on:** phase 3
 - **Main risk:** dates and numbers for each language. Whether Blood has the data was not checked
 - **Size:** medium

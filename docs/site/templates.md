@@ -388,12 +388,12 @@ A date is written as `2026-12-31`, or with its time as `2027-01-05T18:05:00+01:0
 
 ```jinja
 <time datetime="{{ page.date }}">{{ page.date | date("%d/%m/%Y") }}</time>
-<time datetime="{{ page.updated }}">{{ page.updated | date("%Y. %-m. %-d. %H:%M") }}</time>
+<time datetime="{{ page.updated }}">{{ page.updated | date("%Y. %-m. %-d.") }}</time>
 ```
 
 ```html
 <time datetime="2026-12-31">31/12/2026</time>
-<time datetime="2027-01-05T18:05:00+01:00">2027. 1. 5. 18:05</time>
+<time datetime="2027-01-05T18:05:00+01:00">2027. 1. 5.</time>
 ```
 
 | Code | Writes |
@@ -406,9 +406,25 @@ A date is written as `2026-12-31`, or with its time as `2027-01-05T18:05:00+01:0
 | `%%` | a percent sign |
 
 The codes are those of `strftime` in Python and other languages. Codes for names of months and days, such as `%B`, are an error, because the names
-depend on the language. A date without a time counts as the start of that day in UTC, and a time is shown in the zone in which it was written.
+depend on the language. A time is shown in the zone in which it was written.
 
-Dates among your own keys are dates in TOML and text in YAML. The filter `date` takes dates only.
+A date such as `2026-12-31` has no time, so the codes for hour, minute, second and time zone are an error for it. When a template gets both
+kinds of date, ask with the filter `has_time`:
+
+```jinja
+{% for day in [page.date, page.updated] %}
+<p>{{ day | date("%d/%m/%Y") }}{% if day | has_time %} at {{ day | date("%H:%M") }}{% endif %}</p>
+{%- endfor %}
+```
+
+```html
+<p>31/12/2026</p>
+<p>05/01/2027 at 18:05</p>
+```
+
+Where dates are compared or sorted, one without a time counts as the start of its day in UTC.
+
+Dates among your own keys are dates in TOML and text in YAML. The filters `date` and `has_time` take dates only.
 
 ### Lines of code with numbers
 
@@ -445,6 +461,7 @@ A filter changes a value: `{{ value | filter }}`. Several work from left to righ
 | `date` | writes a date in a form of yours | `{{ page.date \| date("%d.%m.%Y") }}` | `31.12.2026` |
 | `default` | gives a value in place of a missing or empty one. With `true` as second argument it also replaces an empty text, an empty list, 0 and `false` | `{{ page.params.author \| default("nobody") }}` | `nobody` |
 | `first` | the first item of a list | `{{ page.params.tags \| first }}` | `linux` |
+| `has_time` | whether a date has a time | `{{ page.date \| has_time }}` | `false` |
 | `join` | joins a list to one text, with an optional text between the items | `{{ page.params.tags \| join(", ") }}` | `linux, tools` |
 | `json` | writes a value for a script | `{{ [1, true, none] \| json }}` | `[1,true,null]` |
 | `last` | the last item of a list | `{{ page.params.tags \| last }}` | `tools` |
