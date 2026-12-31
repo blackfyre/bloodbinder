@@ -1,8 +1,20 @@
 #!/bin/sh
 # Shows that the checks can fail: makes one deliberate mistake at a time in a copy of the project and expects the right part of
 # tools/check.sh to refuse it with the right message. Then does the same for the scripts that follow Blood's releases.
+# tools/test-tools.sh GROUP... runs only some groups of cases, --list prints their names.
 # shellcheck disable=SC2059,SC2329 # the text to print holds the line breaks; functions are called by name
 set -eu
+# Each group with the number of its cases, written down so that a case that never ran is noticed.
+groups='sources:22 build:6 highlight:11 text:6 built_in:16 release:19 look:9 trial:23'
+names=$(for group in $groups; do printf '%s ' "${group%:*}"; done)
+[ "${1:-}" != --list ] || { echo "$names"; exit 0; }
+# shellcheck disable=SC2086 # one word per group
+[ $# -gt 0 ] || set -- $names
+for group; do
+  case " $names" in *" $group "*) ;; *) echo "unknown group '$group'; the groups are: $names" >&2; exit 2 ;; esac
+done
+chosen=" $* "
+runs() { case "$chosen" in *" $1 "*) ;; *) return 1 ;; esac; }
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 base="${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder"
 mkdir -p "$base"
@@ -10,8 +22,9 @@ work=$(mktemp -d "$base/test.XXXXXX")
 export BLOODBINDER_CACHE_VOLUME="bloodbinder-test-$$"
 trap 'rm -rf "$work"; podman volume rm "$BLOODBINDER_CACHE_VOLUME" > /dev/null 2>&1 || :' EXIT
 (cd "$root" && git ls-files -co --exclude-standard -z | tar --null -T - -cf "$work/files.tar")
-"$root/dev" true
-"$root/tools/look.sh" --image > /dev/null
+# Built once, before the groups ask for them together. The groups "sources" and "trial" need no container.
+for group; do case "$group" in sources|trial) ;; *) "$root/dev" true; break ;; esac; done
+! runs look || "$root/tools/look.sh" --image > /dev/null
 
 ok() { echo "ok    $1"; }
 bad() { echo "FAIL  $1"; sed 's/^/      /' "$2"; echo "$1" >> "$work/failed"; }
@@ -22,8 +35,9 @@ mistake() {
   copy="$work/$1"; log="$work/$1.log"; name="$1 notices: $3"
   fresh "$copy"
   (cd "$copy" && eval "$3")
+  begin=$(date +%s)
   if BLOODBINDER_ROOT="$copy" "$root/tools/check.sh" "$1" > "$log" 2>&1; then bad "$name (passed)" "$log"
-  elif grep -qF -- "$2" "$log"; then ok "$name"
+  elif grep -qF -- "$2" "$log"; then ok "$name ($(($(date +%s) - begin)) s)"
   else bad "$name (without '$2')" "$log"; fi
 }
 # expect NAME CODE TEXT COMMAND...: COMMAND ends with CODE and its output has TEXT.
@@ -34,7 +48,7 @@ expect() {
   if [ "$code" = "$want" ] && grep -qF -- "$text" "$log"; then ok "$name"; else bad "$name (exit $code)" "$log"; fi
 }
 
-{
+runs sources && {
   mistake pins 'workspace.blood pins' "sed -i 's/toolchain: \".*\"/toolchain: \"0.0.1\"/' workspace.blood"
   mistake pins 'container/Containerfile pins' "sed -i 's/^ARG BLOOD_VERSION=.*/ARG BLOOD_VERSION=0.0.1/' container/Containerfile"
   mistake pins 'spikes/theme/package.blood pins' "sed -i '/toolchain/d' spikes/theme/package.blood"
@@ -51,8 +65,13 @@ expect() {
   expect 'imports accepts the names of packages in text and comments' 0 'source files' perl "$root/tools/check-imports.pl" "$work/text"
   mistake imports "package 'http' is not on the list" "sed -i 's/deps: \[/&Dep { name: \"http\", source: .Blood }, /' package.blood"
   mistake imports 'could not read the name' "sed -i 's/deps: \[/&Dep { source: .Git { url: \"x\" }, name: \"http\" }, /' package.blood"
-} > "$work/1.out" &
-{
+  mistake workflow "part 'chroma': expected it in exactly one job, got 0" "sed -i 's/ chroma / /' .github/workflows/check.yml"
+  mistake workflow "group 'trial': expected it in exactly one job, got 0" "sed -i 's/ trial\$//' .github/workflows/check.yml"
+  mistake workflow "job 'check': expected needs: [parts, cases]" "sed -i 's/needs: .*/needs: [parts]/' .github/workflows/check.yml"
+  mistake workflow "job 'check': expected if: always()" "sed -i '/if: always()/d' .github/workflows/check.yml"
+  mistake workflow 'continue-on-error' "sed -i 's/fail-fast: false/&\n    continue-on-error: true/' .github/workflows/check.yml"
+} > "$work/sources.out" &
+runs build && {
   mistake check 'type_mismatch' "echo 'pub const WRONG: str = 1' >> src/main.blood"
   mistake check 'type_mismatch' "echo 'pub const WRONG: str = 1' >> packages/highlight/src/highlight.blood"
   mistake test 'assert failed' "sed -i 's/== \"bloodbinder/== \"other/' src/main_tests.blood"
@@ -62,8 +81,8 @@ expect() {
   mistake addresses 'heap-buffer-overflow' 'sed -i "s/^    deps: \[/    ffi: Ffi { symbols: [\"malloc\"] }\n&/" package.blood
     printf "%s\n" "extern service Memory { fn malloc(size: u64) -> u64 = \"malloc\" }" "test \"reads too far\" { provide { std.Unsafe, Memory } { assert std.ffi.Ptr.read<u8>(std.ffi.Ptr.from_raw<u8>(Memory.malloc(8) + 8)) < 255 || true } }" >> src/main_tests.blood'
   mistake lint 'needless_clone' "printf 'fn f(a: str) -> str { let b = a.clone()\n b.clone() }\n' >> src/main.blood"
-} > "$work/2.out" &
-{
+} > "$work/build.out" &
+runs highlight && {
   mistake openspec 'FAIL  openspec' "sed -i 's/SHALL/will/g' openspec/changes/folder-to-site/specs/blood-tracking/spec.md"
   mistake chroma 'expected the table above' "sed -i 's/ n -= 1/ n = 0/' packages/highlight/src/engine.blood"
   mistake chroma 'expected this line with the languages to ship' "sed -i 's/^1C Enterprise, //' packages/grammars/README.md"
@@ -75,8 +94,8 @@ expect() {
   mistake commonmark 'expected one or more reasons' "sed -i '/^| 611 /s/links |$/Typo-1 |/' docs/commonmark.md"
   mistake commonmark 'expected an explanation' "sed -i '/^| 611 /s/links |$/typo |/' docs/commonmark.md"
   mistake commonmark 'expected exactly the examples that differ' "sed -i 's/<blockquote/<quote/' src/markdown/render.blood"
-} > "$work/3.out" &
-{
+} > "$work/highlight.out" &
+runs text && {
   # A rule that takes text and gives no token for it, and an engine that ends lines in other places.
   mistake random 'does not keep the text' "perl -0pi -e 's/(<rule pattern=\"\\\\n\">)\\s*<token type=\"Text\"\\/>/\\1/g' packages/grammars/own/http.xml"
   mistake random 'texts are plain text' "sed -i 's/STEPS_PER_BLOCK: u64 = [0-9_]*/STEPS_PER_BLOCK: u64 = 5/; s/STEPS_PER_BYTE: u64 = [0-9_]*/STEPS_PER_BYTE: u64 = 0/' packages/highlight/src/*.blood"
@@ -84,8 +103,8 @@ expect() {
   mistake example 'expected that its example prints' "sed -i 's/^Keyword /Text /' packages/highlight/README.md"
   mistake example 'expected that its example builds' "sed -i 's/pub fn Theme.css/priv fn Theme.css/' packages/highlight/src/theme.blood"
   mistake random 'the HTML has another text' "sed -i 's/.replace(\"<\", \"&lt;\")//' packages/highlight/src/html.blood"
-} > "$work/6.out" &
-{
+} > "$work/text.out" &
+runs built_in && {
   mistake grammars 'its origin and licence are unknown' "cp packages/grammars/chroma/go.xml packages/grammars/chroma/new.xml"
   mistake grammars 'expected the notice' "rm packages/grammars/notices/pygments.txt"
   mistake grammars "needs the notice 'pygments'" "sed -i 's/chroma pygments/chroma/' packages/grammars/origins.tsv"
@@ -102,8 +121,8 @@ expect() {
   mistake built_in 'expected a file in templates or style' "echo x > built-in/new.html"
   mistake built_in 'expected text in UTF-8' "mkdir -p built-in/style && printf '\\355\\240\\200' > built-in/style/new.css"
   mistake built_in "Can't stat" "rm -r built-in"
-} > "$work/7.out" &
-{
+} > "$work/built_in.out" &
+runs release && {
   # One release, and copies of its files with one mistake each. The checksums are made again, so that they are not what fails.
   copy="$work/release"; fresh "$copy"
   files() { rm -rf "$copy/changed"; cp -r "$copy/out/release" "$copy/changed"; }
@@ -149,8 +168,8 @@ expect() {
   files
   expect 'a program for newer processors is built' 0 'ok: built' env BLOODBINDER_ROOT="$copy" "$root/dev" blood build --release --target x86_64-unknown-linux-musl -o changed/bloodbinder-linux-x86_64
   expect 'release notices a program for newer processors' 1 'FAIL  expected a program for generic x86-64' tried
-} > "$work/8.out" &
-{
+} > "$work/release.out" &
+runs look && {
   mistake spikes 'FAIL  theme does not build' "echo 'nonsense' >> spikes/theme/main.blood"
   mistake spikes 'FAIL  a table goes through its hook' "sed -i 's/scroll/other/' spikes/markdown/hooks/table.html"
   # As a Blood release that is tried could leave the copy.
@@ -167,8 +186,8 @@ expect() {
   mistake look '#page:text leads nowhere' "sed -i 's/<main id=\"page:text\">/<main>/' built-in/templates/base.html && tools/built-in.pl"
   mistake look 'expected a bar beside each marked line' "sed -i 's/border-inline-start: .3125rem solid; font/font/' built-in/style/style.css && tools/built-in.pl"
   mistake look 'a request for the script http://other.example/x.js' "sed -i 's|^|<script src=\"http://other.example/x.js\"></script>|' built-in/templates/head.html && tools/built-in.pl"
-} > "$work/4.out" &
-{
+} > "$work/look.out" &
+runs trial && {
   sum=$(printf '%064d' 0)
   passed="version=9.9.9\nstatus=passed\nsha256=$sum\nstep=\nerror=\n"
   failed="version=9.9.9\nstatus=failed\nsha256=$sum\nstep=lint\nerror=@all \`x\` \$(touch $work/ran) </a>\n"
@@ -220,11 +239,14 @@ END
   expect 'a new version gets an issue' 0 'gh issue create' post "$passed" ''
   expect 'a known version keeps its first issue' 0 'gh issue edit 7' post "$passed" '12 7'
   expect 'a closed issue is opened again' 0 'gh issue reopen 7' post "$failed" 7
-} > "$work/5.out" &
+} > "$work/trial.out" &
 wait
-cat "$work"/[1-8].out
-count=$(cat "$work"/[1-8].out | grep -c '^ok ')
-# The number is written down so that a case that never ran is noticed.
-expected=107
-echo "$count of $expected are as expected"
-[ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]
+failed=0
+for group in $groups; do
+  runs "${group%:*}" || continue
+  cat "$work/${group%:*}.out"
+  count=$(grep -c '^ok ' "$work/${group%:*}.out" || :)
+  echo "${group%:*}: $count of ${group#*:} are as expected"
+  [ "$count" -eq "${group#*:}" ] || failed=1
+done
+[ ! -f "$work/failed" ] && [ "$failed" -eq 0 ]
