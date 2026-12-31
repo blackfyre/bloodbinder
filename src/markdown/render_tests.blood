@@ -157,6 +157,9 @@ test "a definition or attributes behind any white space" {
     }
     assert page("a\n\t{.c}\n") == "<p class=\"c\">a</p>\n" && page("- a\n\n  b\n\t\t{.c}\n").contains("<p class=\"c\">b</p>")
     for body in ["> > b\n>      {.c}\n", "> - b\n>   > c\n>         {.c}\n", "100. b\n    {.c}\n"] { assert page(body).contains("class=\"c\"") && !page(body).contains("{") }
+    // A definition that cannot stand where it is stays text, and the others do not.
+    let mixed = page("Text[^1] and[^2].\n\n- [ ] [^3]: call\n- [ ] b\n\n[^1]: One.\n[^2]: Two.\n")
+    assert mixed.contains("<p>One.") && mixed.contains("<p>Two.") && mixed.contains(" [^3]: call</li>") && mixed.count("warning") == 1
     assert page("[[x [^1]]: y](z)\n\n[^1]: n\n").starts_with("<p><a href=\"z\">[x ]: y</a><sup")
     assert page("a[^1]\n\n[^1]: [x] done\n").contains("<p>[x] done")
     assert page("[see [^1]]: words\n\n[^1]: n\n").starts_with("<p>[see ${reference(1, "fnref:1")}]: words</p>")
@@ -169,6 +172,7 @@ test "lines are counted through links, code and headings" {
     for start in ["[a](b&amp;c\n\"t\") x", "[a](<>\n\"t\") x", "[a](b\\)c\n't') x"] { assert notices("$start\n<b>x</b>\n").starts_with("3: ") }
     assert notices("See [r] <b>x</b> [x][r\nr] z\n\n[r]: /a\n[r r]: /b\n").starts_with("1: ")
     assert notices("\\[w](x) ![w](x\n'\nt') <b>x</b>\nz\n").starts_with("3: ") && notices("[a](b&ngE;c\n\"t\")\n<b>x</b>\n").starts_with("3: ")
+    assert notices("&quot;[a](b \"\nt\") <b>x</b>\nz\n").starts_with("2: ") && notices("&lt;<!-- c\n --> *&amp;<b>*\nz\n").contains("\n2: ")
     assert notices("`\na\n` c\n<b>x</b>\n").starts_with("4: ")
     assert notices("a\nb {onclick=x}\n===\n").starts_with("2: ")
 }

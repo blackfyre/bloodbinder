@@ -302,14 +302,22 @@ priv fn warn_address(mut s: State, address: str, title: str, line: u64) {
     warn(mut s, line, "the address ${std.text.fmt_quoted(address)} $what, because its kind is not known to be safe; expected a path or an address with one of ${std.text.join(SCHEMES.to_vec(), ", ")}. A colon in the name of a file needs ./ before the name")
 }
 
-/// Goes past words when they stand on the rest of this line, close to the last place that is known. What is farther away was written in another way, for
-/// example with character references, and is not worth a long search.
+/// Goes past words when only signs such as `*` and `[` stand between them and the last place that is known. What was written in another way is not
+/// looked for, because the same words could follow in a title or a tag.
 priv fn pass_words(mut s: State, text: [u8]) {
     if text.len() == 0 || s.cursor.at >= s.cursor.last_break { return }
     let source: [u8] = s.cursor.text
-    let end = std.num.min(source.len(), s.cursor.at + text.len() + 64)
-    let hit = std.bytes.find(source, s.cursor.at, end, text)
-    if hit < end && std.bytes.count_byte(source[s.cursor.at..hit], '\n') == 0 { pass_to(mut s, hit + text.len()) }
+    let i = s.cursor.at
+    loop {
+        if std.bytes.starts_with(source[i..], text) { pass_to(mut s, i + text.len()); return }
+        if i >= source.len() || i > s.cursor.at + 64 || std.bytes.find_byte(" \t*_~[]()!\\`", 0, 12, source[i]) == 12 { break }
+        i += 1
+    }
+    if i >= source.len() || source[i] != '&' { return }
+    // A character reference.
+    let end = i + 1
+    while end < source.len() && end < i + 40 && (std.text.is_ascii_alnum(source[end]) || source[end] == '#') { end += 1 }
+    if end < source.len() && source[end] == ';' { pass_to(mut s, end + 1) }
 }
 
 /// Words, with the marks among them.

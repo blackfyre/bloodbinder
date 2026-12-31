@@ -10,8 +10,8 @@ namespace markdown
 /// Definitions can hold definitions. This many levels are read; deeper ones stay text.
 priv const MAX_LEVELS: u64 = 20
 
-/// `name` is as written. `at` is the position of the list item that takes the place of the definition.
-priv struct Note { priv name: str, priv at: u64 }
+/// `name` is as written. `at` is the position of the list item that takes the place of the definition, and `mark` the number of the mark that was there.
+priv struct Note { priv name: str, priv at: u64, priv mark: u64 }
 
 priv struct Prepared {
     priv text: str,
@@ -22,6 +22,8 @@ priv struct Prepared {
     /// The names in `[^name]`, by the number of the mark.
     priv names: Vec<str>,
     priv notes: Vec<Note>,
+    /// The marks of definitions that cannot become an item where they stand, for example behind a box to tick. They stay text.
+    priv kept: Map<u64, bool>,
     /// The attributes for a block or an image, as written, by the number of the mark.
     priv lists: Vec<str>,
 }
@@ -31,7 +33,7 @@ priv struct Prepared {
 priv struct Mark { priv kind: u8, priv number: u64, priv start: u64, priv end: u64 }
 
 /// Text to replace: `[start, end)`.
-priv struct Edit { priv start: u64, priv end: u64, priv text: str, priv note: Option<str> }
+priv struct Edit { priv start: u64, priv end: u64, priv text: str, priv note: Option<Note> }
 
 priv const MARK: str = "\u{203D}"
 
@@ -107,7 +109,7 @@ priv fn simple(body: str) -> std.bytes.Bytes {
 
 priv fn prepare(body: str) -> Prepared {
     let text = simple(body)
-    let p = Prepared { text: "", prefix: "", item: "", names: [], notes: [], lists: [] }
+    let p = Prepared { text: "", prefix: "", item: "", names: [], notes: [], kept: Map.new<u64, bool>(), lists: [] }
     if std.bytes.find(text.view_of(), 0, text.len(), "[^") == text.len() && std.bytes.find_byte(text.view_of(), 0, text.len(), '{') == text.len() {
         p.text = string(text.view_of())
         return p
@@ -122,25 +124,29 @@ priv fn prepare(body: str) -> Prepared {
         if edits.is_empty() { break }
         let next = p.clone()
         apply(mut next, edits)
-        // Text that would not become a footnote stays as it is.
-        if !settle(mut next) { break }
-        p = next
+        let failed = settle(mut next)
+        if failed.is_empty() { p = next; continue }
+        // Without these, the others are tried again.
+        let known = p.kept.len()
+        for number in failed { p.kept.insert(number, true) }
+        if p.kept.len() == known { break }
     }
     let (edits, lists) = block_attributes(p)
     if edits.is_empty() { return p }
     let next = p.clone()
     next.lists = lists
     apply(mut next, edits)
-    if settle(mut next) { next } else { p }
+    if settle(mut next).is_empty() { next } else { p }
 }
 
 /// Sees to it that each definition is an item of a list, and each line of attributes a block of its own. One that is not has too much white space for the
-/// lists and quotes around it, so that goes. Gives false when a definition is still none.
-priv fn settle(mut p: Prepared) -> bool {
+/// lists and quotes around it, so that goes. Gives the marks of the
+/// definitions that are still none.
+priv fn settle(mut p: Prepared) -> Vec<u64> {
     for round in 0..4 {
         let (notes, others) = strays(p)
-        if notes.is_empty() && others.is_empty() { return true }
-        if round == 3 { return notes.is_empty() }
+        if notes.is_empty() && others.is_empty() { return [] }
+        if round == 3 { return [n.mark for n in p.notes if notes.contains(n.at)] }
         let places: Vec<u64> = []
         // At last all of them, because each can change what the next one belongs to.
         if round == 2 { for n in p.notes { places.push(n.at) } } else { for at in notes { places.push(at) } }
@@ -157,7 +163,7 @@ priv fn settle(mut p: Prepared) -> bool {
         }
         apply(mut p, edits)
     }
-    false
+    []
 }
 
 /// The definitions that are no item of a list, and the lines of attributes that are no block.
@@ -358,7 +364,7 @@ priv fn definitions(p: Prepared) -> Vec<Edit> {
             let slack: u64 = 3
             while at < text.end {
                 let end = std.bytes.find_byte(batch.text, at, text.end, '\n')
-                if find_mark(p.prefix, batch.text[at..end], 0) is .Some(m) && m.kind == 'n' && m.start == 0 && at + m.end < end && batch.text[at + m.end] == ':' {
+                if find_mark(p.prefix, batch.text[at..end], 0) is .Some(m) && m.kind == 'n' && m.start == 0 && p.kept.lookup(m.number) is .None && at + m.end < end && batch.text[at + m.end] == ':' {
                     let from = batch.source_span(md.Span { start: at, end: at + m.end + 1 })
                     if slack > 0 { wanted = column_for(source, block, from.start) }
                     let (start, spaces) = indent(source, wanted, slack, from.start, items > 0)
@@ -368,7 +374,7 @@ priv fn definitions(p: Prepared) -> Vec<Edit> {
                     while rest < source.len() && (source[rest] == ' ' || source[rest] == '\t') { rest += 1 }
                     let empty = rest == source.len() || source[rest] == '\n'
                     let filler = if empty { mark(p.prefix, "e", 0) } else { "" }
-                    edits.push(Edit { start, end: rest, text: "${std.text.repeat(" ", spaces)}${p.item}$filler", note: .Some(p.names[m.number].clone()) })
+                    edits.push(Edit { start, end: rest, text: "${std.text.repeat(" ", spaces)}${p.item}$filler", note: .Some(Note { name: p.names[m.number].clone(), at: 0, mark: m.number }) })
                 }
                 at = end + 1
             }
@@ -445,16 +451,16 @@ priv fn apply(mut p: Prepared, edits: [Edit]) {
     let old: u64 = 0
     for e in edits {
         while old < p.notes.len() && p.notes[old].at < e.start {
-            notes.push(Note { name: p.notes[old].name.clone(), at: out.len() + p.notes[old].at - done })
+            notes.push(Note { name: p.notes[old].name.clone(), mark: p.notes[old].mark, at: out.len() + p.notes[old].at - done })
             old += 1
         }
         out.push_bytes(from[done..e.start])
-        if e.note is .Some(name) { notes.push(Note { name: name.clone(), at: out.len() + e.text.len() - e.text.trim_start().len() }) }
+        if e.note is .Some(n) { notes.push(Note { name: n.name.clone(), mark: n.mark, at: out.len() + e.text.len() - e.text.trim_start().len() }) }
         out.push_str(e.text)
         done = e.end
     }
     while old < p.notes.len() {
-        notes.push(Note { name: p.notes[old].name.clone(), at: out.len() + p.notes[old].at - done })
+        notes.push(Note { name: p.notes[old].name.clone(), mark: p.notes[old].mark, at: out.len() + p.notes[old].at - done })
         old += 1
     }
     out.push_bytes(from[done..])
