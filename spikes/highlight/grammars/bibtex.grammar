@@ -1,0 +1,6 @@
+comment - %[^\n]*
+keyword - @\w+
+property - \w+(?=\s*=)
+string - "[^"]*"
+number - \d+\b
+text - \w+

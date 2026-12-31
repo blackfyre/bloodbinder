@@ -1,0 +1,7 @@
+comment - ^[ \t]*[;\#][^\n]*
+type - ^[ \t]*\[[^\]\n]*\]
+property +value ^[ \t]*[^=\n]+(?==)
+state value
+operator - =
+string ^ [^\n]+
+text ^ (?=\n)

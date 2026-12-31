@@ -1,0 +1,27 @@
+comment - <!--[\s\S]*?-->
+keyword - (?i:<!doctype)[^>]*>
+keyword +script <script\b
+keyword +style <style\b
+keyword +tag </?[A-Za-z][\w:-]*
+number - &\#?\w+;
+state tag
+use attributes
+keyword ^ /?>
+state attributes
+string - "[^"]*"|'[^']*'
+property - [@:\w.-]+(?=\s*=)
+property - [@:\w.-]+
+state script
+use attributes
+keyword +js >
+text ^ (?=[\s\S])
+state js
+keyword ^ </script>
+use js:root
+state style
+use attributes
+keyword +css >
+text ^ (?=[\s\S])
+state css
+keyword ^ </style>
+use scss:root

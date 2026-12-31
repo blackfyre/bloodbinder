@@ -1,0 +1,4 @@
+{{-- card --}}
+@if (count($items) > 0)
+  <p class="{{ $class }}">{{ trans("n", ["a" => 1]) }}</p>
+@endif

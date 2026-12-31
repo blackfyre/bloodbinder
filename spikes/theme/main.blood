@@ -1,0 +1,59 @@
+/// Trial 2, second half: one theme file gives CSS for the light and the dark scheme, and a theme whose
+/// colours are too close to the background is refused. Usage: theme THEME_FILE > theme.css
+namespace spike
+
+struct Row { class: str, light: str, dark: str }
+
+fn channel(hex: str, at: u64) -> f64 fails { std.Malformed, std.Overflow } {
+    let from: u64 = 0
+    let raw = std.bytes.parse_u64(std.bytes.of_str(hex[at..at + 2]).view_of(), 16, mut from)?.to_f64() / 255.0
+    if raw <= 0.04045 { raw / 12.92 } else { std.f64.pow((raw + 0.055) / 1.055, 2.4) }
+}
+
+/// Relative luminance as WCAG 2.2 defines it.
+fn luminance(hex: str) -> f64 fails { std.Malformed, std.Overflow } {
+    0.2126 * channel(hex, 1)? + 0.7152 * channel(hex, 3)? + 0.0722 * channel(hex, 5)?
+}
+
+fn contrast(a: str, b: str) -> f64 fails { std.Malformed, std.Overflow } {
+    let (x, y) = (luminance(a)?, luminance(b)?)
+    if x > y { (x + 0.05) / (y + 0.05) } else { (y + 0.05) / (x + 0.05) }
+}
+
+fn css(rows: [Row], dark: bool) -> str {
+    let out = ""
+    for r in rows {
+        let colour = if dark { r.dark.clone() } else { r.light.clone() }
+        if r.class == "background" { out.push(".code { background: $colour }\n") }
+        else if r.class == "text" { out.push(".code { color: $colour }\n") }
+        else { out.push(".tok-${r.class} { color: $colour }\n") }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let rows: Vec<Row> = []
+    for line in std.sys.Fs.read_text(std.os.args()[0])?.split("\n") {
+        if line.trim().is_empty() || line.starts_with("#") { continue }
+        let words: Vec<str> = []
+        for w in line.split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+        rows.push(Row { class: words[0].clone(), light: words[1].clone(), dark: words[2].clone() })
+    }
+    let bad: u64 = 0
+    let lowest: f64 = 21.0
+    for r in rows {
+        if r.class == "background" { continue }
+        for (scheme, fore, back) in [("light", r.light.clone(), rows[0].light.clone()), ("dark", r.dark.clone(), rows[0].dark.clone())] {
+            let ratio = contrast(fore, back)?
+            if ratio < lowest { lowest = ratio }
+            if ratio < 4.5 {
+                bad += 1
+                std.sys.Stdio.eprintln("${r.class} in the $scheme scheme has contrast $ratio, below 4.5")
+            }
+        }
+    }
+    std.sys.Stdio.eprintln("${rows.len()} rows, lowest contrast $lowest, $bad below 4.5")
+    if bad > 0 { return 1 }
+    std.sys.Stdio.write_out("${css(rows, false)}@media (prefers-color-scheme: dark) {\n${css(rows, true)}}\n")?
+    0
+}

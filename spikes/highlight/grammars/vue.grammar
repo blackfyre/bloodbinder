@@ -1,0 +1,6 @@
+# A Vue file is HTML with script and style blocks; Mustache echoes are JavaScript.
+keyword +echo \{\{
+use html:root
+state echo
+keyword ^ \}\}
+use js:root

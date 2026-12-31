@@ -1,0 +1,4 @@
+; warm up
+G28
+G1 X10.5 Y-3 F1500 (move)
+M104 S210

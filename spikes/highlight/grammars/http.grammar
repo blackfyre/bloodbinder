@@ -1,0 +1,8 @@
+keyword - ^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b
+type - HTTP/\d(?:\.\d)?
+number - ^\d{3}\b|(?<=\s)\d{3}\b
+property +value ^[\w-]+(?=:)
+state value
+text - :
+string ^ [^\n]+
+text ^ (?=\n)

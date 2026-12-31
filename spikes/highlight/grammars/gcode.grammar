@@ -1,0 +1,8 @@
+comment - ;[^\n]*
+comment - \([^)\n]*\)
+keyword - (?i:[GMT])\d+(?:\.\d+)?
+property +value (?i:[A-FH-LN-SU-Z])(?=[-+.\d\[{])
+text - \w+
+state value
+number ^ [-+]?(?:\d+\.?\d*|\.\d+)
+text ^ (?=[\s\S])

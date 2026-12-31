@@ -1,0 +1,13 @@
+# Blade is HTML with directives and echoes, so it borrows two other grammars.
+comment - \{\{--[\s\S]*?--\}\}
+keyword +echo \{\{|\{!!
+keyword +parens @\w+\s*\(
+keyword - @\w+
+use html:root
+state echo
+keyword ^ \}\}|!!\}
+use php:root
+state parens
+text ^ \)
+text +parens \(
+use php:root

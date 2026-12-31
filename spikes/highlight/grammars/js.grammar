@@ -1,0 +1,8 @@
+comment - //[^\n]*
+comment - /\*[\s\S]*?\*/
+string - '(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`
+keyword - (?:as|async|await|break|case|catch|class|const|continue|default|delete|do|else|export|extends|finally|for|from|function|if|import|in|instanceof|let|new|of|return|static|super|switch|this|throw|try|typeof|var|void|while|yield)\b
+number - (?:true|false|null|undefined)\b|\d[\d_]*(?:\.\d+)?
+function - [\w$]+(?=\s*\()
+property - [\w$]+(?=\s*:)
+text - [\w$]+

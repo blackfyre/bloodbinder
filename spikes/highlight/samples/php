@@ -1,0 +1,2 @@
+<?php
+final class A { public function run(int $n): ?string { return "n=$n"; } }

@@ -1,0 +1,2 @@
+$gap: 4px;
+.card { &:hover { color: rgb(1, 2, 3); } }

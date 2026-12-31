@@ -1,0 +1,15 @@
+keyword - <\?php\b|<\?=|\?>
+comment - //[^\n]*|\#(?!\[)[^\n]*
+comment - /\*[\s\S]*?\*/
+variable - \$\w+
+string - '(?:\\[\s\S]|[^'\\])*'
+string +dq "
+keyword - (?:abstract|as|break|case|catch|class|const|continue|declare|default|do|echo|else|elseif|enum|extends|final|finally|fn|for|foreach|function|if|implements|instanceof|interface|match|namespace|new|private|protected|public|readonly|return|static|switch|throw|trait|try|use|while|yield)\b
+number - (?:true|false|null)\b|\d[\d_]*(?:\.\d+)?
+type - \\?[A-Z]\w*(?:\\[A-Z]\w*)*
+function - \w+(?=\s*\()
+text - \w+
+state dq
+string ^ "
+variable - \{?\$\w+(?:->\w+)?\}?
+string - (?:\\[\s\S]|[^"\\$])+|\$

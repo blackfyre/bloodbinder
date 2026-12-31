@@ -1,0 +1,185 @@
+/// Trial 2: highlighting from grammar files that are read at run time, with Blood's own `syntax`
+/// package as the fallback. Usage: highlight GRAMMAR_DIR LANGUAGE < code > html
+namespace spike
+
+@derive(Copy)
+enum Action { Stay, Push(u64), Pop }
+
+@derive(Copy)
+enum Item { Match(u64), Use(u64) }
+
+struct Rule { matcher: regex.PcreMatcher, line_start: bool, class: str, action: Action }
+
+struct Grammars { names: Vec<str>, states: Vec<Vec<Item>>, rules: Vec<Rule>, loaded: Vec<str> }
+
+struct BadGrammar { file: str, line: u64, why: str }
+
+struct Page { html: str, class: str, tokens: u64 }
+
+fn escape(s: str) -> str {
+    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+}
+
+/// Adds text of one class and keeps every line in its own element.
+fn Page.add(mut p: Page, class: str, text: str) {
+    let first = true
+    for piece in text.split("\n") {
+        if !first { p.html.push("\n</span><span class=\"line\">") }
+        first = false
+        if piece.is_empty() { continue }
+        if class.is_empty() || class == "text" {
+            p.html.push(escape(piece))
+        } else {
+            p.tokens += 1
+            p.html.push("<span class=\"tok-$class\">${escape(piece)}</span>")
+        }
+    }
+}
+
+fn Grammars.state(mut g: Grammars, name: str) -> u64 {
+    for i in 0..g.names.len() { if g.names[i] == name { return i } }
+    g.names.push(name.clone())
+    g.states.push([])
+    g.names.len() - 1
+}
+
+fn cut(line: str) -> (str, str) {
+    let at = line.find(" ") ?? return (line.clone(), "")
+    (line[0..at].clone(), line[at + 1..].trim())
+}
+
+/// Reads `DIR/LANG.grammar` and the grammars it uses. False when there is no such file.
+fn Grammars.load(mut g: Grammars, dir: str, lang: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, BadGrammar } {
+    if g.loaded.contains(lang) { return true }
+    let file = "$dir/$lang.grammar"
+    if !std.sys.Fs.exists(file)? { return false }
+    g.loaded.push(lang.clone())
+    let text = std.sys.Fs.read_text(file)?
+    let current = g.state("$lang:root")
+    let number: u64 = 0
+    for line in text.split("\n") {
+        number += 1
+        if line.trim().is_empty() || line.starts_with("#") { continue }
+        let (first, rest) = cut(line)
+        if first == "state" {
+            current = g.state("$lang:$rest")
+        } else if first == "use" {
+            let name = if rest.contains(":") { rest.clone() } else { "$lang:$rest" }
+            let (other, _) = cut(name.replace(":", " "))
+            let _ = g.load(dir, other)?
+            let target = g.state(name)
+            g.states[current].push(Item.Use(target))
+        } else {
+            let (verb, pattern) = cut(rest)
+            let action: Action = .Stay
+            if verb == "^" { action = .Pop } else if verb.starts_with("+") {
+                let target = g.state("$lang:${verb[1..].clone()}")
+                action = Action.Push(target)
+            }
+            let matcher = regex.compile_pcre_with("\\A(?:$pattern)", regex.PcreOptions { multi_line: true }) catch {
+                regex.Refused { why, .. } => fail BadGrammar { file, line: number, why: "$why" }
+            }
+            g.rules.push(Rule { matcher, line_start: pattern.starts_with("^"), class: first, action })
+            g.states[current].push(Item.Match(g.rules.len() - 1))
+        }
+    }
+    true
+}
+
+/// The first rule of a state that matches at the start of `rest`, with the length matched.
+fn Grammars.step(g: Grammars, state: u64, rest: [u8], line_start: bool, depth: u64) -> Option<(u64, u64)> {
+    if depth > 8 { return .None }
+    for i in 0..g.states[state].len() {
+        match g.states[state][i] {
+            .Use(other) => { if g.step(other, rest, line_start, depth + 1) is .Some(hit) { return .Some(hit) } }
+            .Match(r) => {
+                if g.rules[r].line_start && !line_start { continue }
+                if g.rules[r].matcher.captures_at(rest, 0) is .Some(spans) {
+                    if spans[0] is .Some(whole) { return .Some((r, whole.hi)) }
+                }
+            }
+        }
+    }
+    .None
+}
+
+fn Grammars.highlight(g: Grammars, lang: str, code: str, mut page: Page) {
+    let root: u64 = 0
+    for i in 0..g.names.len() { if g.names[i] == "$lang:root" { root = i } }
+    let stack: Vec<u64> = [root]
+    let at: u64 = 0
+    let plain_from: u64 = 0
+    let idle: u64 = 0
+    while at < code.len() {
+        let line_start = at == 0 || code.byte(at - 1) == '\n'
+        let rest: view str = code[at..]
+        let state = stack[stack.len() - 1]
+        if g.step(state, std.bytes.of_str(rest).view_of(), line_start, 0) is .Some(hit) {
+            let (r, size) = hit
+            if size == 0 { idle += 1 } else { idle = 0 }
+            if idle < 8 {
+                if size > 0 {
+                    if at > plain_from { page.add("", code[plain_from..at].clone()) }
+                    page.add(g.rules[r].class, code[at..at + size].clone())
+                    plain_from = at + size
+                }
+                match g.rules[r].action {
+                    .Stay => (),
+                    .Push(to) => stack.push(to),
+                    .Pop => { if stack.len() > 1 { let _ = stack.pop() ?? root } },
+                }
+                at += size
+                continue
+            }
+        }
+        idle = 0
+        at += 1
+        while at < code.len() && !code.is_char_boundary(at) { at += 1 }
+    }
+    if at > plain_from { page.add("", code[plain_from..at].clone()) }
+}
+
+fn builtin(lang: str, code: str, mut page: Page) {
+    let lexer = syntax.start(lang)
+    let spans: Vec<syntax.Span> = []
+    let first = true
+    for line in code.split("\n") {
+        if !first { page.add("", "\n") }
+        first = false
+        spans.clear()
+        syntax.lex_line(mut lexer, line, mut spans)
+        for s in spans {
+            let class = match s.tone {
+                .Keyword => "keyword", .StringLit => "string", .Comment | .Info => "comment", .Number | .Constant => "number",
+                .Type => "type", .Function => "function", .Property | .Parameter => "property", .Variable => "variable",
+                .Addition => "inserted", .Deletion => "deleted", _ => "",
+            }
+            page.add(class, line[s.start..s.end].clone())
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    let code = buf.to_str()?
+    if code.ends_with("\n") { code = code[0..code.len() - 1].clone() }
+    let lang = args[1].clone()
+    let page = Page { html: "", class: "", tokens: 0 }
+    let g = Grammars { names: [], states: [], rules: [], loaded: [] }
+    let found = g.load(args[0], lang) catch {
+        BadGrammar { file, line, why } => { std.sys.Stdio.eprintln("$file:$line: $why"); return 1 }
+        std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("cannot read $path"); return 1 }
+        std.Malformed { .. } => { std.sys.Stdio.eprintln("grammar is not UTF-8"); return 1 }
+    }
+    let engine = "grammar file"
+    if found { g.highlight(lang, code, mut page) } else if syntax.lang_from_name(lang) is .Plain {
+        engine = "none"
+        page.add("", code)
+        if lang != "text" { std.sys.Stdio.eprintln("warning: no grammar for \"$lang\"; the block is shown as plain text") }
+    } else { engine = "built in"; builtin(lang, code, mut page) }
+    std.sys.Stdio.write_out("<pre class=\"code\" data-lang=\"$lang\"><code><span class=\"line\">${page.html}\n</span></code></pre>\n")?
+    std.sys.Stdio.eprintln("$lang | $engine | ${page.tokens} tokens")
+    0
+}

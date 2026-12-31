@@ -1,0 +1,8 @@
+comment - //[^\n]*
+comment - /\*[\s\S]*?\*/
+string - "(?:\\.|[^"\\\n])*"|`[^`]*`|'(?:\\.|[^'\\\n])+'
+keyword - (?:break|case|chan|const|continue|default|defer|else|fallthrough|for|func|go|goto|if|import|interface|map|package|range|return|select|struct|switch|type|var)\b
+type - (?:bool|byte|error|float32|float64|int|int8|int16|int32|int64|rune|string|uint|uint8|uint16|uint32|uint64|any)\b
+number - (?:true|false|nil|iota)\b|0x[0-9a-fA-F]+|\d[\d_]*(?:\.\d+)?
+function - \w+(?=\()
+text - \w+

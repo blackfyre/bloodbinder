@@ -1,0 +1,4 @@
+<!doctype html>
+<title>{{ page.title }}</title>
+{% if page.tags %}<ul>{% for tag in page.tags %}<li>{% include "tag.html" %}</li>{% end %}</ul>{% else %}<p>No tags</p>{% end %}
+{{ page.content | raw }}

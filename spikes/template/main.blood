@@ -1,0 +1,190 @@
+/// Trial 4: a template language evaluated at run time. Usage: template DIR ENTRY DATA.json [ROUNDS]
+///
+/// {{ path | filter }}   {% if path %}..{% else %}..{% end %}   {% for x in path %}..{% end %}   {% include "file" %}
+/// Values are escaped unless the last filter is `raw`.
+namespace spike
+
+struct Bad { file: str, line: u64, why: str }
+
+enum Node {
+    Text { text: str }
+    Show { path: str, filters: Vec<str>, line: u64 }
+    If { path: str, yes: Vec<Node>, no: Vec<Node>, line: u64 }
+    For { name: str, path: str, body: Vec<Node>, line: u64 }
+    Include { file: str, line: u64 }
+}
+
+struct Parser { file: str, src: str, at: u64, line: u64 }
+
+struct Site { dir: str, names: Vec<str>, trees: Vec<Vec<Node>> }
+
+fn Parser.skip(mut p: Parser, to: u64) {
+    for i in p.at..to { if p.src.byte(i) == '\n' { p.line += 1 } }
+    p.at = to
+}
+
+/// Parses until `{% end %}` or `{% else %}`; returns the nodes and the word that ended them.
+fn Parser.nodes(mut p: Parser, depth: u64) -> (Vec<Node>, str) fails { Bad } {
+    let out: Vec<Node> = []
+    let n = p.src.len()
+    while p.at < n {
+        let show = p.src.find_from("{{", p.at) ?? n
+        let tag = p.src.find_from("{%", p.at) ?? n
+        let next = std.num.min(show, tag)
+        if next > p.at { out.push(Node.Text { text: p.src[p.at..next].clone() }) }
+        p.skip(next)
+        if next == n { break }
+        let line = p.line
+        let close: str = if show < tag { "}}" } else { "%}" }
+        let end = p.src.find_from(close, next) ?? n
+        if end == n { fail Bad { file: p.file.clone(), line, why: "this tag is never closed" } }
+        let inside = p.src[next + 2..end].trim()
+        p.skip(end + 2)
+        if show < tag {
+            let parts = inside.split("|")
+            let filters: Vec<str> = []
+            for i in 1..parts.len() { filters.push(parts[i].trim()) }
+            out.push(Node.Show { path: parts[0].trim(), filters, line })
+            continue
+        }
+        let words = inside.split(" ")
+        match words[0] {
+            "end" | "else" => {
+                if depth == 0 { fail Bad { file: p.file.clone(), line, why: "\"${words[0]}\" without an opening tag" } }
+                return (out, words[0].clone())
+            }
+            "if" => {
+                let (yes, stop) = p.nodes(depth + 1)?
+                let no: Vec<Node> = []
+                if stop == "else" {
+                    let (other, _) = p.nodes(depth + 1)?
+                    no = other
+                }
+                out.push(Node.If { path: words[1].clone(), yes, no, line })
+            }
+            "for" => {
+                if words.len() != 4 { fail Bad { file: p.file.clone(), line, why: "expected: for NAME in PATH" } }
+                let (body, _) = p.nodes(depth + 1)?
+                out.push(Node.For { name: words[1].clone(), path: words[3].clone(), body, line })
+            }
+            "include" => out.push(Node.Include { file: words[1].replace("\"", ""), line })
+            _ => fail Bad { file: p.file.clone(), line, why: "unknown tag \"${words[0]}\"" }
+        }
+    }
+    if depth > 0 { fail Bad { file: p.file.clone(), line: p.line, why: "a tag is never ended" } }
+    (out, "")
+}
+
+/// Parses a template and everything it includes, once.
+fn Site.load(mut s: Site, name: str) needs { std.sys.Fs } fails { Bad, std.sys.IoError, std.Malformed } {
+    if s.names.contains(name) { return }
+    let p = Parser { file: name.clone(), src: std.sys.Fs.read_text("${s.dir}/$name")?, at: 0, line: 1 }
+    let (nodes, _) = p.nodes(0)?
+    let wanted: Vec<str> = []
+    includes(nodes, mut wanted)
+    s.names.push(name.clone())
+    s.trees.push(nodes)
+    for w in wanted { s.load(w)? }
+}
+
+fn includes(nodes: [Node], mut out: Vec<str>) {
+    for node in nodes {
+        match node {
+            .Include { file, .. } => out.push(file.clone())
+            .If { yes, no, .. } => { includes(yes, mut out); includes(no, mut out) }
+            .For { body, .. } => includes(body, mut out)
+            _ => ()
+        }
+    }
+}
+
+fn lookup(scope: [(str, std.json.Value)], path: str) -> Option<std.json.Value> {
+    let parts = path.split(".")
+    let i = scope.len()
+    while i > 0 {
+        i -= 1
+        if scope[i].0 != parts[0] { continue }
+        let value = scope[i].1.clone()
+        for k in 1..parts.len() {
+            let next = value.get_view(parts[k]) ?? return .None
+            value = next.to_owned()
+        }
+        return .Some(value)
+    }
+    .None
+}
+
+fn truthy(v: Option<std.json.Value>) -> bool {
+    let .Some(x) = v else { return false }
+    if x.is_null() { return false }
+    if x.as_bool() is .Some(b) { return b }
+    if x.as_str() is .Some(s) { return !s.is_empty() }
+    if x.is_array() || x.is_object() { return x.len() > 0 }
+    true
+}
+
+fn text_of(v: std.json.Value) -> str { v.as_str() ?? v.encode() }
+
+fn escape(s: str) -> str {
+    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&#34;").replace("'", "&#39;")
+}
+
+fn Site.render(s: Site, file: str, nodes: [Node], mut scope: Vec<(str, std.json.Value)>, mut out: str) fails { Bad } {
+    for node in nodes {
+        match node {
+            .Text { text } => out.push(text)
+            .Show { path, filters, line } => {
+                let .Some(v) = lookup(scope, path) else { fail Bad { file: file.clone(), line, why: "\"$path\" has no value" } }
+                let text = text_of(v)
+                let raw = false
+                for f in filters {
+                    match f {
+                        "raw" => { raw = true }
+                        "upper" => { text = std.text.ascii_upper_str(text) }
+                        _ => fail Bad { file: file.clone(), line, why: "unknown filter \"$f\"" }
+                    }
+                }
+                out.push(if raw { text } else { escape(text) })
+            }
+            .If { path, yes, no, .. } => {
+                if truthy(lookup(scope, path)) { s.render(file, yes, mut scope, mut out)? } else { s.render(file, no, mut scope, mut out)? }
+            }
+            .For { name, path, body, line } => {
+                let .Some(list) = lookup(scope, path) else { fail Bad { file: file.clone(), line, why: "\"$path\" has no value" } }
+                for i in 0..list.len() {
+                    if list.at_view(i) is .Some(item) {
+                        scope.push((name.clone(), item.to_owned()))
+                        s.render(file, body, mut scope, mut out)?
+                        let _ = scope.pop() ?? ("", std.json.Value.from_u64(0))
+                    }
+                }
+            }
+            .Include { file: other, .. } => {
+                for i in 0..s.names.len() { if s.names[i] == other { s.render(other, s.trees[i], mut scope, mut out)? } }
+            }
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    try {
+        let data = std.json.Value.parse(std.sys.Fs.read_text(args[2])?)?
+        let rounds: u64 = if args.len() > 3 { std.num.parse_u64(args[3])? } else { 1 }
+        let site = Site { dir: args[0].clone(), names: [], trees: [] }
+        site.load(args[1])?
+        let start = std.perf.now_ns()
+        let out = ""
+        for _ in 0..rounds {
+            out = ""
+            let scope: Vec<(str, std.json.Value)> = [("page", data.clone())]
+            site.render(args[1], site.trees[0], mut scope, mut out)?
+        }
+        if rounds > 1 { std.sys.Stdio.eprintln("$rounds renders of ${out.len()} B in ${(std.perf.now_ns() - start) / 1000} us") } else { std.sys.Stdio.write_out(out)? }
+        0
+    } catch {
+        Bad { file, line, why } => { std.sys.Stdio.eprintln("$file:$line: $why"); 1 }
+        std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("cannot read $path"); 1 }
+        e => { std.sys.Stdio.eprintln("bad input"); 1 }
+    }
+}

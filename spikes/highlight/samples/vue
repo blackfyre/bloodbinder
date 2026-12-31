@@ -1,0 +1,9 @@
+<template>
+  <b :title="t">{{ n + 1 }}</b>
+</template>
+<script>
+export default { data() { return { n: 1 } } }
+</script>
+<style>
+.a { color: #fff; }
+</style>

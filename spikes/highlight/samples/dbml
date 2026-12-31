@@ -1,0 +1,5 @@
+Table users {
+  id bigint [pk, increment] // key
+  name varchar(80) [not null, note: 'a < b']
+}
+Ref: posts.user_id > users.id

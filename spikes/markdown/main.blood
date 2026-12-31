@@ -1,0 +1,280 @@
+/// Trial 1: our own renderer over the events of Blood's `md` package, with a template file per
+/// element that is read at run time. Usage: markdown HOOK_DIR < page.md > page.html
+/// A HOOK_DIR of `-` uses no hooks.
+///
+/// `md` has no footnotes and no attributes, so this file adds both.
+namespace spike
+
+struct Hook { name: str, text: str }
+
+struct Note { id: str, text: str, used: bool }
+
+struct Frame { hook: str, a: str, b: str }
+
+struct Out { bufs: Vec<str>, frames: Vec<Frame>, hooks: Vec<Hook>, notes: Vec<Note>, order: Vec<u64>, alt: u64 }
+
+fn escape(s: str) -> str {
+    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+fn text_of(b: [u8]) -> str { std.text.from_utf8_slice(b) ?? "" }
+
+fn Out.put(mut o: Out, s: str) {
+    let top = o.bufs.len() - 1
+    o.bufs[top].push(s)
+}
+
+fn Out.open(mut o: Out, move f: Frame) {
+    o.frames.push(move f)
+    o.bufs.push("")
+}
+
+/// Runs a hook file if there is one, else uses `plain`. Fields arrive already escaped.
+fn Out.hook(mut o: Out, name: str, fields: [(str, str)], plain: str) {
+    for h in o.hooks {
+        if h.name != name { continue }
+        let text = h.text.clone()
+        for (key, value) in fields { text = text.replace("{{$key}}", value) }
+        o.put(text)
+        return
+    }
+    o.put(plain)
+}
+
+/// Splits a trailing `{#id .class key="value"}` off a text; the second part is HTML attributes.
+fn attributes(s: str) -> (str, str) {
+    let t = s.trim()
+    if !t.ends_with("}") { return (s.clone(), "") }
+    let at = t.len()
+    while at > 0 && t.byte(at - 1) != '{' { at -= 1 }
+    // `{{` opens a shortcode, not attributes.
+    if at == 0 || (at > 1 && t.byte(at - 2) == '{') { return (s.clone(), "") }
+    let inside = t[at..t.len() - 1].clone()
+    let first = if inside.is_empty() { ' ' } else { inside.byte(0) }
+    if first != '#' && first != '.' && !inside.contains("=") { return (s.clone(), "") }
+    let out = ""
+    let classes = ""
+    let i: u64 = 0
+    while i < inside.len() {
+        if inside.byte(i) == ' ' { i += 1; continue }
+        let quoted = false
+        let from = i
+        while i < inside.len() && (quoted || inside.byte(i) != ' ') {
+            if inside.byte(i) == '"' { quoted = !quoted }
+            i += 1
+        }
+        let word = inside[from..i].clone()
+        if word.starts_with("#") { out.push(" id=\"${escape(word[1..].clone())}\"") } else if word.starts_with(".") {
+            if !classes.is_empty() { classes.push(" ") }
+            classes.push(escape(word[1..].clone()))
+        } else if word.contains("=") {
+            let eq = word.find("=") ?? 0
+            out.push(" ${escape(word[0..eq].clone())}=\"${escape(word[eq + 1..].clone().replace("\"", ""))}\"")
+        }
+    }
+    if !classes.is_empty() { out.push(" class=\"$classes\"") }
+    (t[0..at - 1].trim(), out)
+}
+
+/// Takes `[^id]: text` lines out of the source, except inside fences.
+fn footnotes(src: str, mut notes: Vec<Note>) -> str {
+    let out = ""
+    let fence = ""
+    for line in src.split("\n") {
+        let t = line.trim()
+        if fence.is_empty() {
+            if t.starts_with("```") || t.starts_with("~~~") { fence = t[0..3].clone() } else if line.starts_with("[^") {
+                let end = line.find("]:") ?? 0
+                if end > 0 {
+                    notes.push(Note { id: line[2..end].clone(), text: line[end + 2..].trim(), used: false })
+                    continue
+                }
+            }
+        } else if t.starts_with(fence) { fence = "" }
+        out.push(line)
+        out.push("\n")
+    }
+    out
+}
+
+fn Out.words(mut o: Out, text: str) {
+    if o.alt > 0 { o.put(escape(text)); return }
+    let rest = text.clone()
+    while rest.contains("[^") {
+        let at = rest.find("[^") ?? break
+        let end = rest.find_from("]", at) ?? break
+        let id = rest[at + 2..end].clone()
+        let found: Option<u64> = .None
+        for i in 0..o.notes.len() { if o.notes[i].id == id { found = .Some(i) } }
+        o.put(escape(rest[0..at].clone()))
+        if found is .Some(i) {
+            let number: u64 = 0
+            for k in 0..o.order.len() { if o.order[k] == i { number = k + 1 } }
+            if number == 0 { o.order.push(i); number = o.order.len() }
+            o.put("<sup id=\"fnref:$number\"><a href=\"#fn:$number\">$number</a></sup>")
+        } else { o.put(escape(rest[at..end + 1].clone())) }
+        rest = rest[end + 1..].clone()
+    }
+    o.put(escape(rest))
+}
+
+fn Out.close(mut o: Out) -> (Frame, str) {
+    let body = o.bufs.pop() ?? ""
+    let frame = o.frames.pop() ?? Frame { hook: "", a: "", b: "" }
+    (frame, body)
+}
+
+fn Out.event(mut o: Out, ev: md.Inline) {
+    match ev {
+        .Text { text } => o.words(text_of(text))
+        .Code { text } => if o.alt > 0 { o.put(escape(text_of(text))) } else { o.put("<code>${escape(text_of(text))}</code>") }
+        .Html { text } => if o.alt == 0 { o.put(text_of(text)) }
+        .Autolink { kind, text, .. } => {
+            let shown = escape(text_of(text))
+            let scheme = match kind { .Uri => "", .Email | .Address => "mailto:", .Www => "http://" }
+            o.hook("link", [("href", "$scheme$shown"), ("title", ""), ("text", shown.clone())], "<a href=\"$scheme$shown\">$shown</a>")
+        }
+        .Open { tag } => if o.alt == 0 { o.put(match tag { .Em => "<em>", .Strong => "<strong>", .Del => "<del>" }) }
+        .Close { tag } => if o.alt == 0 { o.put(match tag { .Em => "</em>", .Strong => "</strong>", .Del => "</del>" }) }
+        .Link { dest, title, .. } => {
+            let t = if title is .Some(x) { text_of(x) } else { "" }
+            o.open(Frame { hook: "link", a: escape(text_of(dest)), b: escape(t) })
+        }
+        .Image { dest, title, .. } => {
+            let t = if title is .Some(x) { text_of(x) } else { "" }
+            o.open(Frame { hook: "image", a: escape(text_of(dest)), b: escape(t) })
+            o.alt += 1
+        }
+        .EndLink => {
+            let (f, body) = o.close()
+            let title = if f.b.is_empty() { "" } else { " title=\"${f.b}\"" }
+            o.hook("link", [("href", f.a.clone()), ("title", f.b.clone()), ("text", body.clone())], "<a href=\"${f.a}\"$title>$body</a>")
+        }
+        .EndImage => {
+            o.alt -= 1
+            let (f, body) = o.close()
+            let title = if f.b.is_empty() { "" } else { " title=\"${f.b}\"" }
+            if o.alt > 0 { o.put(body) } else { o.hook("image", [("src", f.a.clone()), ("title", f.b.clone()), ("alt", body.clone())], "<img src=\"${f.a}\" alt=\"$body\"$title>") }
+        }
+        .Break { kind } => o.put(if kind is .Hard { "<br>\n" } else { "\n" })
+    }
+}
+
+fn Out.inline(mut o: Out, text: [u8], mut inlines: md.Inlines) { inlines.parse(text) { ev => o.event(ev) } }
+
+fn Out.batch(mut o: Out, batch: md.Batch, mut inlines: md.Inlines) {
+    for i in 0..batch.events.len {
+        match batch.events[i] {
+            .Quote { count } => for _ in 0..count { o.open(Frame { hook: "blockquote", a: "", b: "" }) }
+            .EndQuote { count } => for _ in 0..count {
+                let (_, body) = o.close()
+                o.hook("blockquote", [("text", body.clone())], "<blockquote>\n$body</blockquote>\n")
+            }
+            .Item { kind, position, task } => {
+                if position is .First { .. } {
+                    match kind {
+                        .Bullet => o.put("<ul>\n")
+                        .Ordered { start } => if start == 1 { o.put("<ol>\n") } else { o.put("<ol start=\"$start\">\n") }
+                    }
+                }
+                o.put(match task {
+                    .None => "<li>", .Unchecked => "<li><input disabled type=\"checkbox\"> ", .Checked => "<li><input checked disabled type=\"checkbox\"> ",
+                })
+            }
+            .EndItem => o.put("</li>\n")
+            .EndList { kind, count } => for _ in 0..count { o.put(if kind is .Bullet { "</li>\n</ul>\n" } else { "</li>\n</ol>\n" }) }
+            .Heading { level, text } => {
+                let (title, attrs) = attributes(text_of(text.slice(batch.text)))
+                o.open(Frame { hook: "", a: "", b: "" })
+                o.inline(std.bytes.of_str(title).view_of(), mut inlines)
+                let (_, body) = o.close()
+                o.hook("heading", [("level", "$level"), ("attributes", attrs.clone()), ("text", body.clone())], "<h$level$attrs>$body</h$level>\n")
+            }
+            .Para { text, .. } => {
+                let (body, attrs) = attributes(text_of(text.slice(batch.text)))
+                let tight = md.is_tight_para(batch.events, i)
+                if !tight { o.put("<p$attrs>") }
+                o.inline(std.bytes.of_str(body).view_of(), mut inlines)
+                if !tight { o.put("</p>\n") }
+            }
+            .Rule => o.put("<hr>\n")
+            .Raw { text } => { o.put(text_of(text.slice(batch.text))); o.put("\n") }
+            .Code { info, text } => {
+                let (lang, attrs) = attributes(text_of(info.slice(batch.text)))
+                let word = lang.split(" ")[0].clone()
+                let code = escape(text_of(text.slice(batch.text)))
+                let class = if word.is_empty() { "" } else { " class=\"language-${escape(word)}\"" }
+                o.hook("codeblock", [("lang", escape(word)), ("attributes", attrs), ("code", code.clone())], "<pre><code$class>$code</code></pre>\n")
+            }
+            .Table { text, layout } => {
+                let tbl = text.slice(batch.text)
+                o.open(Frame { hook: "", a: "", b: "" })
+                o.put("<thead>\n<tr>\n")
+                for c in layout.start..layout.end { o.cell("th", batch.columns[c].align, batch.columns[c].cell.slice(tbl), mut inlines) }
+                o.put("</tr>\n</thead>\n<tbody>\n")
+                let at = layout.body
+                let cells: Vec<md.Span> = []
+                while at < tbl.len {
+                    let end = std.bytes.find_byte(tbl, at, tbl.len, '\n')
+                    let row = tbl[at..end]
+                    md.split_table_row(row, mut cells)
+                    o.put("<tr>\n")
+                    for c in layout.start..layout.end {
+                        let k = c - layout.start
+                        o.cell("td", batch.columns[c].align, if k < cells.len() { cells[k].slice(row) } else { row[0..0] }, mut inlines)
+                    }
+                    o.put("</tr>\n")
+                    at = end + 1
+                }
+                o.put("</tbody>\n")
+                let (_, body) = o.close()
+                o.hook("table", [("body", body.clone())], "<table>\n$body</table>\n")
+            }
+        }
+    }
+}
+
+fn Out.cell(mut o: Out, tag: str, align: md.Align, text: [u8], mut inlines: md.Inlines) {
+    let style = match align { .None => "", .Left => " align=\"left\"", .Right => " align=\"right\"", .Center => " align=\"center\"" }
+    o.put("<$tag$style>")
+    inlines.parse_cell(text) { ev => o.event(ev) }
+    o.put("</$tag>\n")
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    let src = buf.to_str()?
+    if args[0] == "--package" {
+        let opts = md.Options.gfm()
+        opts.unsafe_html = true
+        std.sys.Stdio.write_out(md.to_html_with(src, opts))?
+        return 0
+    }
+    let o = Out { bufs: [""], frames: [], hooks: [], notes: [], order: [], alt: 0 }
+    if args[0] != "-" {
+        for name in ["heading", "image", "link", "codeblock", "table", "blockquote"] {
+            let file = "${args[0]}/$name.html"
+            if std.sys.Fs.exists(file)? { o.hooks.push(Hook { name: name.clone(), text: std.sys.Fs.read_text(file)? }) }
+        }
+    }
+    let notes: Vec<Note> = []
+    let body = footnotes(src, mut notes)
+    o.notes = notes
+    md.parse_events(body, .Gfm) { batch, mut inlines => o.batch(batch, mut inlines) }
+    if o.order.len() > 0 {
+        o.put("<section class=\"footnotes\">\n<ol>\n")
+        let k: u64 = 0
+        while k < o.order.len() {
+            let text = o.notes[o.order[k]].text.clone()
+            k += 1
+            o.put("<li id=\"fn:$k\">")
+            md.parse_events(text, .Gfm) { batch, mut inlines => o.batch(batch, mut inlines) }
+            o.put("<a href=\"#fnref:$k\">back</a></li>\n")
+        }
+        o.put("</ol>\n</section>\n")
+    }
+    std.sys.Stdio.write_out(o.bufs[0])?
+    0
+}

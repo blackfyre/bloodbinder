@@ -1,0 +1,12 @@
+# class  action  regular expression (Perl syntax, tried in order at the current position)
+comment - //[^\n]*
+comment - /\*[\s\S]*?\*/
+string - '''[\s\S]*?'''
+string - '[^'\n]*'
+string - `[^`\n]*`
+keyword - (?i:Table|TableGroup|Enum|Ref|Project|indexes|Note)\b
+property - (?:pk|primary key|not null|null|unique|increment|default|note|ref|name|type)\b
+type - (?:bigint|int|integer|varchar|text|timestamp|boolean|decimal|uuid|json)\b
+number - \d+(?:\.\d+)?\b
+operator - [<>\-]
+text - \w+
