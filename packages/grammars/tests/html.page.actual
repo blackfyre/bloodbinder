@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset=utf-8>
+  <title>Tom &amp; Ann</title>
+</head>
+<body>
+  <!-- a note - with <b>tags</b>
+       in two lines -->
+  <input disabled value='a "b" > c'>
+  <p class="x y">1 &lt; 2<br/>café &#233;</p>
+</body>
+</html>

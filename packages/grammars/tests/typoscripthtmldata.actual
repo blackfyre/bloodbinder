@@ -1,0 +1,4 @@
+<h1>{$plugin.title}</h1>
+EXT:site/Resources/Page.html
+<b>###MARKER###</b>
+<i>{field:title}</i>

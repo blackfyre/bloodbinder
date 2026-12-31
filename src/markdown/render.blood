@@ -18,11 +18,15 @@ priv enum Open {
 }
 
 /// Where the inline parser is. It does not say, so its events are looked up in the text.
-priv struct Cursor { priv text: str, priv at: u64, priv line: u64 }
+priv struct Cursor {
+    priv text: str, priv at: u64, priv line: u64,
+    /// Behind the last line break there are no more lines to count, and nothing is looked up.
+    priv last_break: u64,
+}
 
 /// A link or image whose end has not come. `written` is the address as the inline parser gives it, `end` what closes the element, and `slot` holds
 /// the attributes of an image. `link` is there when the address has to be looked up in the site.
-priv struct Target { priv written: str, priv address: str, priv refused: bool, priv end: str, priv slot: Option<u64>, priv link: Option<u64> }
+priv struct Target { priv written: str, priv address: str, priv title: str, priv refused: bool, priv end: str, priv slot: Option<u64>, priv link: Option<u64> }
 
 /// An address without a scheme, which may lead to something in the site.
 priv struct Link { priv address: str, priv is_image: bool, priv line: u64 }
@@ -80,7 +84,7 @@ priv fn state(p: Prepared, file: str, first_line: u64, options: Options) -> Stat
     let s = State {
         p: p.clone(), file: file.clone(), raw_html: options.raw_html, heading_ids: options.heading_ids, starts, first_line,
         out: [std.bytes.Bytes.new()], open: [], last: [.None], slots: [], headings: [], codes: [], code_slots: [], references: [], notes: [],
-        note_of: Map.new<str, u64>(), note_at: Map.new<u64, u64>(), cursor: Cursor { text: "", at: 0, line: 0 }, targets: [], in_link: 0, in_image: 0,
+        note_of: Map.new<str, u64>(), note_at: Map.new<u64, u64>(), cursor: Cursor { text: "", at: 0, line: 0, last_break: 0 }, targets: [], in_link: 0, in_image: 0,
         waiting: [], image: .None, alone: .None, links: [], raw_ids: [], after_alert: false, plain: "", skipping: "", html_line: 0, messages: [],
     }
     for i in 0..p.notes.len() {
@@ -145,6 +149,11 @@ priv fn give(mut s: State, slot: u64, list: [pages.Attribute], line: u64) {
     for a in list {
         if a.name == "id" {
             if a.value.is_empty() { continue }
+            let space = std.text.find_byte_from(a.value, 0) { b => b <= 32 }
+            if space is .Some(_) {
+                warn(mut s, line, "the identifier ${std.text.fmt_quoted(a.value)} is left out, because it holds white space; expected one word")
+                continue
+            }
             if s.slots[slot].id.is_empty() { s.slots[slot].id = a.value.clone() } else { warn(mut s, line, "this element has two identifiers; expected one. `${s.slots[slot].id}` is used") }
             continue
         }
@@ -283,7 +292,7 @@ priv fn write_item(mut s: State, kind: md.ListKind, first: bool, task: md.TaskSt
         s.open[top] = .List { slot: .Some(slot), ordered }
         new_line(mut s)
         put(mut s, if ordered { "<ol" } else { "<ul" })
-        if kind is .Ordered { start } { if start != 1 { put(mut s, " start=\"$start\"") } }
+        if kind is .Ordered { start } { if start != 1 { s.slots[slot].others.push(pages.Attribute { name: "start", value: "$start" }) } }
         put_place(mut s, "A", slot)
         put(mut s, ">\n")
     }
@@ -308,7 +317,8 @@ priv fn write_heading(mut s: State, level: u64, text: [u8], line: u64, mut inlin
     let end = text.len()
     if trailing_attributes(text) is .Some(found) {
         end = found.1
-        give(mut s, slot, [pages.Attribute { name: a.name.clone(), value: restored(s.p, a.value) } for a in found.0], line)
+        // An underlined heading can have several lines; the attributes are on the last.
+        give(mut s, slot, [pages.Attribute { name: a.name.clone(), value: restored(s.p, a.value) } for a in found.0], line + std.bytes.count_byte(text, '\n'))
     }
     new_line(mut s)
     put(mut s, "<h$level")

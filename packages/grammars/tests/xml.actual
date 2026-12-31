@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<!DOCTYPE feed>
+<feed xmlns:m="urn:m">
+  <!-- a - b
+ -->
+  <m:title
+    xml:lang='en'>Tom &amp; Ann</m:title>
+  <empty/><![CDATA[1 < 2 ]] >]]>
+</feed>

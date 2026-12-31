@@ -107,7 +107,7 @@ test "alerts" {
 
 test "an image that stands alone has no paragraph" {
     assert page("a\n\n![b](c)\n\nd\n") == "<p>a</p>\n<img src=\"c\" alt=\"b\">\n<p>d</p>\n"
-    assert page("![b](c \"t\"){.x}\n{#y}\n") == "<img src=\"c\" alt=\"b\" title=\"t\" id=\"y\" class=\"x\">\n"
+    assert page("![b](c \"t\"){.x}\n{#y}\n") == "<img src=\"c\" alt=\"b\" id=\"y\" class=\"x\" title=\"t\">\n"
     assert page("- ![b](c)\n  {.x}\n") == "<ul>\n<li><img src=\"c\" alt=\"b\" class=\"x\"></li>\n</ul>\n"
     assert page("- a\n\n  ![b](c)\n").contains("<p>a</p>\n<img src=\"c\" alt=\"b\">\n</li>")
     assert page("![b\nc][r]\n\n[r]: d\n") == "<img src=\"d\" alt=\"b\nc\">\n"
