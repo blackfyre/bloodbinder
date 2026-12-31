@@ -53,13 +53,21 @@ priv fn read_list(place: Place) -> List needs { std.sys.Fs } fails { Fault } {
         std.sys.IoError { kind: .NotFound, .. } => return empty,
         std.sys.IoError { kind, .. } => fail Fault { file: list_shown(place), text: "this list of written files cannot be read: ${kind.message()}" },
     }
-    let list = std.json.decode_bytes<List>(bytes.view_of()) catch { std.json.Bad { .. } => fail damaged(place, "it is not in the expected form") }
-    if list.format != FORMAT { fail damaged(place, "it has the format ${list.format}, and this program knows $FORMAT") }
+    let list = list_of(bytes.view_of()) catch { Damage { why } => fail damaged(place, why) }
     if list.output != place.key { fail damaged(place, "it belongs to the output folder ${bloodbinder.shown(list.output)}") }
     if !list.stage.is_empty() && !is_stage(list.stage) { fail damaged(place, "it names the folder ${std.text.fmt_quoted(list.stage)}, which no build makes") }
+    list
+}
+
+/// What is wrong with a list.
+priv struct Damage { priv why: str }
+
+priv fn list_of(bytes: [u8]) -> List fails { Damage } {
+    let list = std.json.decode_bytes<List>(bytes) catch { std.json.Bad { .. } => fail Damage { why: "it is not in the expected form" } }
+    if list.format != FORMAT { fail Damage { why: "it has the format ${list.format}, and this program knows $FORMAT" } }
     for e in list.files {
-        if !is_safe(e.path) { fail damaged(place, "it names ${std.text.fmt_quoted(e.path)}, which is no path of a file inside the output folder") }
-        for h in e.hashes { if h.len() != 64 || !std.enc.is_lower_hex(h) { fail damaged(place, "the hash of ${std.text.fmt_quoted(e.path)} is not in the expected form") } }
+        if !is_safe(e.path) { fail Damage { why: "it names ${std.text.fmt_quoted(e.path)}, which is no path of a file inside the output folder" } }
+        for h in e.hashes { if h.len() != 64 || !std.enc.is_lower_hex(h) { fail Damage { why: "the hash of ${std.text.fmt_quoted(e.path)} is not in the expected form" } } }
     }
     list
 }

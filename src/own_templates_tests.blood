@@ -13,3 +13,23 @@ test "the templates of a site, and one that is no text" {
         assert faulty.sources.len() == 1 && faulty.messages.len() == 1 && faulty.messages[0].line_of_text().starts_with("templates/page.html:2: error: this file is not text in UTF-8")
     }
 }
+
+test "a template cannot name a file outside the folder for templates" {
+    let used: u64 = 0
+    for path in ["../secret.html", "../../secret.html", "/secret.html", "/s/secret.html", "parts/../../secret.html", "./page.html", "parts//b.html", "../templates/page.html"] {
+        for (home, front) in [("{% include \"$path\" %}", ""), ("{% extends \"$path\" %}", ""), ("{% set p = \"$path\" %}{% include p %}", ""), ("{% include page.params.p %}", "params: {p: \"$path\"}"), ("H", "template: \"$path\"")] {
+            provide { std.sys.MemFs } {
+                std.sys.Fs.make_dir_all("/s/templates/parts")?
+                // The files are there, so that only their place is wrong.
+                for (file, text) in [("/s/index.md", "---\ntitle: T\n$front\n---\n"), ("/s/secret.html", "SECRET"), ("/secret.html", "SECRET"), ("/s/templates/home.html", home.clone()), ("/s/templates/page.html", "SECRET"), ("/s/templates/parts/b.html", "SECRET")] {
+                    std.sys.Fs.write(file, std.bytes.of_str(text))?
+                }
+                let .Some(site) = content.read("/s", content.Options { }).site else { assert false; return }
+                let written = template.write_site(site, [pages.Content { parts: [], headings: [] }], own_templates("/s", site).sources)
+                assert written.pages is .None && written.messages.len() == 1 && written.messages[0].text.contains("no ") && !written.messages[0].text.contains("SECRET")
+                used += 1
+            }
+        }
+    }
+    assert used == 40
+}

@@ -40,6 +40,10 @@ test "states that include each other many times over load at once" {
     assert fault(rules) == ""
 }
 
+test "elements nested very deep are a fault with the line" {
+    for n in [64u64, 100000] { assert fault("\n${std.text.repeat("<state>", n)}${std.text.repeat("</state>", n)}") == "g.xml:4: elements are nested too deeply" }
+}
+
 test "the line of a delegate that is not there" {
     let lib = Library.load([Source { file: "d.xml", text: "<lexer><config><name>d</name>\n<delegate>nosuch</delegate></config><rules><state name=\"root\"/></rules></lexer>" }])
     assert lib.faults[0].line == 2

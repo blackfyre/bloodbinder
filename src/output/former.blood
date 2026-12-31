@@ -1,0 +1,65 @@
+/// The folders inside the source folder into which builds wrote, so that a site that was written there is never taken for content.
+namespace output
+
+/// `folder` and `list` are relative to the source folder. `list` is the file that names the folder.
+pub struct Written { pub folder: str, pub list: str, priv files: Vec<Entry> }
+
+/// All folders that a list of own files names, the present output folder among them, whether they are still there or not. `source` is the real path of the
+/// source folder. A list that cannot be read is an error, because nobody can say then which folder it means.
+pub fn written_folders(source: str, mut messages: Vec<bloodbinder.Message>) -> Vec<Written> needs { std.sys.Fs } {
+    let out: Vec<Written> = []
+    let notes = std.path.join(source, NOTES)
+    let there = kind_at(notes) catch { std.sys.IoError { kind, .. } => { messages.push(unread(NOTES, kind.message())); return out } }
+    if there is .None { return out }
+    if !(there is .Some(.Dir)) { messages.push(unread(NOTES, "this is not a folder")); return out }
+    let entries = (std.sys.Fs.list_lossless(notes) catch { std.sys.IoError { kind, .. } => { messages.push(unread(NOTES, kind.message())); return out } }).entries
+    entries.sort_by { (a: std.sys.DirEntry, b: std.sys.DirEntry) -> Ordering => a.name.cmp(b.name) }
+    for entry in entries {
+        if !entry.name.starts_with("output-") || !entry.name.ends_with(".json") { continue }
+        let name = "$NOTES/${entry.name}"
+        let bytes = std.sys.Fs.read_regular_bounded_nofollow(std.path.join(notes, entry.name), std.sys.MAX_FILE_LEN) catch {
+            std.sys.IoError { kind, .. } => { messages.push(unread(name, kind.message())); continue },
+        }
+        let list = list_of(bytes.view_of()) catch { Damage { why } => { messages.push(unread(name, why)); continue } }
+        let folder = list.output.clone()
+        if std.path.is_abs(folder) {
+            // It was outside, but the source folder can have been moved since.
+            if folder == source || !is_below(folder, source) { continue }
+            folder = std.path.relative(source, folder)
+        }
+        if !is_safe(folder) { messages.push(unread(name, "it names ${std.text.fmt_quoted(folder)}, which is no folder inside the source folder")); continue }
+        out.push(Written { folder, list: name, files: list.files.clone() })
+    }
+    out
+}
+
+priv fn unread(file: str, why: str) -> bloodbinder.Message {
+    bloodbinder.Message { level: .Error, file: file.clone(), line: 0,
+        text: "the list of the files that a build wrote cannot be used: $why. Without it, an old output folder could be taken for content. Delete the list, and the folder that the build wrote to unless it is the present output folder" }
+}
+
+/// The first file in the folder, by path, that is not as a build wrote it. Names with a dot at the start are never content and do not count, and neither do the
+/// folders `except`, which are real paths. What cannot be read counts.
+pub fn first_other(source: str, w: Written, except: Vec<str>) -> Option<str> needs { std.sys.Fs } {
+    let known: Map<str, u64> = Map.new<str, u64>()
+    for i in 0..w.files.len() { known.insert(w.files[i].path.clone(), i) }
+    let others: Vec<str> = []
+    let todo: Vec<str> = [""]
+    while !todo.is_empty() {
+        let inner = todo.pop() ?? ""
+        let folder = if inner.is_empty() { w.folder.clone() } else { "${w.folder}/$inner" }
+        let listing = std.sys.Fs.list_lossless(std.path.join(source, folder)) catch { std.sys.IoError { .. } => { others.push(folder); continue } }
+        for raw in listing.invalid { if raw.len() > 0 && raw[0] != '.' { others.push("$folder/${std.text.from_utf8_lossy(raw)}") } }
+        for entry in listing.entries {
+            if entry.name.starts_with(".") { continue }
+            let path = if inner.is_empty() { entry.name.clone() } else { "$inner/${entry.name}" }
+            let real = std.path.join(source, "${w.folder}/$path")
+            if except.contains(real) { continue }
+            if entry.kind is .Dir { todo.push(path); continue }
+            let is_own = known.lookup(path) is .Some(i) && w.files[i].hashes.contains(hash_of(real) ?? "")
+            if !is_own { others.push("${w.folder}/$path") }
+        }
+    }
+    others.sort()
+    if others.is_empty() { .None } else { .Some(others[0].clone()) }
+}

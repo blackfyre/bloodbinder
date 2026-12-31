@@ -84,6 +84,21 @@ Files SHALL be copied unchanged to the same path, except Markdown files, `bloodb
 - **WHEN** the source holds `grammars/recipe.xml`
 - **THEN** the grammar is used and is not in the output
 
+### Requirement: Folders of earlier builds are not content
+Nothing in a folder that an earlier build of the same source folder wrote to SHALL be read as content or published, also when the settings name another output folder now. The command knows these folders from its lists of own files in `.bloodbinder/`. A list that cannot be read SHALL stop the build.
+
+#### Scenario: Another output folder
+- **WHEN** a site was built into `public` and is then built into `dist`
+- **THEN** the output holds nothing from `public`, and no message is given for the files that the earlier build wrote
+
+#### Scenario: Other files in such a folder
+- **WHEN** a folder that an earlier build wrote to also holds a file that no build wrote, or one that was changed after the build, and its name does not begin with a dot
+- **THEN** the file is not published, and a warning names the folder and the first such file and says how to use the folder for content
+
+#### Scenario: Folder used for content on purpose
+- **WHEN** the user deletes what the build wrote in that folder and the list that the warning names
+- **THEN** the files in the folder are content
+
 ### Requirement: Dates without an offset
 A date in front matter without a time zone SHALL be read as UTC, on every machine.
 
@@ -97,3 +112,22 @@ The build SHALL NOT read or publish a file outside the source folder, including 
 #### Scenario: Link to the outside
 - **WHEN** the source holds a symbolic link to a file outside the folder
 - **THEN** the build fails and names the link
+
+### Requirement: Links do not publish what is left out
+A symbolic link SHALL be judged by its target as well as by its own name. It SHALL be an error, which names the link and the target, when any part of the target's path inside the source folder starts with a dot, or when the target is in the output folder or in a folder that an earlier build wrote to. The same holds for a target in `templates`, `grammars` or `extensions`, for `bloodbinder.toml` and for the theme file, unless the link itself is one of these or in one of these folders, because then nothing is published.
+
+#### Scenario: Link to a hidden file
+- **WHEN** the source holds `.env` and a link `notes.txt` that leads to it
+- **THEN** the build fails and names `notes.txt` and `.env`
+
+#### Scenario: Link to a hidden folder
+- **WHEN** the source holds a link `g` that leads to `.git`
+- **THEN** the build fails and names `g` and `.git`
+
+#### Scenario: Link between templates
+- **WHEN** `templates/home.html` is a link to `templates/page.html`
+- **THEN** both are used as templates and nothing is published
+
+#### Scenario: Theme file in a linked folder
+- **WHEN** the theme file is `look/colours.txt` and a link `more` leads to `look`
+- **THEN** the other files are published below both names, and the theme file below neither
