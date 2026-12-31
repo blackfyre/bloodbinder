@@ -1,0 +1,4 @@
+/// Syntax highlighting for any language, from grammar files. The engine does not exist yet.
+namespace highlight
+
+pub const VERSION: str = "0.0.0"

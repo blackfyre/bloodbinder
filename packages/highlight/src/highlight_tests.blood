@@ -1,0 +1,5 @@
+namespace highlight
+
+test "the package has a version" {
+    assert VERSION == "0.0.0"
+}
