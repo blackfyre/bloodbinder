@@ -113,8 +113,8 @@ my %extra;
 # The licence of a folder of Blood, with those of the works in it that others wrote, and a comment that names these works.
 my $licence_of = sub {
     my ($folder) = @_;
-    # Files of tests are not part of a program. A folder followed by a bracket is only where the files in the bracket are.
-    my @used = grep { my $t = $_->[1] =~ s/`[^`]*_tests\.blood`//gr =~ s/`[^`]*\/` \(//gr; $t =~ /`\Q$folder\E/ } @notices;
+    # Files of tests are not part of a program. A folder with only such files in a bracket after it is not one either.
+    my @used = grep { my $t = $_->[1] =~ s/`[^`]*\/` \((?:[\s,]|and\b|`[^`]*_tests\.blood`)*\)//gr =~ s/`[^`]*_tests\.blood`//gr; $t =~ /`\Q$folder\E/ } @notices;
     my %licences;
     for (@used) {
         my ($title, $text) = @$_;

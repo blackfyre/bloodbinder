@@ -7,7 +7,7 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 root=${BLOODBINDER_ROOT:-$here}
 export BLOODBINDER_ROOT="$root"
-parts='pins imports grammars built_in check test lint chroma commonmark random example release openspec spikes'
+parts='pins imports grammars check test lint built_in chroma commonmark random example release openspec spikes'
 
 # The Blood version has to be the same in the workspace, the container and the trials that the checks build.
 part_pins() {

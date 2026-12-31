@@ -87,7 +87,8 @@ expect() {
   mistake built_in 'src/built_in/look.blood: is not what' "echo '// more' >> src/built_in/look.blood"
   mistake built_in 'does not make this file' "echo 'fn f() { md.parse() }' > src/built_in/more.blood"
   mistake built_in 'expected a file in templates or style' "echo x > built-in/new.html"
-  mistake built_in 'expected text in UTF-8' "mkdir -p built-in/style && printf '\\377' > built-in/style/new.css"
+  mistake built_in 'expected text in UTF-8' "mkdir -p built-in/style && printf '\\355\\240\\200' > built-in/style/new.css"
+  mistake built_in "Can't stat" "rm -r built-in"
 } > "$work/7.out" &
 {
   # One release, and copies of its files with one mistake each. The checksums are made again, so that they are not what fails.
@@ -116,7 +117,8 @@ expect() {
   expect 'release notices a grammar that is not on the list' 1 "contains 'grammar New', which is not on the list" tried
   files; printf 'bloodbinder build' >> "$program"
   expect 'release notices a command that it does not try' 1 'add it to commands' tried
-  files; BLOODBINDER_ROOT="$copy" "$root/dev" blood build --release --target x86_64-unknown-linux-musl -o changed/bloodbinder-linux-x86_64 > /dev/null 2>&1
+  files
+  expect 'a program for newer processors is built' 0 'ok: built' env BLOODBINDER_ROOT="$copy" "$root/dev" blood build --release --target x86_64-unknown-linux-musl -o changed/bloodbinder-linux-x86_64
   expect 'release notices a program for newer processors' 1 'FAIL  expected a program for generic x86-64' tried
 } > "$work/8.out" &
 {
@@ -131,6 +133,8 @@ expect() {
   expect 'a passed trial is recorded with its checksum' 0 "\`$sum\`" issue "$passed"
   expect 'a failed trial names its step' 0 'Title: Blood 9.9.9: the trial failed at "lint"' issue "$failed"
   # shellcheck disable=SC2016 # the text must appear as it is
+  every_step() { for part in $("$root/tools/check.sh" --list); do issue "version=9.9.9\nstatus=failed\nsha256=$sum\nstep=$part\nerror=x\n" > /dev/null || return 1; done; echo "all named"; }
+  expect 'every part of the checks can be the step that failed' 0 'all named' every_step
   expect "a release's text stays in a code block" 0 '    @all `x` $(touch' issue "$failed"
   if [ -e "$work/ran" ]; then bad "a release's text is not run" /dev/null; else ok "a release's text is not run"; fi
   expect 'a version that is none is refused' 2 'no valid version' issue "version=9.9.9;id\nstatus=passed\n"
@@ -178,6 +182,6 @@ wait
 cat "$work"/[1-8].out
 count=$(cat "$work"/[1-8].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=79
+expected=82
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]

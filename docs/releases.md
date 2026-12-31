@@ -26,7 +26,7 @@ The program is built once. The list, the image and the checks take that file, so
 - The program in images of Debian 13 and Alpine to which nothing was added, and in its own image, all without a network and with a read-only
   system: `version`, and `explain` on an example site. If Docker is there, the image is tried with Docker too.
 - That the program has none of the instructions that came after the first x86-64 processors, from SSE3 to AVX-512, by a list of their names in
-  `tools/check-release.sh`. Blood's default for x86-64 needs AVX2.
+  `tools/check-release.sh`, which can lack a rare one. Blood's default for x86-64 needs AVX2.
 - The list of parts, see below.
 
 **Not checked yet:** `build`, and that files written by the container image belong to the user who started it, because the command `build` does not
@@ -55,7 +55,7 @@ its licence and origin.
   They appear by themselves when `build` uses them.
 
 The check looks into the program and compares it with the list in both directions. Then it makes the list again and expects the same text, so a changed
-version or licence is noticed too. A package of which the program shows no source file stays `DEPENDS_ON`, even if some of its code is there.
+version or licence is noticed too. The commit is taken as the list names it; the check cannot know it. A package of which the program shows no source file stays `DEPENDS_ON`, even if some of its code is there.
 
 Blood's own licence is MIT, and some of its files follow work of others. The licence of a package names the licences of all such work in its
 folder, and a comment names the work, both from Blood's `THIRD-PARTY-NOTICES.md` and without its test files. So the list can name a licence whose

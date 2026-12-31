@@ -50,6 +50,10 @@ mkdir -p "$out"
 build "out/release/$name"
 "$here/dev" perl tools/parts.pl "out/release/$name" "$commit" "$time" > "$out/$name.spdx.json"
 
+# Another checkout of the same commit makes the same image. Neither may remove it while the other needs it.
+mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder"
+exec 9> "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder/release.lock"
+flock 9
 # The image takes the finished file. The time of the commit is the time of the image, so that it does not depend on when it is built. It gets its
 # name only in the archive, because another checkout can make an image of the same name at the same time.
 image=$(podman build --quiet --network none --timestamp "$time" --label "org.opencontainers.image.version=$version" --label "org.opencontainers.image.revision=$commit" \
@@ -57,7 +61,7 @@ image=$(podman build --quiet --network none --timestamp "$time" --label "org.ope
   -f "$here/container/release/Containerfile" "$out")
 podman push --quiet "$image" "docker-archive:$out/$name-image.tar:localhost/bloodbinder:$version"
 # The same image can be here under a name already, loaded by the user. Then it stays.
-[ "$(podman image inspect --format '{{len .RepoTags}}' "$image")" != 0 ] || podman image rm "$image" > /dev/null
+[ "$(podman image inspect --format '{{len .RepoTags}}' "$image")" != 0 ] || podman image rm "$image" > /dev/null 2>&1 || :
 
 (cd "$out" && sha256sum "$name" "$name-image.tar" "$name.spdx.json" > SHA256SUMS)
 cat "$out/SHA256SUMS"
