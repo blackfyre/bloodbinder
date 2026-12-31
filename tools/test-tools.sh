@@ -108,7 +108,7 @@ runs build && {
   mistake lint 'needless_clone' "printf 'fn f(a: str) -> str { let b = a.clone()\n b.clone() }\n' >> src/main.blood"
 } > "$work/build.out" &
 runs highlight && {
-  mistake openspec 'FAIL  openspec' "sed -i 's/SHALL/will/g' openspec/changes/folder-to-site/specs/blood-tracking/spec.md"
+  mistake openspec 'FAIL  openspec' "sed -i 's/SHALL/will/g' openspec/specs/blood-tracking/spec.md"
   mistake chroma 'expected the table above' "sed -i 's/ n -= 1/ n = 0/' packages/highlight/src/engine.blood"
   mistake chroma 'expected this line with the languages to ship' "sed -i 's/^1C Enterprise, //' packages/grammars/README.md"
   mistake chroma 'http.short:1: Chroma has NameTag' "sed -i 's/NameFunction/NameTag/' packages/grammars/tests/http.short.expected"

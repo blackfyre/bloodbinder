@@ -9,11 +9,12 @@ gets its own OpenSpec change when it begins.
 | | |
 |---|---|
 | Done | Phase 1 with version 0.1.0: a program that makes a site from a folder of Markdown, a container image as a file, and the [documentation](https://blackfyre.github.io/bloodbinder/) on the web. [What works and what does not yet](site/status.md) has the details |
-| Next | Archiving the OpenSpec change of phase 1. Then phase 2, [extensions](#2-extensions), which begins with a change of its own |
+| Next | Phase 2, [extensions](#2-extensions), which begins with an OpenSpec change of its own |
 | Not yet there | Two of the points that must be true [before the project is announced](#when-people-can-try-it) |
 | Automatic | The workflow `check` for every pull request and for main. The workflow `blood-newest` for a daily trial of Blood releases. Its first run, started by hand on 31 December 2026, passed with Blood 0.0.28 |
 
-Somebody who takes over reads `README.md`, this page, then `proposal.md` and `design.md` of the change. The maintainer has confirmed
+Somebody who takes over reads `README.md`, this page, the [specifications](../openspec/specs), then `proposal.md` and `design.md` of the
+[archived change of phase 1](../openspec/changes/archive/2027-01-01-folder-to-site). The maintainer has confirmed
 three choices in the design: a template language of our own, Lua and separate programs for extensions, and the way Blood's releases are
 followed (one pinned version, a daily trial of the newest, an update only by a reviewed commit). One recommendation is still open: an
 outside encoder for lossy WebP. It does not affect phase 1.
@@ -59,7 +60,7 @@ places. Phase 6 can move forward if people ask for a preview server first.
 - **State:** done with version 0.1.0
 - **Depends on:** nothing
 - **Size:** large
-- **Change:** `folder-to-site`
+- **Change:** [`folder-to-site`](../openspec/changes/archive/2027-01-01-folder-to-site), archived; its specifications are in [`openspec/specs`](../openspec/specs)
 
 ### 2. Extensions
 

@@ -132,7 +132,7 @@ simulated in these tests.
 | A link outside is copied into the output | The path is resolved again before a file is copied | `src/output_tests.blood`: "files are copied, and only from the source folder" | Covered |
 | A full disk, an ended program or a power failure leaves half a site | Files are written beside the pages first; the next build completes the work. Until then old and new pages can be mixed | `src/output/steps_tests.blood`: "a full disk", "after a power failure at any step, the next build works and keeps foreign files" (simulated) | Covered |
 | Two builds write at once | The second one is refused | `src/output_tests.blood`: "two builds at the same time" | Covered |
-| Somebody turns a folder into a link in the instant between check and step, or fills a file that only reserves a place | Partly nothing; decision 6 in the [design](../openspec/changes/folder-to-site/design.md) lists these cases under "What remains" | `src/output/steps_tests.blood`: "a file, a link or a folder that somebody puts in the place of a page while the build runs" covers others | Open |
+| Somebody turns a folder into a link in the instant between check and step, or fills a file that only reserves a place | Partly nothing; decision 6 in the [design](../openspec/changes/archive/2027-01-01-folder-to-site/design.md) lists these cases under "What remains" | `src/output/steps_tests.blood`: "a file, a link or a folder that somebody puts in the place of a page while the build runs" covers others | Open |
 
 ## Messages in the terminal
 
@@ -195,7 +195,7 @@ The workflow `blood-newest` downloads the newest Blood release and runs it befor
 ## The files of a release
 
 The specification
-[`release-package`](../openspec/changes/folder-to-site/specs/release-package/spec.md) asks for a SHA-256 checksum and for trials in bare images;
+[`release-package`](../openspec/specs/release-package/spec.md) asks for a SHA-256 checksum and for trials in bare images;
 `tools/release.sh` makes these files, `tools/check-release.sh` tries them, and `tools/docs.sh` follows the quick start with them.
 
 | What happens, and who could cause it | What prevents it | Test or check | State |
