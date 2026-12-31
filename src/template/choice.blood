@@ -1,0 +1,33 @@
+/// Which template a page gets.
+namespace template
+
+/// The folder of a site's own templates.
+priv const FOLDER: str = "templates/"
+
+/// A place where a template can be. `file` is what messages call it: `templates/page.html`, or `built-in/page.html`.
+pub struct Place { pub file: str, pub found: bool }
+
+/// `places` are all that were looked at, in order; the last one has the template, if one has. `error` says that none has.
+pub struct Choice { pub name: str, pub places: Vec<Place>, pub error: Option<bloodbinder.Message> }
+
+/// The name of the template in a file of `Site.parts`: `parts/card.html` for `templates/parts/card.html`. Other files are no templates.
+pub fn template_name(part: str) -> Option<str> {
+    if part.starts_with(FOLDER) && part.ends_with(".html") { .Some(part[FOLDER.len()..].clone()) } else { .None }
+}
+
+/// The template that the front matter names, or else the one for the kind of the page. A site's own template comes before the built-in one of
+/// the same name. `own` has the names of the site's own ones.
+pub fn choose(page: pages.Page, own: [str]) -> Choice {
+    let named = !page.template.is_empty()
+    let name = if named { page.template.clone() } else { match page.kind { .Home => "home.html", .Section => "section.html", .Page => "page.html" } }
+    let is_own = contains_name(own, name)
+    let places: Vec<Place> = [Place { file: "$FOLDER$name", found: is_own }]
+    if is_own { return Choice { name, places, error: .None } }
+    let is_there = is_built_in(name)
+    places.push(Place { file: "built-in/$name", found: is_there })
+    if is_there { return Choice { name, places, error: .None } }
+    let known = [k.clone() for k in own]
+    for b in BUILT_IN { known.push(b.0.clone()) }
+    let text = "`template` is ${std.text.fmt_quoted(name)}, but there is no file ${bloodbinder.shown("$FOLDER$name")} and no built-in template of this name${nearest_hint(name, known)}"
+    Choice { name, places, error: .Some(error(page.file, page.template_line, text)) }
+}

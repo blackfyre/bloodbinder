@@ -1,0 +1,15 @@
+namespace bloodbinder
+
+test "the templates of a site, and one that is no text" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s/templates/parts")?
+        for (name, bytes) in [("a.md", "x"), ("templates/page.html", "P"), ("templates/parts/b.html", "B"), ("templates/note.txt", "N")] { std.sys.Fs.write("/s/$name", std.bytes.of_str(bytes))? }
+        let .Some(site) = content.read("/s", content.Options { }).site else { assert false; return }
+        let own = own_templates("/s", site)
+        assert own.messages.is_empty() && own.sources.len() == 2
+        assert own.sources[0].name == "page.html" && own.sources[0].file == "templates/page.html" && own.sources[0].text == "P" && own.sources[1].name == "parts/b.html"
+        std.sys.Fs.write("/s/templates/page.html", [65, 10, 255])?
+        let faulty = own_templates("/s", site)
+        assert faulty.sources.len() == 1 && faulty.messages.len() == 1 && faulty.messages[0].line_of_text().starts_with("templates/page.html:2: error: this file is not text in UTF-8")
+    }
+}

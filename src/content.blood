@@ -284,7 +284,7 @@ priv fn page_of(kind: pages.Kind, file: Option<str>, folder: str, address: str, 
     pages.Page {
         kind, has_file: file is .Some(_), file: if file is .Some(path) { path.clone() } else { "$folder/" }, address: address.clone(), url: "$base_path${encoded(address)}",
         title, title_in_body: in_body, description: front.description.clone(), date: front.date, updated: front.updated, weight: front.weight,
-        template: front.template.clone(), params: front.params.clone(), body: front.body.clone(), body_line: front.body_line,
+        template: front.template.clone(), template_line: front.template_line, params: front.params.clone(), body: front.body.clone(), body_line: front.body_line,
         files: [], parent: .None, pages: [], sections: [],
     }
 }

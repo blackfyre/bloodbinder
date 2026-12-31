@@ -1,0 +1,40 @@
+/// The scenario "Reason is visible" of `page-templates`.
+namespace bloodbinder
+
+priv fn explained(files: [(str, str)], file: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    for (name, text) in files {
+        std.sys.Fs.make_dir_all(std.path.parent("/s/$name") ?? "/")?
+        std.sys.Fs.write("/s/$name", std.bytes.of_str(text))?
+    }
+    let e = explain("/s", file)
+    "${e.text}${e.errors}"
+}
+
+test "the reason for a template is visible" {
+    let files = [("bloodbinder.toml", "base_url = 'https://x.org/docs/'"), ("guide/start.md", "# S"), ("guide/Első.md", "---\ntemplate: wide.html\n---\n"), ("wip.md", "---\ndraft: true\n---\n"), ("templates/section.html", ""), ("templates/wide.html", "{{ a mistake")]
+    let start = "guide/start.md\naddress: /docs/guide/start/\ntemplate: page.html\nlooked for page.html:\n  1. templates/page.html: not there\n  2. built-in/page.html: found\n"
+    provide { std.sys.MemFs } {
+        for form in ["guide/start.md", "./guide//start.md", "/s/guide/start.md", "guide/x/../start.md"] { assert explained(files, form)? == start }
+        assert explained(files, "guide/Első.md")? == "guide/Első.md\naddress: /docs/guide/első/\ntemplate: wide.html\nlooked for wide.html, which the front matter names in line 2:\n  1. templates/wide.html: found\n"
+        for form in ["guide", "guide/", "/s/guide"] { assert explained(files, form)? == "guide/\naddress: /docs/guide/\ntemplate: section.html\nlooked for section.html:\n  1. templates/section.html: found\n" }
+        for form in [".", "./", "/s"] { assert explained(files, form)?.starts_with("/\naddress: /docs/\ntemplate: home.html\n") }
+        for (folder, file) in [("trip", "trip/index.md"), ("notes/", "notes/_index.md")] {
+            assert explained([("trip/index.md", ""), ("trip/a.png", ""), ("notes/_index.md", ""), ("notes/a.md", "")], folder)?.starts_with("$file\n")
+        }
+        assert explained([("only/x.md", "---\ndraft: true\n---\n")], "only")?.contains("or holds only drafts")
+        assert explained(files, "wip.md")? == "error: wip.md is a draft, lies in a section that is one, or holds only drafts, so it has no address and no template\n"
+        assert explained(files, "guide/strat.md")? == "error: guide/strat.md is no page of the folder /s; expected the path of a Markdown file in it. The nearest is guide/start.md\n"
+    }
+}
+
+test "a name with control characters stays one line" {
+    provide { std.sys.MemFs } { assert explained([("a.md", "---\ntemplate: \"a\\nb\"\n---\n")], "a.md")?.contains("\nlooked for \"a\\nb\", which") }
+}
+
+test "no template, and content with a mistake" {
+    provide { std.sys.MemFs } {
+        assert explained([("a.md", "---\ntemplate: x.html\n---\n")], "a.md")? ==
+            "a.md\naddress: /a/\ntemplate: none\nlooked for x.html, which the front matter names in line 2:\n  1. templates/x.html: not there\n  2. built-in/x.html: not there\na.md:2: error: `template` is \"x.html\", but there is no file templates/x.html and no built-in template of this name; the nearest known name is `base.html`\n"
+        assert explained([("a.md", "---\nweight: x\n---\n")], "a.md")? == "a.md:2: error: `weight` is the text \"x\"; expected a whole number\n"
+    }
+}

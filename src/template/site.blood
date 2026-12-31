@@ -1,0 +1,90 @@
+/// Writes all pages of a site.
+namespace template
+
+/// `pages` has the HTML of each page, in the order of `Site.pages`. It is there unless a message is an error.
+pub struct Written { pub pages: Option<Vec<str>>, pub messages: Vec<bloodbinder.Message> }
+
+/// A message about a template, the place in the site where it came up first, and the pages that have it.
+priv struct Finding { priv message: bloodbinder.Message, priv place: str, priv pages: Set<u64> }
+
+/// One mistake in a template comes up on every page that uses it, and is reported once.
+priv struct Findings { priv list: Vec<Finding>, priv known: Map<str, u64>, priv failed: bool }
+
+/// Writes each page with its template. `contents` is in the order of `Site.pages`; `own` are the site's templates, as `template_name` names them.
+pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source]) -> Written {
+    let names = [s.name.clone() for s in own]
+    let choices = [choose(p, names) for p in site.pages]
+    let messages: Vec<bloodbinder.Message> = []
+    for c in choices { if c.error is .Some(m) { messages.push(m.clone()) } }
+    let sources = built_in()
+    for s in own { sources.push(s.clone()) }
+    let Loading { templates, messages: faults } = load(sources)
+    for m in faults { messages.push(m.clone()) }
+    let .Some(t) = templates else { return stopped(messages) }
+    if bloodbinder.has_errors(messages) { return stopped(messages) }
+
+    let found = Findings { list: [], known: Map.new<str, u64>(), failed: false }
+    let data = Data { names: [], shared: shared_data(site, contents) }
+    let texts: Vec<str> = []
+    for i in 0..contents.len() { texts.push(content_html(t, mut data, i, site.pages[i].file, contents[i], mut found)) }
+    // Only now, so that a template for code cannot find the content of some pages and not of others.
+    for i in 0..texts.len() { data.shared[i + 1].push(entry("content", .Marked { text: std.mem.take(mut texts[i]), form: .Html })) }
+    let out: Vec<str> = []
+    for i in 0..site.pages.len() {
+        data.names = [entry("page", page_at(i)), entry("site", .Shared(0))]
+        out.push(rendered(t, choices[i].name, data, i, "page ${bloodbinder.shown(site.pages[i].file)}", mut found))
+    }
+    let failed = found.failed
+    messages = reported(move found)
+    Written { pages: if failed { .None } else { .Some(out) }, messages }
+}
+
+priv fn stopped(messages: Vec<bloodbinder.Message>) -> Written {
+    let sorted = messages.clone()
+    bloodbinder.sort_messages(mut sorted)
+    Written { pages: .None, messages: sorted }
+}
+
+/// The text of a page, with each code block written by the template `code.html`.
+priv fn content_html(t: Templates, mut data: Data, i: u64, file: str, content: pages.Content, mut found: Findings) -> str {
+    let out = ""
+    for part in content.parts {
+        match part {
+            .Html { html: h } => out.push(h),
+            .Code { block } => {
+                data.names = [entry("code", code_data(block)), entry("page", page_at(i)), entry("site", .Shared(0))]
+                out.push(rendered(t, "code.html", data, i, "code block at ${bloodbinder.shown(file)}:${block.line}", mut found))
+            },
+        }
+    }
+    out
+}
+
+/// `i` is the page, and `place` says for messages what the template is used for.
+priv fn rendered(t: Templates, name: str, data: Data, i: u64, place: str, mut found: Findings) -> str {
+    let Rendering { html: out, messages } = t.render(name, data)
+    for m in messages {
+        if m.level is .Error { found.failed = true }
+        let key = m.line_of_text()
+        if found.known.lookup(key) is .Some(k) {
+            let _ = found.list[k].pages.insert(i)
+            continue
+        }
+        found.known.insert(key, found.list.len())
+        let on = Set.new<u64>()
+        let _ = on.insert(i)
+        found.list.push(Finding { message: m.clone(), place: place.clone(), pages: move on })
+    }
+    out ?? ""
+}
+
+priv fn reported(move found: Findings) -> Vec<bloodbinder.Message> {
+    let out: Vec<bloodbinder.Message> = []
+    for f in found.list {
+        let others = f.pages.len() - 1
+        let more = if others == 0 { "" } else if others == 1 { " and 1 more page" } else { " and $others more pages" }
+        out.push(bloodbinder.Message { text: "${f.message.text} (in the ${f.place}$more)", ..f.message.clone() })
+    }
+    bloodbinder.sort_messages(mut out)
+    out
+}

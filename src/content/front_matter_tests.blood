@@ -21,6 +21,8 @@ test "all keys in YAML and in TOML" {
         let f = read_front("a.md", text, mut messages)
         assert lines(messages) == ""
         assert f.title == "1984" && f.description == "Two\nlines\n" && f.draft && f.template == "wide.html"
+        // The description of the first takes three lines.
+        assert f.template_line == (if text.starts_with("---") { 12 } else { 10 })
         assert f.weight is .Some(w) && w == -3
         assert f.date is .Some(d) && d.seconds == 1798675200
         assert f.updated is .Some(d) && d.seconds == 1798794000

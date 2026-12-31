@@ -1,0 +1,151 @@
+/// The scenarios of `page-templates` and `default-look` that need a whole site: which template a page gets, and what it gets.
+namespace template
+
+/// Writes the site that `files` are, with those in `templates/`. Gives one page, after all messages.
+priv fn page_of_site(files: [(str, str)], file: str) -> str fails { std.sys.IoError } {
+    provide { std.sys.MemFs } {
+        for (name, text) in files {
+            std.sys.Fs.make_dir_all(std.path.parent("/s/$name") ?? "/")?
+            std.sys.Fs.write("/s/$name", std.bytes.of_str(text))?
+        }
+        let r = content.read("/s", content.Options { })
+        let .Some(site) = r.site else { return listed(r.messages) }
+        let own = bloodbinder.own_templates("/s", site)
+        let w = write_site(site, markdown.render_site(site, highlight.Library.load([])).contents, own.sources)
+        let out = "${listed(r.messages)}${listed(own.messages)}${listed(w.messages)}"
+        if w.pages is .Some(all) { for i in 0..all.len() { if site.pages[i].file == file { out.push(all[i]) } } }
+        out
+    }
+}
+
+/// What the template `page.html` with this text makes of the page `a/b/c.md`.
+priv fn on_page(written: str) -> str fails { std.sys.IoError } {
+    page_of_site([
+        ("bloodbinder.toml", "base_url = 'https://x.org/d/'\nlanguage = 'hu'\ndescription = 'About'\n[params]\nday = 2026-01-02"), ("index.md", "# Start"), ("a/_index.md", "---\ntitle: A\nweight: 2\n---\n"),
+        ("a/b/c.md", "---\ntitle: <C>\ndescription: D\nweight: 0\nparams: {x: '<i>'}\n---\n# One\n### Two *x*\n## Three\n# Four\n"), ("a/b/d/index.md", "# D"), ("a/b/d/m p.png", ""), ("a/é.md", "É"), ("z/y.md", "y"), ("f/data.csv", ""),
+        ("templates/page.html", "{% if page.file == \"a/b/c.md\" %}$written{% endif %}"),
+    ], "a/b/c.md")?
+}
+
+test "what templates get of the site and a page" {
+    for (written, expected) in [
+        ("{{ site.title }} {{ site.description }} {{ site.language }} {{ site.base_url }} {{ site.base_path }} {{ site.params.day }} {{ site.home.kind }}", "Start About hu https://x.org/d/ /d/ 2026-01-02 home"),
+        ("{% for p in site.pages %}{{ p.url }} {% endfor %}", "/d/ /d/a/ /d/a/%C3%A9/ /d/a/b/ /d/a/b/c/ /d/a/b/d/ /d/z/ /d/z/y/ "),
+        ("{% for f in site.files %}{{ f.name }} {{ f.file }} {{ f.url }}{% endfor %}", "data.csv f/data.csv /d/f/data.csv"),
+        ("{{ page.kind }} {{ page.title }} {{ page.description }} {{ page.weight }} {{ page.params.x }} {{ page.url }} {{ page.absolute_url }} {{ page.title_in_content }}", "page &lt;C&gt; D 0 &lt;i&gt; /d/a/b/c/ https://x.org/d/a/b/c/ false"),
+        ("{% if page.date is defined or page.updated is defined %}date{% endif %}{% if site.home.weight is defined or site.home.parent is defined %}no{% endif %}", ""),
+        ("{% for p in page.ancestors %}{{ p.title }}/{% endfor %}{{ page.parent.title }}{{ page.parent.file | default(\"-\") }}", "Start/A/B/B-"),
+        ("{% for p in site.home.sections %}{{ p.title }}:{% for q in p.pages %}{{ q.title }}{% endfor %}{% for q in p.sections %}{{ q.title }}{% endfor %} {% endfor %}", "A:ÉB Z:Y "),
+        ("{% for p in page.parent.pages %}{{ p.title }}{{ p.title_in_content }}{% for f in p.files %} {{ f.name }} {{ f.url }}{% endfor %}{% endfor %}", "&lt;C&gt;falseDtrue m p.png /d/a/b/d/m%20p.png"),
+        ("{{ page.heading_count }}{% for h in page.headings %} {{ h.level }}#{{ h.id }} {{ h.text }}{% for i in h.headings %} ({{ i.level }} {{ i.text }}){% endfor %}{% endfor %}", "4 1#one One (3 Two x) (2 Three) 1#four Four"),
+        ("{{ page.parent.pages[1].content }}", "<h1 id=\"d\">D</h1>\n"),
+    ] {
+        let got = on_page(written)?
+        expect(got == expected, "$written\n     gave $got\n expected $expected")
+    }
+    // Without settings the title is that of the home page, and there is no whole address.
+    assert page_of_site([("index.md", "# Start"), ("templates/home.html", "{{ site.title }} {{ site.base_path }} {{ page.absolute_url is defined }}")], "index.md")? == "Start / false"
+}
+
+/// The bytes that are asked for while the last page of a site with `count` pages is written.
+priv fn memory_for_a_page(count: u64) -> u64 needs { std.test.Asserts } {
+    let page = pages.Page {
+        kind: .Page, file: "a.md", has_file: true, address: "/a/", url: "/a/", title: "A", title_in_body: false, description: "", date: .None, updated: .None, weight: .None,
+        template: "", template_line: 0, params: [], body: "", body_line: 1, files: [], parent: .Some(0), pages: [], sections: [],
+    }
+    let list: Vec<pages.Page> = [pages.Page { kind: .Home, parent: .None, pages: [i for i in 1..count], ..page.clone() }]
+    for _ in 1..count { list.push(page.clone()) }
+    let site = pages.Site { settings: pages.Settings { }, base_path: "/", pages: move list, files: [], parts: [], drafts_left_out: 0 }
+    let contents = [pages.Content { parts: [], headings: [] } for _ in 0..count]
+    let data = Data { names: [entry("page", page_at(count - 1)), entry("site", .Shared(0))], shared: shared_data(site, contents) }
+    let .Some(t) = load([own_template("page.html", "{% set s = site %}{{ s.title }}{{ page.title }}{{ page.parent.title }}{{ page.ancestors[0].url }}{% include \"b\" with {p: page, home: site.home} %}"), own_template("b", "{{ p.title }}{{ home.url }}")]).templates else { assert false; return 0 }
+    let before = std.perf.heap_bytes()
+    let r = t.render("page.html", data)
+    let used = std.perf.heap_bytes() - before
+    assert r.html is .Some(out) && out == "AAA/a/A/a/"
+    used
+}
+
+test "a page takes no more memory in a large site than in a small one" {
+    let small = memory_for_a_page(3)
+    assert small > 0 && memory_for_a_page(3000) == small
+}
+
+test "the built-in templates" {
+    let files = [("bloodbinder.toml", "language = \"hu\""), ("index.md", "# Start"), ("a/b.md", "---\ntitle: Tom & <Jerry>\n---\nText")]
+    let page = page_of_site(files, "a/b.md")?
+    assert page.contains("<html lang=\"hu\">") && page.contains("<title>Tom &amp; &lt;Jerry&gt;</title>") && page.contains("<h1>Tom &amp; &lt;Jerry&gt;</h1>\n<p>Text</p>") && page.contains("<footer>Start</footer>")
+    let home = page_of_site(files, "index.md")?
+    // The title is a heading of the text already.
+    assert std.text.count(home, "<h1") == 1 && home.contains("<li><a href=\"/a/\">A</a></li>")
+    // A section without a file of its own.
+    assert page_of_site(files, "a/")?.contains("<h1>A</h1>\n<ul>\n<li><a href=\"/a/b/\">Tom &amp; &lt;Jerry&gt;</a></li>")
+}
+
+test "one part replaced: every page shows that footer, and the rest stays" {
+    let files = [("index.md", "# Start"), ("a/b.md", "Text"), ("templates/footer.html", "<footer>Mine</footer>")]
+    for file in ["index.md", "a/", "a/b.md"] {
+        let page = page_of_site(files, file)?
+        assert page.contains("<footer>Mine</footer>") && !page.contains("<footer>Start") && page.contains("<html lang=\"en\">")
+    }
+}
+
+test "a template for one kind of page or for one page alone" {
+    for (name, file) in [("home.html", "index.md"), ("section.html", "a/"), ("page.html", "a/b.md"), ("parts/wide.html", "a/c.md")] {
+        let files = [("index.md", "# Start"), ("a/b.md", "x"), ("a/c.md", "+++\ntemplate = \"parts/wide.html\"\n+++\n"), ("templates/parts/wide.html", "W"), ("templates/$name", "only")]
+        for other in ["index.md", "a/", "a/b.md", "a/c.md"] { assert (page_of_site(files, other)? == "only") == (other == file) }
+    }
+}
+
+test "a template that front matter names and nobody has" {
+    let files = [("index.md", "# Start"), ("b.md", "---\ntitle: B\ntemplate: wid.html\n---\n"), ("c.md", "+++\n\ntemplate = 'wide'\n+++\n"), ("templates/wide.html", ""), ("templates/note.txt", "{{")]
+    assert page_of_site(files, "b.md")? ==
+        "b.md:3: error: `template` is \"wid.html\", but there is no file templates/wid.html and no built-in template of this name; the nearest known name is `wide.html`\nc.md:3: error: `template` is \"wide\", but there is no file templates/wide and no built-in template of this name; the nearest known name is `wide.html`\n"
+}
+
+test "a mistake in a template is reported once, with the first page and the number of others" {
+    let files = [("index.md", "# Start"), ("a.md", ""), ("b.md", ""), ("c.md", "```sh\nx\n```"), ("templates/page.html", "\n{% for i in [1, 2] %}<a href=\"{{ \"x:\" }}\"></a>{% endfor %}")]
+    let got = page_of_site(files, "index.md")?
+    assert got.starts_with("templates/page.html:2: warning: the address is") && got.contains("(in the page a.md and 2 more pages)\n<!doctype") && std.text.count(got, "warning") == 1
+    files[4] = ("templates/page.html", "{{ page.no }}")
+    assert page_of_site(files, "index.md")? == "templates/page.html:1: error: unknown name `no`; the nearest known name is `kind` (in the page a.md and 2 more pages)\n"
+    // Two blocks and the page itself are one page.
+    assert page_of_site([("index.md", ""), ("c.md", "```\nx\n```\n\n```\ny\n```"), ("templates/code.html", "{% include \"p.html\" %}"), ("templates/page.html", "{% include \"p.html\" %}"), ("templates/p.html", "{{ page.no }}")], "c.md")?.contains("(in the code block at c.md:1)")
+    // The template for code runs before the content of any page is finished.
+    files[4] = ("templates/code.html", "{{ page.title }}{{ page.content }}")
+    assert page_of_site(files, "index.md")?.starts_with("templates/code.html:1: error: unknown name `content`") && page_of_site(files, "index.md")?.ends_with("(in the code block at c.md:1)\n")
+}
+
+test "the built-in template for code writes the colours" {
+    let library = highlight.Library.load([])
+    provide { std.sys.Host } { library = shell()? }
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s")?
+        std.sys.Fs.write("/s/index.md", std.bytes.of_str("```sh {mark=2}\n# a < b\necho \"x\" # y\n```"))?
+        let .Some(site) = content.read("/s", content.Options { }).site else { assert false; return }
+        let contents = markdown.render_site(site, library).contents
+        let expected = markdown.html_of(contents[0])
+        assert expected.contains("<span class=\"tok-comment\"># a &lt; b</span>")
+        let w = write_site(site, contents, [own_template("home.html", "{{ page.content }}")])
+        let .Some(all) = w.pages else { assert false; return }
+        assert all[0].replace("&#34;", "&quot;") == expected
+    }
+}
+
+test "line breaks of a value are not lines of the template" {
+    let got = page_of_site([("bloodbinder.toml", "raw_html = true"), ("index.md", "a\n\nb\n\n<textarea><b>"), ("templates/home.html", "{{ page.content }}\n{{ page.title }}")], "index.md")?
+    expect(got.starts_with("templates/home.html:2: error: this value is inside `<textarea>` (which began in line 1)"), got)
+}
+
+test "the built-in template for code writes what the Markdown part writes" {
+    let text = "a\n\n```sh {file=\"a&b.sh\" #x .wide .y title=\"T\" data-n=1 mark=\"1,3\"}\nif a < b\n\n  \"é\" & 'x'\n```\n\n```\nplain\n```\n\n~~~go\n~~~\n"
+    for p in ["", "x"] {
+        let expected = markdown.html_of(markdown.render("$text$p", "a.md", 1, markdown.Options { }).content)
+        let got = page_of_site([("index.md", "# S"), ("a.md", "$text$p"), ("templates/page.html", "{{ page.content }}")], "a.md")?
+        expect(got.replace("&#34;", "&quot;").replace("&#39;", "'") == expected.replace("&#34;", "&quot;").replace("&#39;", "'"), "gave $got\n expected $expected")
+    }
+    // A site's own template gets all of it.
+    let own = "{{ code.language }}|{{ code.id }}|{{ code.classes | join(\"+\") }}|{% for k, v in code.attributes %}{{ k }}={{ v }};{% endfor %}|{{ code.html_attributes }}|{{ code.lines | length }}|{{ code.source | length }}|{{ site.title }}{{ page.title }}"
+    let got = page_of_site([("index.md", "# S"), ("a.md", text), ("templates/page.html", "{{ page.content }}"), ("templates/code.html", own)], "a.md")?
+    expect(got.contains("sh|x|wide+y|file=a&amp;b.sh;title=T;data-n=1;mark=1,3;| title=\"T\" data-n=\"1\"|3|22|SA"), got)
+}
