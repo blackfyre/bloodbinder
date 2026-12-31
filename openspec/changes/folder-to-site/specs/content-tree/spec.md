@@ -114,7 +114,7 @@ The build SHALL NOT read or publish a file outside the source folder, including 
 - **THEN** the build fails and names the link
 
 ### Requirement: Links do not publish what is left out
-A symbolic link SHALL be judged by its target as well as by its own name. It SHALL be an error, which names the link and the target, when any part of the target's path inside the source folder starts with a dot, or when the target is in the output folder or in a folder that an earlier build wrote to. The same holds for a target in `templates`, `grammars` or `extensions`, for `bloodbinder.toml` and for the theme file, unless the link itself is one of these or in one of these folders, because then nothing is published.
+A symbolic link SHALL be judged by its target as well as by its own name. A link to a file or folder that is left out because of a name in its path SHALL be an error that names the link and the target. So SHALL a link into the output folder or into a folder that an earlier build wrote to. Links between the folders `templates`, `grammars` and `extensions` SHALL be possible, because nothing in them is published.
 
 #### Scenario: Link to a hidden file
 - **WHEN** the source holds `.env` and a link `notes.txt` that leads to it
@@ -123,6 +123,14 @@ A symbolic link SHALL be judged by its target as well as by its own name. It SHA
 #### Scenario: Link to a hidden folder
 - **WHEN** the source holds a link `g` that leads to `.git`
 - **THEN** the build fails and names `g` and `.git`
+
+#### Scenario: Link to a file that the program uses
+- **WHEN** a link outside `templates`, `grammars` and `extensions` leads into one of them, to `bloodbinder.toml` or to the theme file
+- **THEN** the build fails and names the link and the target
+
+#### Scenario: Link from the templates to a hidden file
+- **WHEN** `templates/page.html` is a link to `.env`
+- **THEN** the build fails and names both
 
 #### Scenario: Link between templates
 - **WHEN** `templates/home.html` is a link to `templates/page.html`
