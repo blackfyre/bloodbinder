@@ -51,5 +51,5 @@ None.
 - **Dependencies:** Blood packages `md`, `regex`, `toml`, `yaml` and `xml`; no others are planned.
 - **Tooling:** four workflows for GitHub Actions: the checks for every pull request and for main, the daily trial of Blood releases, which GitHub starts from the main branch only,
   the draft of a release, and the documentation site.
-- **Documentation site:** it goes to GitHub Pages of the project when a release is published. The maintainer switches this on.
+- **Documentation site:** it goes to GitHub Pages of the project when a release is published that is no pre-release. The maintainer switches this on.
 - **Not decided by this change:** when the project is announced. That needs the maintainer.

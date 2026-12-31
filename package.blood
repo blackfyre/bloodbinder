@@ -1,6 +1,6 @@
 Package {
     name: "bloodbinder"
-    version: "0.0.0"
+    version: "0.1.0"
     entry: "bloodbinder.main"
     deps: [
         Dep { name: "highlight", source: .Path { path: "packages/highlight" }, caps: [] }

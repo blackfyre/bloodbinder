@@ -6,10 +6,6 @@ weight: 1
 
 You need Linux on an x86-64 processor, `curl` for the download, and Python 3 to look at the result. Open a terminal in any folder.
 
-> [!IMPORTANT]
-> The address in step 1 comes with the first release, which is not out yet. Until then,
-> [make the program yourself](#until-the-first-release) and go on with step 2.
-
 ## 1. Get the program
 
 Download the program and the list of checksums, and compare the two:
@@ -89,15 +85,14 @@ and the old site stays as it was.
 - **Write more:** [content](content.md) says how files become pages, and [Markdown](markdown.md) what you can write in them.
 - **Show it to others:** [publish](publish.md) the folder `site`.
 
-## Until the first release
+## From the source
 
-Make the program from its source. You need Git and [Podman](https://podman.io), and more than 1.2 GB of space:
+You can also make the program yourself, in place of step 1. You need Git and [Podman](https://podman.io), and more than 1.2 GB of space:
 
 ```sh
-git clone https://github.com/blackfyre/bloodbinder.git
-bloodbinder/tools/release.sh
-cp bloodbinder/out/release/bloodbinder-linux-x86_64 .
-mv bloodbinder bloodbinder-source
+git clone https://github.com/blackfyre/bloodbinder.git bloodbinder-source
+bloodbinder-source/tools/release.sh
+cp bloodbinder-source/out/release/bloodbinder-linux-x86_64 .
 ```
 
-The last line gives the folder with the source another name, because step 2 makes a file with the name `bloodbinder`.
+This gives the present state of the project, which can be newer than the last release. Go on with step 2.

@@ -29,6 +29,9 @@ jobs:
         run: |
           version=$(sed -n 's/^ *version: *"\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' package.blood)
           if [ -z "$version" ] || [ "$version" = 0.0.0 ]; then echo "package.blood: expected the version of the release, got '$version'"; exit 1; fi
+          # A release for a tag that is there already would belong to the commit of that tag, and not to the one that is checked here.
+          tag=$(git ls-remote --tags origin "refs/tags/v$version")
+          if [ -n "$tag" ]; then echo "package.blood: expected a version that has no tag yet, got '$version'"; exit 1; fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Install OpenSpec
         run: |
@@ -46,7 +49,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # This job can write, so it runs nothing but gh.
+  # This job can write, so it runs no code of the project.
   draft:
     needs: files
     runs-on: ubuntu-26.04
@@ -66,6 +69,9 @@ jobs:
         run: |
           cd release
           sha256sum --strict -c SHA256SUMS
-          { echo "Checksums (SHA-256):"; echo; sed 's/^/    /' SHA256SUMS; } > ../notes.md
-          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Bloodbinder $VERSION" --notes-file ../notes.md \
+          # gh would make a second draft with the same name.
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name' > ../releases
+          if grep -qxF "v$VERSION" ../releases; then echo "expected no release and no draft v$VERSION; docs/releases.md says how to remove a draft"; exit 1; fi
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Bloodbinder $VERSION" \
+            --notes "The text of this release is missing. Replace this line before you publish it, as docs/releases.md says." \
             bloodbinder-linux-x86_64 bloodbinder-linux-x86_64-image.tar bloodbinder-linux-x86_64.spdx.json SHA256SUMS

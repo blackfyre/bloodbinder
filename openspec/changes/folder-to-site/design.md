@@ -229,7 +229,8 @@ under a number that is nobody's. The list of parts (SPDX) is made from the lock 
 shows. `docs/releases.md` has the details.
 
 The documentation goes to GitHub Pages when a release is published, so what readers see belongs to a program that they can download. The workflow `pages` builds
-it from the commit of the release in a job that can only read; a second job, which runs none of our code, has the rights to publish.
+it from the commit of the release in a job that can only read; a second job, which runs none of our code, has the rights to publish. A pre-release does not
+start it: the address in the quick start leads to the newest release that is not a pre-release, and the pages have to fit the program there.
 
 ### 9. How Blood's releases are followed
 

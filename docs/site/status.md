@@ -4,7 +4,7 @@ weight: 10
 ---
 # What works and what does not yet
 
-This is the state of the first release, which is not out yet.
+This is the state of version 0.1.0, the first release.
 
 > [!WARNING]
 > Bloodbinder is written in [Blood](https://github.com/anomalyco/blood), a language in early pre-alpha. Blood promises no compatibility before its
@@ -19,6 +19,7 @@ This is the state of the first release, which is not out yet.
 - **A built-in look** for narrow and wide screens and for the keyboard. You can [change it](look.md) or replace it with
   [templates](templates.md).
 - **Builds that keep the old site** when there is an error, and that touch only their own files: [the output folder](settings.md#the-output-folder).
+- **Messages** that name the file, the line where there is one, and what was expected: [messages](settings.md#messages).
 
 ## What does not work yet
 
@@ -37,7 +38,7 @@ Search in the site, mathematics, diagrams made from text, and themes as packages
 ## Where it runs
 
 - **Linux on x86-64.** The program is one file and needs nothing else. It is tried in bare images of Debian 13 and Alpine.
-- **Not on macOS and Windows.** The release also has a container image, but nobody has tried it there.
+- **Not on macOS and Windows.** The release also has a file with a container image, but nobody has tried it there.
 - **Not on ARM processors.** There is no such program yet.
 
 ## What was not tried
@@ -45,7 +46,9 @@ Search in the site, mathematics, diagrams made from text, and themes as packages
 - **Browsers other than Chromium.** The look is checked in Chromium, with an automatic check for accessibility. No person has tried it with a screen
   reader.
 - **Real hosts.** The pages were served by small web servers on one computer.
-- **Unusual disks.** Full disks, power failures and network disks are only simulated in tests.
+- **Unusual disks.** Full disks, power failures and network disks are only simulated in tests, and so are disks that
+  take capitals and small letters for the same.
+- **Very large sites.** The largest that was measured had 2,000 pages of ordinary length, or 8,000 of two lines.
 
 ## How these pages are checked
 
