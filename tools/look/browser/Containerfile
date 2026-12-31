@@ -2,7 +2,7 @@
 # Licences: Chromium BSD-3-Clause and those of its parts, Node.js MIT and those of its parts, Playwright Core Apache-2.0, axe-core MPL-2.0,
 # Liberation fonts OFL-1.1, DejaVu fonts Bitstream Vera and public domain.
 # The base image is pinned by digest, the Debian packages by archive snapshot, the other two by SHA-256.
-FROM docker.io/library/debian:trixie-slim@sha256:110eb7328fd5fe79e6ffe98b9049db1d444f645f6978f5b3575aefdf998d4dea
+FROM docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 ARG DEBIAN_SNAPSHOT=20261230T000000Z
 RUN rm -f /etc/apt/sources.list.d/* \

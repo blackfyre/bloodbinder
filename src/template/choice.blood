@@ -27,7 +27,7 @@ pub fn choose(page: pages.Page, own: [str]) -> Choice {
     places.push(Place { file: "built-in/$name", found: is_there })
     if is_there { return Choice { name, places, error: .None } }
     let known = [k.clone() for k in own]
-    for b in BUILT_IN { known.push(b.0.clone()) }
+    for s in built_in_templates() { known.push(s.name.clone()) }
     let text = "`template` is ${std.text.fmt_quoted(name)}, but there is no file ${bloodbinder.shown("$FOLDER$name")} and no built-in template of this name${nearest_hint(name, known)}"
     Choice { name, places, error: .Some(error(page.file, page.template_line, text)) }
 }

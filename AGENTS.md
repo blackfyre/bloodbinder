@@ -17,8 +17,8 @@ tools/check.sh          # all of these, and pins, imports, grammars, built-in fi
 ./dev sh tools/chroma.sh  # the table of languages; with a language, the first difference in each of its files
 ./dev sh tools/chroma.sh --random  # random text in all shipped languages; with a seed, the same texts again
 ./dev sh tools/commonmark.sh  # the CommonMark examples; with numbers, the difference in each
-tools/release.sh        # makes the files of a release in out/release; tools/check-release.sh checks them, see docs/releases.md
 tools/look.sh           # the example site in a browser, with an accessibility checker; --pictures FOLDER for pictures
+tools/release.sh        # makes the files of a release in out/release; tools/check-release.sh checks them, see docs/releases.md
 tools/test-tools.sh     # shows that the checks can fail; run it after an edit in tools/
 tools/try-blood.sh      # tries the newest Blood release on a copy
 ```

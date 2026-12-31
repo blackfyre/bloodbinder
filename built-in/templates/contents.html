@@ -1,0 +1,6 @@
+<ul>
+{%- for heading in headings %}
+<li>{% if heading.text %}<a href="#{{ heading.id }}">{{ heading.text }}</a>{% endif %}
+{%- if heading.headings %}{% include "contents.html" with {headings: heading.headings} %}{% endif %}</li>
+{%- endfor %}
+</ul>

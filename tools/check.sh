@@ -37,9 +37,9 @@ part_commonmark() { "$here/dev" sh tools/commonmark.sh --check; }
 part_random() { "$here/dev" sh tools/chroma.sh --random; }
 part_command() { "$here/dev" sh tools/command.sh; }
 part_example() { "$here/dev" sh tools/example.sh; }
+part_look() { "$here/tools/look.sh"; }
 # What it leaves in out/release is what it checked.
 part_release() { "$here/tools/release.sh" && "$here/tools/check-release.sh"; }
-part_look() { "$here/tools/look.sh"; }
 part_openspec() { (cd "$root" && OPENSPEC_TELEMETRY=0 openspec validate --all --strict); }
 part_spikes() { "$here/dev" sh spikes/run.sh; }
 

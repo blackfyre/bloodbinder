@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block main %}{% if page.date or page.updated %}<p class="dates">
+{%- if page.date %}<time datetime="{{ page.date }}">{{ page.date | date("%Y-%m-%d") }}</time>{% endif %}
+{%- if page.updated %} <span>{{ site.params.words.updated | default("Updated") }} <time datetime="{{ page.updated }}">{{ page.updated | date("%Y-%m-%d") }}</time></span>{% endif %}</p>
+{% endif %}{% if not page.title_in_content %}<h1>{{ page.title }}</h1>
+{% endif %}{{ page.content }}{% endblock %}

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="{{ site.language }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% if page != site.home %}{{ page.title }} - {% endif %}{{ site.title }}{% endblock %}</title>
+{% block meta %}{# What search engines and previews of links show. The description of the site is that of its home page.
+   Only the page for unknown addresses is a page without a file, and there is nothing to say about it. #}
+{%- if page.kind != "page" or page.file %}{% set description = page.description or (page == site.home and site.description) %}
+{%- if description %}<meta name="description" content="{{ description }}">
+{% endif %}{% if page.absolute_url %}<link rel="canonical" href="{{ page.absolute_url }}">
+<meta property="og:url" content="{{ page.absolute_url }}">
+{% endif %}<meta property="og:title" content="{{ page.title }}">
+{% if description %}<meta property="og:description" content="{{ description }}">
+{% endif %}<meta property="og:type" content="{% if page.kind == "page" %}article{% else %}website{% endif %}">
+<meta property="og:site_name" content="{{ site.title }}">
+{% if site.locale %}<meta property="og:locale" content="{{ site.locale }}">
+{% endif %}{% endif %}{% endblock %}{% include "head.html" %}
+</head>
+<body>
+<a class="skip" href="#page:text">{{ site.params.words.skip | default("Skip to the text") }}</a>
+<header class="header"><a href="{{ site.home.url }}">{{ site.title }}</a></header>
+<div class="layout">
+{# Without sections, more than 100 pages leave nothing to list here: the home page has them all. #}
+{%- if site.home.sections or (site.home.pages and site.home.pages | length <= 100) %}<nav class="navigation" aria-label="{{ site.params.words.navigation | default("Navigation") }}"><details>
+<summary>{{ site.params.words.navigation | default("Navigation") }}</summary>
+{% include "navigation.html" with {section: site.home} %}
+</details></nav>
+{% endif %}{% if page.heading_count > 1 %}<nav class="contents" aria-label="{{ site.params.words.contents | default("Contents") }}"><details>
+<summary>{{ site.params.words.contents | default("Contents") }}</summary>
+{# The title alone at the top is no entry worth a line. #}
+{%- if page.title_in_content and page.headings | length == 1 %}{% include "contents.html" with {headings: page.headings[0].headings} %}
+{%- else %}{% include "contents.html" with {headings: page.headings} %}{% endif %}
+</details></nav>
+{% endif %}<main id="page:text">
+{% if page.ancestors %}<ol class="path">{% for above in page.ancestors %}<li><a href="{{ above.url }}">{{ above.title }}</a></li>{% endfor %}</ol>
+{% endif %}{% block main %}{% endblock %}
+</main>
+</div>
+{% include "footer.html" %}
+</body>
+</html>

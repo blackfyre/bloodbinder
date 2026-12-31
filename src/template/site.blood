@@ -21,7 +21,7 @@ pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source], st
     let choices = [choose(p, names) for p in site.pages]
     let messages: Vec<bloodbinder.Message> = []
     for c in choices { if c.error is .Some(m) { messages.push(m.clone()) } }
-    let sources = built_in()
+    let sources = built_in_templates()
     for s in own { sources.push(s.clone()) }
     let Loading { templates, messages: faults } = load(sources)
     for m in faults { messages.push(m.clone()) }
