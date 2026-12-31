@@ -28,6 +28,11 @@ cd "$out/two"
 expect 'a folder with two pages, without its name' 0 "3 pages in $out/two/public: 5 files written" build
 expect 'a second build has nothing to do' 0 '0 files written, 5 unchanged, 0 removed' build .
 cp -r public ../before
+# Without a limit, thirty folders with two links each to the next are read a thousand million times.
+for i in $(seq 0 30); do mkdir -p "$out/links/d$i"; echo x > "$out/links/d$i/t.txt"; done
+for i in $(seq 0 29); do for name in x y; do ln -s "../d$((i + 1))" "$out/links/d$i/$name"; done; done
+printf '# Home\n' > "$out/links/index.md"
+expect 'links that double end with an error' 1 'd0/x: error: links in the source folder lead to more than 250000 files and folders' build "$out/links"
 printf '[x](nosuch.md)\n' > guide/start.md
 expect 'an error in a page' 1 'guide/start.md:1: error: ' build
 printf '# Start\n\n```nosuch\nx\n```\n' > guide/start.md

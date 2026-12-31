@@ -46,40 +46,44 @@ varies, and the time of the processor says more.
 
 The documentation site had 3 files on that day, from which the program makes 4 pages, and is being extended. The output of 1,000 made pages has 1,023 files and 12.6 MiB.
 
-The same pages in one folder, at a load of 15:
+The same pages in one folder, with the program of commit `eceb8ed`, before questions about a list stopped copying it, and of commit `95a149f`, after it. The two programs
+took turns, three runs each, at a load between 15 and 36. The numbers are the middle ones:
 
-| Site | Build | Time, middle | Smallest and largest | Processor | Memory |
-|---|---|---|---|---|---|
-| 500 made pages in one folder | first | 1.052 s | 0.898 to 1.079 s | 0.48 s | 35 MiB |
-| 500 made pages in one folder | nothing to do | 0.265 s | 0.259 to 0.297 s | 0.26 s | 36 MiB |
-| 500 made pages in one folder | one page changed | 0.329 s | 0.314 to 0.336 s | 0.28 s | 36 MiB |
-| 1000 made pages in one folder | first | 2.131 s | 1.938 to 2.791 s | 1.02 s | 65 MiB |
-| 1000 made pages in one folder | nothing to do | 0.628 s | 0.568 to 0.744 s | 0.62 s | 65 MiB |
-| 1000 made pages in one folder | one page changed | 0.673 s | 0.633 to 0.958 s | 0.61 s | 65 MiB |
-| 2000 made pages in one folder | first | 4.314 s | 3.832 to 5.576 s | 2.29 s | 124 MiB |
-| 2000 made pages in one folder | nothing to do | 1.502 s | 1.482 to 1.677 s | 1.49 s | 124 MiB |
-| 2000 made pages in one folder | one page changed | 1.552 s | 1.480 to 1.685 s | 1.49 s | 124 MiB |
+| Site | Build | Time before | Time after | Processor before | Processor after | Memory, both |
+|---|---|---|---|---|---|---|
+| 500 made pages in one folder | first | 1.129 s | 0.942 s | 0.51 s | 0.48 s | 35 MiB |
+| 500 made pages in one folder | nothing to do | 0.295 s | 0.261 s | 0.29 s | 0.26 s | 35 to 36 MiB |
+| 500 made pages in one folder | one page changed | 0.353 s | 0.304 s | 0.29 s | 0.25 s | 35 MiB |
+| 1000 made pages in one folder | first | 2.154 s | 1.853 s | 1.08 s | 0.94 s | 64 to 65 MiB |
+| 1000 made pages in one folder | nothing to do | 0.671 s | 0.494 s | 0.64 s | 0.49 s | 64 to 65 MiB |
+| 1000 made pages in one folder | one page changed | 0.703 s | 0.551 s | 0.61 s | 0.48 s | 64 to 65 MiB |
+| 2000 made pages in one folder | first | 4.239 s | 3.393 s | 2.28 s | 1.84 s | 123 to 124 MiB |
+| 2000 made pages in one folder | nothing to do | 1.430 s | 0.952 s | 1.42 s | 0.94 s | 123 to 124 MiB |
+| 2000 made pages in one folder | one page changed | 1.486 s | 1.000 s | 1.40 s | 0.94 s | 123 to 124 MiB |
 
 A first build takes longer than its work for the processor: it writes each file and waits until it is on the disk.
 
 ## What grows faster than the number of pages
 
-Twice as many pages should take about twice the time. For the first build this is so up to 2,000 pages in folders of 50. Two things grow faster:
+Twice as many pages should take about twice the time. For the first build this is so up to 2,000 pages in folders of 50. This grows faster:
 
-- **More than 100 pages directly in the home page's folder.** On each page, the built-in template `base.html` asks how many pages the home page has. The program copies the
-  whole list to answer. A build with nothing to do, with pages of two lines in one folder:
-
-  | Pages | Processor | The same without this question in the template |
-  |---|---|---|
-  | 1,000 | 0.23 s | 0.08 s |
-  | 2,000 | 0.73 s | 0.15 s |
-  | 4,000 | 2.48 s | 0.29 s |
-
-  This is a fault in the program and is not repaired yet. A template of a site that asks for a long list on each page has the same effect.
 - **Many folders.** The navigation on each page names all folders at the top, so the site itself grows faster: 13 MB for 1,000 pages in 20 folders, 61 MB for 4,000 pages in 80
   folders. A build with nothing to do took 0.70 s and 3.55 s of the processor. Without the navigation it took 0.62 s and 2.22 s. This follows from what the pages show.
+- **A template of a site that keeps or goes through a long list on each page**, such as `{% set all = site.pages %}` or a loop over `site.pages`. The list is copied once each time.
+
+A question about a list, such as `site.home.pages | length`, was a third case and is repaired. On each page, the built-in template `base.html` asks how many pages the home page has, and
+the program copied the whole list to answer. A build with nothing to do, with pages of two lines in one folder, the middle of five runs in which both programs took turns:
+
+| Pages | Processor before | Processor after |
+|---|---|---|
+| 1,000 | 0.17 s | 0.06 s |
+| 2,000 | 0.56 s | 0.13 s |
+| 4,000 | 2.45 s | 0.32 s |
+| 8,000 | 7.15 s | 0.49 s |
+
+The load was 7 at the beginning and 23 at the end. The last row is from other runs shortly before, three of each program, at a falling load that was 7 at the end.
 
 ## Not measured
 
 Other machines and disks, a machine without other work, the program in its container image, sites with many pictures or other files, templates and grammars of a
-site's own, and more than 4,000 pages, except that 8,000 pages of two lines in one folder took between 8.2 and 8.5 s of the processor.
+site's own, and more than 2,000 made pages, or 8,000 pages of two lines.

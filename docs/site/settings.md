@@ -32,7 +32,8 @@ The form is [TOML](https://toml.io): a text always stands in quotation marks.
 | `params` | table with your own keys, for your [templates](templates.md) | empty |
 
 - **A key that is not in this table is an error.** Keys of your own go below `[params]`, which has to be the last part of the
-  file: every key below it counts as yours. A `title` there is not the title of the site, and there is no message about it.
+  file: every key below it counts as yours. A `title` there is not the title of the site, and a warning says so when the title is missing above. If you mean a key of
+  your own, give it another name.
 - **`raw_html`** allows [HTML in pages](markdown.md#html).
 - **`theme`** changes the [colours of code](highlighting.md#other-colours-for-code).
 
@@ -80,9 +81,11 @@ The exit code is 0 when all is well, 1 when something is wrong with the site, an
   file is at a place that the build needs, that is an error.
 - **A file such as `CNAME` or `.nojekyll` belongs in the source folder.** From there it is copied, and no warning names it.
 - **`.git` in the output folder** stays as it is too, without a warning, so that the folder can be a copy of the [branch that you publish](publish.md#into-a-branch-of-git).
-  A page cannot have an address in `.git`.
+  No page or file can have an address in a folder `.git`, and such a folder cannot be the output folder.
 - **The folder `.bloodbinder`** in the source folder has the list of the files that were written. Keep it, and do not publish it: without it, the next build takes
   the files of the last one for yours. If you use Git, `.bloodbinder` belongs in `.gitignore` together with the output folder.
+- **If you copy a source folder, remove `.bloodbinder` from the copy.** Otherwise a build of the copy into the same output folder takes the files of the original's site for its own, and
+  changes or removes them.
 
 ### If you change the output folder
 

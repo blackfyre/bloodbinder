@@ -11,6 +11,14 @@ A template in the site's `templates` folder SHALL be used in place of the built-
 - **WHEN** a site has only `templates/footer.html`
 - **THEN** every page shows that footer and all other parts keep the built-in look
 
+#### Scenario: Misspelt name of a file
+- **WHEN** a site has `templates/foter.html`, which nothing uses, and no `templates/footer.html`
+- **THEN** the build gives a warning that names the file and `footer.html`
+
+#### Scenario: Template of a site's own
+- **WHEN** a page, also a draft, or another template uses that file, a template includes one whose name only shows when a page is written, or the name of an unused file is not nearly that of a built-in template
+- **THEN** no warning is given
+
 ### Requirement: Language of templates
 Templates SHALL support values, filters with arguments, conditions, comparisons, loops, local names, includes with arguments, and base templates with blocks.
 
@@ -24,6 +32,17 @@ A value SHALL be escaped for HTML unless the template marks it as raw. Rendered 
 #### Scenario: Title with markup
 - **WHEN** a title is `Tom & <Jerry>`
 - **THEN** `{{ page.title }}` writes `Tom &amp; &lt;Jerry&gt;`
+
+### Requirement: Control characters
+No page SHALL hold a control character that HTML does not allow: one from U+0000 to U+001F other than tab, line feed, form feed and carriage return, or one from U+007F to U+009F. U+FFFD SHALL stand in its place, wherever the character comes from: page text, code, front matter, settings, the name of a file or a template.
+
+#### Scenario: Zero byte in a title
+- **WHEN** the front matter has `title: "a\0b"`
+- **THEN** the page shows `a`, U+FFFD and `b`, and has no zero byte
+
+#### Scenario: Escape character in the name of a file
+- **WHEN** a template writes the name of a file that holds U+001B
+- **THEN** the page has U+FFFD in its place, and a link to the file still leads to it
 
 ### Requirement: Places where HTML escaping is not enough
 A value in an attribute without quotes, or inside a script or style element without the filter `json` or `raw`, SHALL fail the build. So SHALL a value elsewhere inside a tag, in an attribute for events without `json` or `raw`, and in `srcdoc` unless it is finished HTML or marked with `raw`.
@@ -99,8 +118,12 @@ A page SHALL use the template that its front matter names, or else `home.html`, 
 - **THEN** the command prints the page's address, its template and every place it looked for one, in order
 
 #### Scenario: Template that does not exist
-- **WHEN** line 3 of `guide/start.md` names a template that is neither in the site's `templates` folder nor built in
+- **WHEN** line 3 of `guide/start.md` names a template with the ending `.html` that is neither in the site's `templates` folder nor built in
 - **THEN** the build fails and the message has `guide/start.md:3` and the nearest known name
+
+#### Scenario: Name without its ending
+- **WHEN** a page has `template: wide`
+- **THEN** the build fails, and the message says that the name of a template ends with `.html`. It names `wide.html` when that template exists
 
 ### Requirement: Empty pages are named
 A template of the site's own that gives a page without any text SHALL give a warning that names the template.

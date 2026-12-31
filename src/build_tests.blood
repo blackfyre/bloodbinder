@@ -65,7 +65,7 @@ test "nothing to build" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
         put([("/s/notes.txt", "x")])?
         let r = ran(["build", "/s"])?
-        assert r.code == 1 && r.out == "" && r.errors == "error: found no content in /s; expected at least one Markdown file, with a name that ends with .md\nnothing was written: 1 error\n"
+        assert r.code == 1 && r.out == "" && r.errors == "error: found no content in /s; expected at least one Markdown file, with a name that ends with .md. To read another folder, use `bloodbinder build FOLDER`\nnothing was written: 1 error\n"
         assert paths("/s") == ["notes.txt"]
         assert ran(["build", "/nowhere"])?.code == 1 && ran(["build", "/s/notes.txt"])?.errors.starts_with("error: /s/notes.txt is not a folder")
     }
@@ -150,6 +150,70 @@ test "no address leads into the repository in the output folder" {
             let r = ran(["build", "/s"])?
             assert r.code == 1 && r.errors.starts_with("a.md:3: error: the address ") && r.errors.contains("where Git keeps its own files") && paths("/s/public") == [".git/config"]
         }
+    }
+}
+
+test "no page and no copied file gets an address in a repository deeper in the site" {
+    let cases: [(Vec<(str, str)>, str); 7] = [
+        ([("/s/a.md", "---\nurl: /sub/.git/hooks/\n---\n")], "a.md:2: error: the address \"/sub/.git/hooks/\" is in .git, where Git keeps its own files; expected another address\n"),
+        ([("/s/sub/a.md", "---\nslug: .Git\n---\n")], "sub/a.md:2: error: the address \"/sub/.git/\" is in .git, where Git keeps its own files; expected another address\n"),
+        ([("/s/sub/_index.md", "---\nslug: .git\n---\n"), ("/s/sub/hooks.md", "")], "sub/_index.md:2: error: the address \"/.git/\" is in .git, where Git keeps its own files; expected another address\n"),
+        ([("/s/sub/p/index.md", "---\nslug: .git\n---\n"), ("/s/sub/p/pre-commit", "x")], "sub/p/index.md:2: error: the address \"/sub/.git/\" is in .git, where Git keeps its own files; expected another address\n"),
+        ([("/s/sub/GIT~1.md", "")], "sub/GIT~1.md: error: the address \"/sub/git~1/\" is in git~1, which some disks take for .git, where Git keeps its own files; expected another address\n"),
+        ([("/s/a.md", ""), ("/s/sub/git~1/config", "x")], "sub/git~1/config: error: the address /sub/git~1/config is in git~1, which some disks take for .git, where Git keeps its own files; expected another address\n"),
+        ([("/s/p/index.md", ""), ("/s/p/git~1/config", "x")], "p/git~1/config: error: the address /p/git~1/config is in git~1, which some disks take for .git, where Git keeps its own files; expected another address\n"),
+    ]
+    for (files, message) in cases {
+        provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+            put(files)?
+            put([("/s/public/sub/.git/config", "x")])?
+            let r = ran(["build", "/s"])?
+            expect(r.code == 1 && r.errors.starts_with(message), "$message gave ${r.errors}")
+            assert paths("/s/public") == ["sub/.git/config"]
+        }
+    }
+    // The path of the base address is only in links. It makes no folder.
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", "")])?
+        assert ran(["build", "/s", "--base-url", "https://example.org/.git/"])?.code == 0 && paths("/s/public")[0..3].to_vec() == ["404.html", "a/index.html", "index.html"]
+    }
+}
+
+test "a repository cannot be the output folder, in an option or in the settings" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", ""), ("/r/.git/config", "x")])?
+        let r = ran(["build", "/s", "--out", "/r/.git"])?
+        assert r.code == 1 && r.errors.starts_with("error: the output folder /r/.git is in .git, where Git keeps its own files; expected a folder for the site alone\n")
+        put([("/s/bloodbinder.toml", "title = 'T'\noutput = '../r/.git/site'")])?
+        let other = ran(["build", "/s"])?
+        assert other.code == 1 && other.errors.starts_with("bloodbinder.toml:2: error: the output folder ") && other.errors.contains("is in .git, where Git keeps its own files")
+        assert paths("/r") == [".git/config"]
+        // The option takes precedence.
+        assert ran(["build", "/s", "--out", "/r/site"])?.code == 0
+    }
+}
+
+test "control characters that HTML does not allow never reach a page" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([
+            ("/s/bloodbinder.toml", "title = \"S\\u0000\\u0001\\u0085\"\ndescription = \"D\\u007F\"\n[params]\nx = \"P\\u001B\""),
+            ("/s/index.md", "---\ntitle: \"a\\0b\\x0B\\x9F\"\ndescription: \"d\\x08\"\nparams: {y: \"q\\x02\"}\n---\nText\u{1}\0 [l](<n\u{2}/x\u{3}.md>) `c\u{1B}`\n\n~~~\nk\u{1B}\u{C}m\n~~~\n"),
+            ("/s/n\u{2}/x\u{3}.md", ""), ("/s/n\u{2}/f\u{4}.txt", ""),
+            ("/s/templates/footer.html", "{{ site.params.x }}{{ page.params.y | default(\"\") | raw }}\u{5}{% for f in site.files %}{{ f.name }}{% endfor %}<script>let a = {{ site.title | json }}</script>\u{A0}é"),
+        ])?
+        let r = ran(["build", "/s", "--strict"])?
+        assert r.code == 0 && r.errors == ""
+        for path in paths("/s/public") {
+            if !path.ends_with(".html") { continue }
+            let html = std.sys.Fs.read_text("/s/public/$path")?
+            for c in html.chars() {
+                let code: u32 = c
+                expect(!(code < 32 && code != 9 && code != 10 && code != 12 && code != 13) && !(code >= 127 && code < 160), "$path has U+${std.text.fmt_hex_u64(code.to_u64(), 4)}")
+            }
+            assert html.contains("P\u{FFFD}") && html.contains("f\u{FFFD}.txt") && html.contains("\u{A0}é")
+        }
+        let home = std.sys.Fs.read_text("/s/public/index.html")?
+        assert home.contains("a\u{FFFD}b\u{FFFD}\u{FFFD}") && home.contains("q\u{FFFD}\u{FFFD}f") && home.contains("k\u{FFFD}\u{C}m") && home.contains("href=\"/n%02/x%03/\"")
     }
 }
 
@@ -334,4 +398,173 @@ test "explain through the command" {
 test "an output that cannot be written is an error, and one that nobody reads any more is not" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, std.sys.Stdio.Full } { assert run(["version"]) == 1 }
     provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, std.sys.Stdio.BrokenPipe } { assert run(["licences"]) == 0 }
+}
+
+/// What a build of a new folder with these files writes to the error output, without its last line.
+priv fn told_by_build(files: [(str, str)], options: [str]) -> str needs { std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        put([("/s/${f.0}", f.1.clone()) for f in files])?
+        let args: Vec<str> = ["build", "/s"]
+        for o in options { args.push(o.clone()) }
+        let errors = ran(args)?.errors
+        return errors[0..errors.find("nothing was written: ") ?? errors.len()].clone()
+    }
+}
+
+test "a setting below the line [params] gives a warning when it is missing above" {
+    provide { std.tasks.PoolTasks } {
+        let start = "is below `[params]`, so it is a key of your own and not the setting"
+        let said = told_by_build([("a.md", "# A"), ("bloodbinder.toml", "description = 'D'\n\n[params]\ntitle = 'Notes'\ndescription = 'x'\nauthor = 'Ann'\nlanguage = 'hu'\n")], [])?
+        expect(said == "bloodbinder.toml:4: warning: `title` $start `title`; expected the setting above the line `[params]`. If it is a key of your own, give it another name\nbloodbinder.toml:7: warning: `language` $start `language`; expected the setting above the line `[params]`. If it is a key of your own, give it another name\n", said)
+        for name in ["title", "description", "language", "base_url", "output", "raw_html", "theme"] {
+            let one = told_by_build([("a.md", ""), ("bloodbinder.toml", "[params]\n$name = 1\n")], [])?
+            expect(one.starts_with("bloodbinder.toml:2: warning: `$name` $start"), one)
+        }
+        // Written so that nobody can take it for the setting, or deeper.
+        for text in ["params.title = 'x'", "params = { title = 'x' }", "[params.hero]\ntitle = 'x'", "[params]\nhero.title = 'x'", "[params]\nparams = 1", "title = 'T'\n[params]\ntitle = 'x'"] {
+            let none = told_by_build([("a.md", ""), ("bloodbinder.toml", text.clone())], ["--strict"])?
+            expect(none.is_empty(), "$text gave $none")
+        }
+    }
+}
+
+test "the name of a template without its ending" {
+    provide { std.tasks.PoolTasks } {
+        let start = "a.md:2: error: `template` is"
+        for (name, file, why) in [
+            ("wide", "wide.html", "\"wide\", but the name of a template ends with `.html`; expected `wide.html`"),
+            ("wide.htm", "wide.html", "\"wide.htm\", but the name of a template ends with `.html`; expected `wide.html`"),
+            ("v1.2", "v1.2.html", "\"v1.2\", but the name of a template ends with `.html`; expected `v1.2.html`"),
+            ("section", "", "\"section\", but the name of a template ends with `.html`; expected `section.html`"),
+            ("wide", "wied.html", "\"wide\", but the name of a template ends with `.html`, and there is no file templates/wide.html and no built-in template of this name; expected the whole name of a template that exists. Is it `wied.html`?"),
+            ("wide", "", "\"wide\", but the name of a template ends with `.html`, and there is no file templates/wide.html and no built-in template of this name; expected the whole name of a template that exists"),
+        ] {
+            let all: Vec<(str, str)> = [("a.md", "---\ntemplate: $name\n---\n")]
+            if !file.is_empty() { all.push(("templates/$file", "W")) }
+            let said = told_by_build(all, [])?
+            expect(said == "$start $why\n", said)
+        }
+    }
+}
+
+test "a template file with a misspelt name that nothing uses" {
+    provide { std.tasks.PoolTasks } {
+        for (file, like) in [("foter.html", "footer.html"), ("Footer.html", "footer.html"), ("footer.htm", "footer.html"), ("naviagtion.html", "navigation.html"), ("pages.html", "page.html")] {
+            let said = told_by_build([("a.md", ""), ("templates/$file", "x")], [])?
+            expect(said == "templates/$file: warning: nothing uses this file; expected the name `$like`, if it is there to replace that built-in template. Rename it, or remove it\n", said)
+        }
+        // One that is used, one beside the file with the right name, and one with a name of its own.
+        let quiet: Vec<Vec<(str, str)>> = [
+            [("templates/foter.html", "x"), ("templates/head.html", "{% if false %}{% include \"foter.html\" %}{% endif %}")], [("templates/foter.html", "x"), ("templates/page.html", "{% for p in [1] %}{% include page.params.part | default(\"foter.html\") %}{% endfor %}")],
+            [("templates/foter.html", "x"), ("b.md", "---\ntemplate: foter.html\n---\n")], [("templates/foter.html", "x"), ("b.md", "---\ndraft: true\ntemplate: foter.html\n---\n")], [("templates/foter.html", "x"), ("b/_index.md", "---\ndraft: true\ntemplate: foter.html\n---\n")], [("templates/foter.html", "x"), ("templates/footer.html", "y")], [("templates/card.html", "x"), ("templates/parts/footer.html", "y")],
+        ]
+        for files in quiet {
+            let all: Vec<(str, str)> = [("a.md", "")]
+            for f in files { all.push(f.clone()) }
+            let none = told_by_build(all, ["--strict"])?
+            expect(none.is_empty(), none)
+        }
+    }
+}
+
+test "a misspelt word of the look" {
+    provide { std.tasks.PoolTasks } {
+        let settings = "[params.words]\ncontents = 'Tartalom'\ncontens = 'Tartalom'\n"
+        let said = told_by_build([("a.md", ""), ("bloodbinder.toml", settings.clone())], [])?
+        expect(said == "bloodbinder.toml:3: warning: no template uses the word `contens` below `params.words`; expected one of `navigation`, `contents`, `skip`, `updated`, `not_found`\n", said)
+        assert told_by_build([("a.md", ""), ("bloodbinder.toml", "params.words.contens = 'x'")], [])?.starts_with("bloodbinder.toml:1: warning: ")
+        assert told_by_build([("a.md", ""), ("bloodbinder.toml", "params = { words = { contens = 'x' } }")], [])?.starts_with("bloodbinder.toml: warning: ")
+        // A copy of a built-in template that reads the known words changes nothing.
+        assert told_by_build([("a.md", ""), ("bloodbinder.toml", settings.clone()), ("templates/footer.html", "{% set words = site.params.words | default({}) %}{{ words.skip | default(\"\") }}")], [])?.contains("`contens`")
+        // A site's own templates can have words too.
+        for text in ["{{ site.params.words.contens }}", "{% for k, v in site.params.words %}{{ v }}{% endfor %}", "{% set words = site.params.words %}{{ words[page.title] | default(\"\") }}", "{% set w = site.params.words %}{% for k, v in w %}{{ v }}{% endfor %}", "{% set p = site.params %}{% for k, v in p.words %}{{ v }}{% endfor %}",
+            "{{ site.params[\"words\"][\"con\" ~ \"tens\"] }}", "{% for k, v in  site.params.words %}{{ v }}{% endfor %}"] {
+            let none = told_by_build([("a.md", ""), ("bloodbinder.toml", settings.clone()), ("templates/footer.html", text.clone())], ["--strict"])?
+            expect(none.is_empty(), "$text gave $none")
+        }
+    }
+}
+
+/// Each word that the built-in templates read is in the list of the warning, and the other way round.
+test "the list of words is that of the built-in templates" {
+    provide { std.tasks.PoolTasks } {
+        let there: Set<str> = Set.new<str>()
+        for f in built_in.look() {
+            for part in f.text.split("words.")[1..] { let _ = there.insert(part.split(" ")[0].clone()) }
+        }
+        let said = told_by_build([("a.md", ""), ("bloodbinder.toml", "params.words.x = 1")], [])?
+        let _ = there.insert("not_found")
+        for word in there.items_view() { expect(said.contains("`$word`"), "$word is not in $said") }
+        assert there.len() == 5 && said.split("expected one of ")[1].split(", ").len() == 5
+    }
+}
+
+test "a command in the wrong folder says which folder it read and how to name another" {
+    let (build, explain) = ("use `bloodbinder build FOLDER`\n", "use `bloodbinder explain FILE --source FOLDER`\n")
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/e/x.txt", ""), ("/w/notes/index.md", "# N"), ("/w/notes/b.md", ""), ("/w/notes/a/c.md", "")])?
+        assert ran(["explain", "a.md", "--source", "/e"])?.errors == "error: found no content in /e; expected at least one Markdown file, with a name that ends with .md. To read another folder, $explain"
+        // The folder above the site: its first message says so, and the others need not.
+        let commands: Vec<(Vec<str>, str)> = [(["build", "/w"], build.clone()), (["explain", "notes/b.md", "--source", "/w"], explain.clone())]
+        for (args, how) in commands {
+            let said = ran(args)?.errors.lines()
+            expect("${said[0]}\n".ends_with("which makes a folder with several pages. The source folder is /w; if you mean notes, $how") && said[0].starts_with("notes/a/c.md: error: "), said[0])
+            assert said[1].starts_with("notes/b.md: error: ") && said[1].ends_with("which makes a folder with several pages")
+        }
+        // With a home page it is the right folder.
+        put([("/w/index.md", "# Home")])?
+        assert !ran(["build", "/w"])?.errors.contains("The source folder is")
+    }
+}
+
+test "a link to a draft says that it is one" {
+    provide { std.tasks.PoolTasks } {
+        let hint = "; expected a target that is published. The option `--drafts` builds drafts too\n"
+        let files = [
+            ("d.md", "---\ndraft: true\n---\n"), ("s/_index.md", "---\ndraft: true\n---\n"), ("s/in.md", ""), ("s/more/p.png", "GIF89aX\u{2},\u{1}"), ("t/index.md", "---\ndraft: true\n---\n"), ("t/m p.txt", ""),
+            ("only/Első.md", "---\ndraft: true\nslug: one\n---\n"),
+        ]
+        for (link, what) in [
+            ("[x](d.md#a)", "link to \"d.md#a\" leads to a draft, which is left out"), ("[x](/d/)", "link to \"/d/\" leads to a draft, which is left out"), ("[x](/d)", "link to \"/d\" leads to a draft, which is left out"),
+            ("[x](s)", "link to \"s\" leads to a draft, which is left out"), ("[x](s/in.md)", "link to \"s/in.md\" leads to s/in.md, which is left out with the draft s/_index.md"),
+            ("![x](s/more/p.png)", "image to \"s/more/p.png\" leads to s/more/p.png, which is left out with the draft s/_index.md"), ("[x](t/)", "link to \"t/\" leads to a draft, which is left out"),
+            ("[x](t/m%20p.txt)", "link to \"t/m%20p.txt\" leads to t/m p.txt, which is left out with the draft t/index.md"), ("[x](only/)", "link to \"only/\" leads to only/, which is left out with the draft only/Első.md"),
+            ("[x](/only/one/)", "link to \"/only/one/\" leads to a draft, which is left out"), ("[x](only/Els\u{151}.md)", "link to \"only/Els\u{151}.md\" leads to a draft, which is left out"),
+        ] {
+            let all: Vec<(str, str)> = [("index.md", link.clone())]
+            for f in files { all.push(f.clone()) }
+            let said = told_by_build(all, [])?
+            expect(said == "index.md:1: error: the $what$hint", said)
+            assert told_by_build(all, ["--drafts"])?.contains("error") == link.contains("#a")
+        }
+        let near = told_by_build([("index.md", "[x](d) [y](d.md/)"), files[0].clone()], [])?
+        expect(near.contains("leads nowhere: the site publishes nothing from d; ") && near.contains("Is it d.md?") && !near.contains("a draft"), near)
+        // A page that is published has the address, and the folder of a draft the name.
+        assert told_by_build([("index.md", "[x](/s/)"), ("a.md", "---\nurl: /s/\n---\n"), files[1].clone()], ["--strict"])?.is_empty()
+    }
+}
+
+test "a theme that cannot be used says why" {
+    provide { std.tasks.PoolTasks } {
+        for (theme, why) in [("no.toml", "but this file does not exist"), ("look", "but this is not a file"), ("../a.toml", "but this path leads out of the source folder"), ("/a.toml", "but this path starts with `/`")] {
+            let said = told_by_build([("a.md", ""), ("look/x.txt", ""), ("bloodbinder.toml", "\ntheme = '$theme'")], [])?
+            expect(said == "bloodbinder.toml:2: error: `theme` is \"$theme\", $why; expected the path of a file inside the source folder\n", said)
+        }
+    }
+}
+
+test "a draft behind an empty line, or in a form that is not read, is not published" {
+    for (text, is_read) in [
+        ("\n---\ndraft: true\n---\nsecret\n", true), ("\u{FEFF}\n +++\ndraft = true\n+++\nsecret\n", true), ("---\rdraft: true\r---\rsecret\r", true),
+        ("{\n\"draft\": true\n}\nsecret\n", false), ("----\ndraft: true\n----\nsecret\n", false), ("draft: true\n---\nsecret\n", false),
+    ] {
+        for file in ["a.md", "s/_index.md", "t/index.md"] {
+            provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+                put([("/s/index.md", "# H"), ("/s/$file", text.clone())])?
+                let r = ran(["build", "/s", "--strict"])?
+                if is_read { assert r.code == 0 && r.out.contains("left out 1 draft") && !all_of("/s/public")?.contains("secret") }
+                else { assert r.code == 1 && r.errors.starts_with("$file:") && r.errors.contains(": error: ") && !std.sys.Fs.exists("/s/public")? }
+            }
+        }
+    }
 }

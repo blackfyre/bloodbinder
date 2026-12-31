@@ -409,7 +409,61 @@ test "large values count as memory and as steps" {
     assert shown_page([("page.html", "{% for i in [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30] %}{% set n = v %}{% set n = v %}{% endfor %}.")], v) == "."
     let list = "[${std.text.join(["1" for _ in 0..100], ",")}]"
     let small = [Entry { name: "v", value: text(std.text.repeat("abcdefghij", 200_000)) }]
-    assert shown_page([("page.html", "{% set l = $list %}{% for a in l %}{% for b in l %}\n{% if v %}{% endif %}{% endfor %}{% endfor %}")], small).starts_with("page.html:2: error: this page takes more than 10000000 steps")
+    assert shown_page([("page.html", "{% set l = $list %}{% for a in l %}{% for b in l %}\n{% if v == v %}{% endif %}{% endfor %}{% endfor %}")], small).starts_with("page.html:2: error: this page takes more than 10000000 steps")
+}
+
+/// The bytes of memory that a page asks for in total, with a list, a map and a page of `n` parts. Each text is too long to need no memory of its own.
+priv fn memory_for(source: str, n: u64) -> u64 {
+    let long = "a text of more than twenty-three bytes"
+    let list = [text("$long $i") for i in 0..n]
+    let entries = [Entry { name: "$long $i", value: text(long) } for i in 0..n]
+    let names: Vec<Entry> = [Entry { name: "list", value: .List(list) }, Entry { name: "map", value: .Map(entries) }, Entry { name: "page", value: .Shared(0) }, Entry { name: "none", value: .Nothing }]
+    let page: Vec<Entry> = [Entry { name: "pages", value: .List([.Shared(0) for _ in 0..n]) }, Entry { name: "params", value: map([("list", .List([text(long) for _ in 0..n]))]) }]
+    let data = Data { names, shared: [page] }
+    let .Some(t) = load(sources([("page.html", source.clone())])).templates else { assert false; return 0 }
+    let before = std.perf.heap_bytes()
+    let out = t.render("page.html", data)
+    let bytes = std.perf.heap_bytes() - before
+    assert out.messages.is_empty() && out.html is .Some(h) && h == "yes"
+    bytes
+}
+
+test "a question about a list or a map takes no copy of it" {
+    let copied: Vec<str> = []
+    for question in [
+        "list", "page.pages", "page.params.list", "map", "not not list", "none or page.pages", "list and map", "list is defined", "list | default(map)", "none | default(list)", "none | default(1, list)",
+        "list | length", "page.pages | length > 5", "page[\"pages\"] | length", "map | length", "page.params.list | length", "list | first", "list | last", "page.pages | first", "list[3]",
+        "(list or map) | length", "(list or map)[3]", "list | default([]) | length", "list != []", "page.pages != [1, 2]", "list != map", "list != none", "list == list", "page in page.pages", "not (1 in list)", "not (\"x\" in map)",
+    ] {
+        let source = "{% if $question %}yes{% endif %}"
+        if memory_for(source, 10) != memory_for(source, 10_000) { copied.push(question.clone()) }
+    }
+    // A name of the template is a copy, and a question about it takes no other one.
+    let only = "{% set l = list %}yes"
+    for question in ["l", "l | length", "l | first", "l[3]", "not l or l", "l == l", "l is defined"] {
+        let source = "{% set l = list %}{% if $question %}yes{% endif %}"
+        if memory_for(source, 10) - memory_for(only, 10) != memory_for(source, 10_000) - memory_for(only, 10_000) { copied.push("$question, of a name") }
+    }
+    assert std.text.join(copied, "; ") == ""
+    // This shows that the numbers above would tell.
+    assert memory_for(only, 10_000) > memory_for(only, 10) + 400_000
+}
+
+test "a question about a long list is one step" {
+    let v = [Entry { name: "v", value: .List([.Whole(1) for _ in 0..100_000]) }, Entry { name: "m", value: map([("list", .List([.Whole(1) for _ in 0..100_000]))]) }]
+    let list = "[${std.text.join(["1" for _ in 0..100], ",")}]"
+    // Counted as copies, these would be 40 million steps and more.
+    assert shown_page([("page.html", "{% set l = $list %}{% for a in l %}{% for b in l %}{% if v and v | length != 100000 or v == [] or \"x\" in m %}x{% endif %}{% endfor %}{% endfor %}.")], v) == "."
+}
+
+test "too many steps are reported at the name of the large value" {
+    let v = [Entry { name: "v", value: text(std.text.repeat("abcdefghij", 200_000)) }]
+    let list = "[${std.text.join(["1" for _ in 0..100], ",")}]"
+    let uses: [(str, u64); 3] = [("{% set x =\nv %}", 2), ("{{\nv\n| length }}", 2), ("{% if v\n== \"\" %}{% endif %}", 1)]
+    for (use, line) in uses {
+        let got = shown_page([("page.html", "{% set l = $list %}{% for a in l %}{% for b in l %}$use{% endfor %}{% endfor %}")], v)
+        assert got.starts_with("page.html:$line: error: this page takes more than 10000000 steps")
+    }
 }
 
 test "a page that is too large" {

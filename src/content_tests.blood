@@ -715,6 +715,33 @@ test "folders that are too deep are an error and not a crash" {
     }
 }
 
+test "links that lead to the same folders again and again end with an error" {
+    provide { std.sys.MemFs } {
+        put("/s/index.md", "")?
+        // Names with a dot are only listed, which keeps this test short.
+        for i in 0..3000 { put("/s/d8/.$i", "")? }
+        put("/s/d8/gone.md", "---\nx\n---")?
+        for i in 0..8 {
+            std.sys.Fs.make_dir_all("/s/d$i")?
+            for name in ["x", "y"] { std.sys.Fs.symlink("../d${i + 1}", "/s/d$i/$name")? }
+        }
+        let r = read("/s", Options { })
+        assert r.site is .None
+        assert lines(r.messages) == "d0/x: error: links in the source folder lead to more than 250000 files and folders. The folder d8 was read 84 times; expected fewer. Remove links to folders that hold links themselves, or link to a smaller folder\n"
+    }
+    // Many pages that each have a link to one folder are no mistake.
+    provide { std.sys.MemFs } {
+        for i in 0..20 { put("/s/shared/$i.txt", "")? }
+        for i in 0..200 {
+            put("/s/p$i/index.md", "")?
+            std.sys.Fs.symlink("../shared", "/s/p$i/files")?
+        }
+        let r = read("/s", Options { })
+        let .Some(site) = r.site else { assert false; return }
+        assert lines(r.messages) == "" && site.pages.len() == 201 && site.pages[1].files.len() == 20
+    }
+}
+
 test "links that lead nowhere, in a circle or into the output" {
     provide { std.sys.MemFs } { assert about_link("l.md", "gone.md")?.contains("does not exist") }
     provide { std.sys.MemFs } { assert about_link("l", "l")?.starts_with("this link cannot be followed") }
@@ -760,6 +787,20 @@ test "on a real disk: links, names that are not UTF-8, and a folder that cannot 
         assert r.messages[1].file == "c\u{FFFD}" && r.messages[1].text.contains("not valid UTF-8")
         assert r.messages[2].file == "shut" && r.messages[2].text.contains("cannot be read")
         assert r.messages[3].file == "up"
+    }
+}
+
+test "on a real disk: names that are not UTF-8 count too when links lead to them again and again" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("content")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        put("$root/s/index.md", "")?
+        for i in 0..8 { std.sys.Fs.make_dir_all("$root/s/d$i")? }
+        for i in 0..7 { for name in ["x", "y"] { std.sys.Fs.symlink("../d${i + 1}", "$root/s/d$i/$name")? } }
+        for i in 0..2100 { std.sys.Fs.write_os(std.path.OsPath.from_str("$root/s/d7").join([(48 + i / 1000).to_u8(), (48 + i / 100 % 10).to_u8(), (48 + i / 10 % 10).to_u8(), (48 + i % 10).to_u8(), 233]), [])? }
+        let r = read("$root/s", Options { })
+        assert r.messages.len() == 1 && r.messages[0].file == "d0/y" && r.messages[0].text.contains("lead to more than 250000 files and folders. The folder d7 was read ")
     }
 }
 

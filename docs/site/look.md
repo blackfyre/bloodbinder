@@ -52,7 +52,8 @@ The footer shows the title of the site. This file puts something else there:
 ```
 
 Every other part of the page can be replaced in the same way. The [list of built-in templates](templates.md#the-built-in-templates) has their names.
-Check the name of your file when nothing changes: a file with another name is a template that no page uses, and there is no message about it.
+Check the name of your file when nothing changes: a file with another name is a template that no page uses. When its name is nearly that of a built-in
+template, as in `foter.html`, a warning says so.
 
 ## One page that looks different
 
@@ -98,7 +99,8 @@ not_found = "Az oldal nem található"
 | `updated` | `Updated` | before the date of the last change |
 | `not_found` | `Page not found` | the page for unknown addresses |
 
-A misspelt name in the left column gives no message, and the word stays English. The titles of [alerts](markdown.md#alerts), such as "Note", are always English.
+With a misspelt name in the left column, the word stays English, and a warning names the words that there are. Words that your own templates use can be there too.
+The titles of [alerts](markdown.md#alerts), such as "Note", are always English.
 
 ## What the head says about a page
 

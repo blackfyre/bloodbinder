@@ -4,9 +4,11 @@ namespace bloodbinder
 /// Lines for the output and for the error output. `errors` is empty when a template was found.
 pub struct Explanation { pub lines: Vec<str>, pub errors: Vec<str> }
 
+priv const OTHER_FOLDER: str = "bloodbinder explain FILE --source FOLDER"
+
 /// `file` is relative to the source folder, or absolute. A folder stands for its own page.
 pub fn explain(folder: str, file: str) -> Explanation needs { std.sys.Fs } {
-    let reading = content.read(folder, content.Options { })
+    let reading = content.read(folder, content.Options { other_folder: OTHER_FOLDER.clone() })
     let .Some(site) = reading.site else { return Explanation { lines: [], errors: errors_of(reading.messages) } }
     let wanted = path_in(folder, file)
     let .Some(i) = page_from(site, wanted) else { return Explanation { lines: [], errors: ["error: ${why_no_page(folder, site, wanted)}"] } }
@@ -68,5 +70,6 @@ priv fn why_no_page(folder: str, site: pages.Site, wanted: str) -> str needs { s
         let d = std.text.damerau_levenshtein(wanted, p.file, 1000) ?? continue
         if d < distance { nearest = p.file.clone(); distance = d }
     }
-    "$name is no page of the folder ${shown(folder)}; expected the path of a Markdown file in it. The nearest is ${shown(nearest)}"
+    let real = std.sys.Fs.resolve(folder) ?? folder.clone()
+    "$name is no page of the folder ${shown(real)}; expected the path of a Markdown file in it. The nearest is ${shown(nearest)}. To read another folder, use `$OTHER_FOLDER`"
 }

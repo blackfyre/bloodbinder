@@ -102,7 +102,10 @@ A page can start with settings of its own: YAML between two lines `---`, or TOML
 - **Lists** order pages by `weight`, then by `date`, then by title. Capitals and accents do not count in that order; the alphabet of a single
   language is not followed.
 
-A page whose first line is `---` needs a second such line. For a horizontal line at the top of a page, write `***`.
+- **Front matter comes first in the file.** Only empty lines and spaces can stand before it.
+- **A page whose first line is `---`** needs a second such line. For a horizontal line at the top of a page, write `***`.
+- **Other forms are an error,** so that no draft is published by mistake: front matter in JSON, and `draft: true` between lines such as `----` or without a line before it.
+  The message names the line.
 
 ### YAML and TOML
 
@@ -114,4 +117,4 @@ A page whose first line is `---` needs a second such line. For a horizontal line
 | `weight: 2` | `weight = 2` |
 
 **When in doubt, put a text into quotation marks.** TOML always needs them. YAML needs them when the text has a colon with a space behind it, and in some other
-cases.
+cases. When quotation marks solve a mistake, the message shows the line with them.

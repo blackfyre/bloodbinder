@@ -59,8 +59,8 @@ priv fn paths_of(files: [File]) -> Vec<str> fails { Fault } {
         if !is_safe(path) || path.starts_with(STAGE) {
             fail Fault { file: f.source.clone(), text: "the address ${bloodbinder.shown(f.address)} cannot be a file in the output folder; expected names of at most $MAX_NAME bytes between slashes" }
         }
-        if bloodbinder.is_in_repository(f.address) {
-            fail Fault { file: f.source.clone(), text: "the address ${bloodbinder.shown(f.address)} is in ${bloodbinder.REPOSITORY}, where Git keeps its own files; expected another address" }
+        if bloodbinder.repository_in(f.address) is .Some(name) {
+            fail Fault { file: f.source.clone(), text: "the address ${bloodbinder.shown(f.address)} is in $name; expected another address" }
         }
         if taken.lookup(path) is .Some(other) {
             let (file, second) = if f.source.is_empty() { (other.clone(), "") } else { (f.source.clone(), other.clone()) }

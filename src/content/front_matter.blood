@@ -37,19 +37,23 @@ priv fn line_at(b: [u8], from: u64) -> (u64, u64) {
 }
 
 /// Reads a Markdown file. Everything that is wrong or odd goes to `messages`; after an error the result is incomplete.
-priv fn read_front(file: str, text: str, mut messages: Vec<bloodbinder.Message>) -> Front {
+priv fn read_front(file: str, written: str, mut messages: Vec<bloodbinder.Message>) -> Front {
+    let text = with_line_feeds(written)
     let b: [u8] = text
-    // Some editors put a mark at the start that says "this is UTF-8".
-    let start: u64 = if text.starts_with("\u{FEFF}") { 3 } else { 0 }
     let front = Front { }
+    // Nobody sees white space before the first line, so it must not turn a draft into a page.
+    let start = after_white_space(text, 0)
+    let first_line = 1 + breaks_before(b, start)
     let (end, next) = line_at(b, start)
     let opening = text[start..end].trim()
     let fence = if opening == "---" && b[start] == '-' { Fence.Yaml } else if opening == "+++" && b[start] == '+' { Fence.Toml } else {
-        front.body = text[start..].clone()
+        // Some editors put a mark at the start that says "this is UTF-8".
+        front.body = if text.starts_with("\u{FEFF}") { text[3..].clone() } else { text.clone() }
+        if misplaced(front.body) is .Some(fault) { messages.push(error(file, fault.line, fault.text)) }
         return front
     }
     let at = next
-    let line: u64 = 2
+    let line = first_line + 1
     let closing: Option<u64> = .None
     while at < b.len() {
         let (stop, after) = line_at(b, at)
@@ -63,21 +67,165 @@ priv fn read_front(file: str, text: str, mut messages: Vec<bloodbinder.Message>)
         line += 1
     }
     let .Some(close) = closing else {
-        messages.push(error(file, 1, "the front matter starts with `$opening` and does not end; expected a second line `$opening`. For a horizontal line at the start of a page, write `***`"))
+        messages.push(error(file, first_line, "the front matter starts with `$opening` and does not end; expected a second line `$opening`, without a space before it. For a horizontal line at the start of a page, write `***`"))
         return front
     }
     let inside = text[next..close].clone()
-    let read: Result<Vec<Field>, Fault> = match fence { .Yaml => try yaml_fields(inside, 2), .Toml => try toml_fields(inside, 2) }
+    let read: Result<Vec<Field>, Fault> = match fence { .Yaml => try yaml_fields(inside, first_line + 1), .Toml => try toml_fields(inside, first_line + 1) }
     match move read {
         .Err(fault) => messages.push(error(file, fault.line, "the front matter cannot be read: ${fault.text}")),
-        .Ok(fields) => for field in fields {
-            use_field(mut front, file, field, mut messages) catch { Fault { line: at, text: why } => messages.push(error(file, at, why)) }
+        .Ok(fields) => {
+            for field in fields { use_field(mut front, file, field, mut messages) catch { Fault { line: at, text: why } => messages.push(error(file, at, why)) } }
+            if fence is .Toml { warn_of_misplaced(file, first_line + 1, inside, ["draft"], "key", [f.name.clone() for f in fields], mut messages) }
+            // Two lines `---` with nothing between them can be a line too much before the front matter.
+            if fields.is_empty() && misplaced(front.body) is .Some(fault) { messages.push(error(file, front.body_line + fault.line - 1, fault.text)) }
         },
     }
     for i in pages.repeated([p.name.clone() for p in front.params]) {
         messages.push(error(file, front.param_lines[i], "`${bloodbinder.shown(front.params[i].name)}` is there twice, once below `params` and once beside it; expected it below `params` only"))
     }
     front
+}
+
+/// The text with a line feed for each carriage return that stands alone, which ends a line in CommonMark too.
+priv fn with_line_feeds(text: str) -> str {
+    if !text.contains("\r") { return text.clone() }
+    let b: [u8] = text
+    let out = std.bytes.Bytes.with_capacity(b.len())
+    for i in 0..b.len() { out.push_byte(if b[i] == '\r' && (i + 1 == b.len() || b[i + 1] != '\n') { '\n' } else { b[i] }) }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Where the first sign after `from` is that somebody can see. White space and signs without a width can come from an editor or a word processor.
+priv fn after_white_space(text: str, from: u64) -> u64 {
+    let at = from
+    while at < text.len() {
+        let sign = std.text.decode_char(text, at)
+        let c: u32 = sign.c
+        let is_unseen = c <= 32 || c == 0x7F || c == 0x85 || c == 0xA0 || c == 0xAD || c == 0x1680 || c == 0x180E || (c >= 0x2000 && c <= 0x200F) || (c >= 0x2028 && c <= 0x202F) || (c >= 0x205F && c <= 0x206F) || c == 0x3000 || c == 0xFEFF
+        if !is_unseen { break }
+        at += sign.len
+    }
+    at
+}
+
+/// Text that its author wrote as front matter, in a form that is not read. It would be published as text, and a draft with it, so it is an error. The first line of `text`
+/// counts as 1. Two things are looked for in what the page begins with:
+/// - a line that makes the page a draft, whatever stands around it, because that is what must not be missed;
+/// - known keys and nothing but data between two lines such as `----`, or at least two keys before a line `---`. One key there is a heading of Markdown.
+priv fn misplaced(text: str) -> Option<Fault> {
+    let start = after_white_space(text, 0)
+    while text[start..].starts_with("<!--") { start = after_white_space(text, (text.find_from("-->", start) ?? return .None) + 3) }
+    let b: [u8] = text
+    let (end, next) = line_at(b, start)
+    let has_opening = is_like_fence(text[start..end].trim())
+    let json = if has_opening { after_white_space(text, next) } else { start }
+    if is_json(text, json) {
+        return .Some(Fault { line: 1 + breaks_before(b, json), text: "this is front matter in JSON, which is not read; expected YAML between two lines `---`, or TOML between two lines `+++`. For a text that begins with a brace, write `\\{`" })
+    }
+    let has_brace = text[start..].starts_with("{")
+    let known: Option<(u64, str)> = .None
+    let (keys, is_data, is_whole, has_begun, has_key): (u64, bool, bool, bool, bool) = (0, true, true, false, false)
+    let at = if has_opening { next } else { start }
+    while at < b.len() {
+        let (stop, after) = line_at(b, at)
+        let (from, row) = (at, text[at..stop].clone())
+        let inner = row.trim()
+        at = after
+        if inner.is_empty() {
+            // What begins with a brace ends with the paragraph.
+            if has_brace { break }
+            is_whole = false
+            continue
+        }
+        // An example of code can show front matter.
+        if inner.starts_with("```") || inner.starts_with("~~~") { break }
+        if if has_opening { is_like_fence(inner) } else { inner == "---" || inner == "+++" } {
+            if !has_begun { continue }
+            if known is .Some((place, key)) && is_data && (has_opening || (is_whole && keys > 1)) { return .Some(no_front_matter(b, place, key)) }
+            break
+        }
+        let is_indented = std.text.is_ascii_space(row.byte(0))
+        // Without a line before it, front matter begins with a key or with comments and a key. The message about JSON says to write `\\{` for text.
+        if !has_key && !has_opening && !has_brace && (inner.starts_with("\\") || !(inner.starts_with("#") || begins_like_key(inner))) { break }
+        if !inner.starts_with("#") { has_key = true }
+        let is_code = row.starts_with("    ") || row.starts_with("\t")
+        if (has_opening || has_brace || !is_code) && makes_draft(inner) { return .Some(no_front_matter(b, from, "draft")) }
+        let name = key_in(row)
+        if name.is_empty() {
+            if !(has_begun && (is_indented || row.starts_with("- "))) && !row.starts_with("#") { is_data = false }
+            is_whole = false
+        } else {
+            keys += 1
+            if known is .None && is_one_of(name, PAGE_KEYS) { known = .Some((from, name)) }
+        }
+        has_begun = true
+    }
+    .None
+}
+
+priv fn no_front_matter(text: [u8], place: u64, key: str) -> Fault {
+    Fault { line: 1 + breaks_before(text, place), text: "`$key` looks like front matter, but it would be published as text; expected a line `---` before and behind it for YAML, or `+++` for TOML, and nothing else before them. If it is text, start the page with other words, or with `***` for a horizontal line" }
+}
+
+/// A brace, and then a name in quotation marks with a colon.
+priv fn is_json(text: str, start: u64) -> bool {
+    if !text[start..].starts_with("{") { return false }
+    let name = after_white_space(text, start + 1)
+    if !text[name..].starts_with("\"") { return false }
+    let end = text.find_from("\"", name + 1) ?? return false
+    !text[name..end].contains("\n") && text[after_white_space(text, end + 1)..].starts_with(":")
+}
+
+/// `----`, `--`, `---yaml`, `- - -`, `;;;` and dashes that a word processor makes. `***` and `___` are horizontal lines and nothing else.
+priv fn is_like_fence(line: str) -> bool {
+    for start in ["--", "++", "- -", ";;;", "\u{2010}", "\u{2011}", "\u{2012}", "\u{2013}", "\u{2014}", "\u{2015}", "\u{2212}"] { if line.starts_with(start) { return true } }
+    false
+}
+
+/// The name in a line such as `draft: true`, `"draft": true` or `draft = true`, in small letters, or "".
+priv fn key_in(line: str) -> str {
+    let sign = std.text.find_byte_from(line, 0) { b => b == ':' || b == '=' } ?? return ""
+    if !ends_key(line, sign) { return "" }
+    let name = line[0..sign].trim_end()
+    for mark in ["\"", "'"] { if name.len() > 2 && name.starts_with(mark) && name.ends_with(mark) { name = name[1..name.len() - 1].clone(); break } }
+    for b in std.bytes.of_str(name) { if !std.text.is_ascii_alnum(b) && b != '_' && b != '-' && b != '.' { return "" } }
+    std.text.ascii_lower_str(name)
+}
+
+/// The same for a name in any letters, also with spaces.
+priv fn begins_like_key(line: str) -> bool {
+    let sign = std.text.find_byte_from(line, 0) { b => b == ':' || b == '=' } ?? return false
+    sign > 0 && ends_key(line, sign)
+}
+
+/// Whether the colon or equals sign at `sign` can end a key.
+priv fn ends_key(line: str, sign: u64) -> bool { line.byte(sign) == '=' || sign + 1 == line.len() || std.text.is_ascii_space(line.byte(sign + 1)) }
+
+/// Whether the line says `draft: true` in any form: with `=`, quotation marks or another yes, also beside other keys in braces. "Draft: yes, it is one" does not.
+priv fn makes_draft(line: str) -> bool {
+    let small = std.text.ascii_lower_str(line)
+    let from: u64 = 0
+    loop {
+        let at = small.find_from("draft", from) ?? return false
+        from = at + 5
+        let before = small[0..at].trim_end()
+        for mark in ["\"", "'"] { if before.ends_with(mark) { before = before[0..before.len() - 1].trim_end(); break } }
+        if !(before.is_empty() || before.ends_with("{") || before.ends_with(",")) { continue }
+        let rest = small[from..].clone()
+        for mark in ["\"", "'"] { if rest.starts_with(mark) { rest = rest[1..].clone(); break } }
+        rest = rest.trim()
+        if !rest.starts_with(":") && !rest.starts_with("=") { continue }
+        rest = rest[1..].trim()
+        for mark in ["\"", "'"] { if rest.starts_with(mark) { rest = rest[1..].clone(); break } }
+        for word in ["true", "yes", "on"] {
+            if !rest.starts_with(word) { continue }
+            let last = rest[word.len()..].clone()
+            for mark in ["\"", "'"] { if last.starts_with(mark) { last = last[1..].clone(); break } }
+            last = last.trim()
+            if last.is_empty() || last.starts_with("}") || last.starts_with("#") || last == "," || (last.starts_with(",") && (last.contains(":") || last.contains("=") || last.contains("}"))) { return true }
+        }
+    }
 }
 
 priv fn use_field(mut front: Front, file: str, f: Field, mut messages: Vec<bloodbinder.Message>) fails { Fault } {

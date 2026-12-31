@@ -88,6 +88,8 @@ pub struct Settings {
     /// The theme file's path in the source folder, or empty.
     pub theme: str = "",
     pub params: Vec<Entry> = [],
+    /// The keys of the table `params.words` with their lines, as far as these are known.
+    pub word_lines: Vec<(str, u64)> = [],
 }
 
 pub struct Site {
@@ -101,7 +103,14 @@ pub struct Site {
     /// Paths of the files in the folders `templates`, `grammars` and `extensions`, which are used and not published.
     pub parts: Vec<str>,
     pub drafts_left_out: u64,
+    /// What is not published because of a draft, for messages about links that lead there.
+    pub left_out: Vec<LeftOut> = [],
 }
+
+/// A page or another file that belongs to a draft. `file` and `address` are as those of a page or file that is published, and `draft` is the file that is marked
+/// as one: `file` itself, or the page of a folder around it. For a folder without a page of its own, which holds only drafts, it is the first of them. `template` is
+/// the one that the front matter of a page names, or empty.
+pub struct LeftOut { pub file: str, pub address: str, pub draft: str, pub is_page: bool, pub template: str = "" }
 
 /// The path in the output folder of what is published at `address`.
 pub fn output_path(address: str) -> str {

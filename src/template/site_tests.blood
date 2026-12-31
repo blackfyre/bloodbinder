@@ -202,7 +202,7 @@ test "a template for one kind of page or for one page alone" {
 test "a template that front matter names and nobody has" {
     let files = [("index.md", "# Start"), ("b.md", "---\ntitle: B\ntemplate: wid.html\n---\n"), ("c.md", "+++\n\ntemplate = 'wide'\n+++\n"), ("templates/wide.html", ""), ("templates/note.txt", "{{")]
     assert page_of_site(files, "b.md")? ==
-        "b.md:3: error: `template` is \"wid.html\", but there is no file templates/wid.html and no built-in template of this name; the nearest known name is `wide.html`\nc.md:3: error: `template` is \"wide\", but there is no file templates/wide and no built-in template of this name; the nearest known name is `wide.html`\n"
+        "b.md:3: error: `template` is \"wid.html\", but there is no file templates/wid.html and no built-in template of this name; the nearest known name is `wide.html`\nc.md:3: error: `template` is \"wide\", but the name of a template ends with `.html`; expected `wide.html`\n"
 }
 
 test "a mistake in a template is reported once, with the first page and the number of others" {

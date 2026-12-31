@@ -174,3 +174,101 @@ test "names that are there twice, wherever they stand" {
     assert said("---\nparams:\n  size: 2\nsize: 1\n---\n").contains("a.md:4: error: `size` is there twice")
     assert said("---\na: 1\nb: 1\n\"\\u0061\": 2\n---\n").starts_with("a.md:4: error: the front matter cannot be read: ")
 }
+
+test "a text that needs quotation marks" {
+    let cases: Vec<(str, str)> = [
+        ("---\ntitle: Saws: a guide\n---\n", "A text with a colon and a space behind it needs quotation marks: `title: \"Saws: a guide\"`"),
+        ("---\nweight: 1\nparams:\n  say: a \"b\": c # note\n---\n", "A text with a colon and a space behind it needs quotation marks: `say: 'a \"b\": c'`"),
+        ("---\ntitle: Saws:\n---\n", "A text with a colon at its end needs quotation marks: `title: \"Saws:\"`"), ("---\ntitle: @home\n---\n", "A text that starts with `@` needs quotation marks: `title: \"@home\"`"),
+        ("---\ntitle: `ls` and more\n---\n", "A text that starts with a backtick needs quotation marks: `title: \"`ls` and more\"`"), ("---\ntitle: *Dune*, a review\n---\n", "A text that starts with `*` needs quotation marks: `title: \"*Dune*, a review\"`"),
+        ("---\ntitle: A: ${"long ".repeat(20)}\n---\n", "A text with a colon and a space behind it needs quotation marks"),
+        ("+++\ntitle = Saws\n+++\n", "A text needs quotation marks: `title = \"Saws\"`"), ("+++\ntitle = 10 tips # x\n+++\n", "A text needs quotation marks: `title = \"10 tips\"`"),
+        ("+++\nweight = 1\n[params]\nauthor = Élodie\n+++\n", "A text needs quotation marks: `author = \"Élodie\"`"), ("+++\ntitle = \u{201C}Saws\u{201D}\n+++\n", "A text needs quotation marks: `title = \"Saws\"`"),
+        ("+++\ntitle = C:\\x\n+++\n", "A text needs quotation marks: `title = 'C:\\x'`"),
+    ]
+    for (text, hint) in cases {
+        let got = said(text)
+        assert got.starts_with("a.md:") && got.contains("this is not valid ") && got.ends_with(". $hint\n") && got.lines().len() == 1
+        // What the message shows is right.
+        if hint.contains(": `") {
+            let row = hint[(hint.find(": `") ?? 0) + 3..hint.len() - 1].clone()
+            assert !said(if text.starts_with("---") { "---\n$row\n---\n" } else { "+++\n$row\n+++\n" }).contains("error")
+        }
+    }
+    // Quotation marks would not solve these, or it cannot be told.
+    for text in ["title: [a: b", "title: \"a\" b", "title: 'it's'", "title: *a", "date: 1: 2", "draft: a: b", "title: {a: b} c", "title: | a: b", "title: a: b\nx: [", "title: \"a: b", "- a: b: c", "title: a \"b's\": c"] {
+        let got = said("---\n$text\n---\n")
+        assert got.contains("error: ") && (text.ends_with("[") || !got.contains("quotation"))
+    }
+    for text in ["title =", "title = \"a\" b", "draft = yes", "weight = ten", "date = 31 December", "x = True", "x = no", "x = 1.2.3", "x = [a]", "x = {a = b}", "title Saws", "title: Saws", "x = a \"b's\" c"] {
+        let got = said("+++\n$text\n+++\n")
+        assert got.contains("error: ") && !got.contains("quotation")
+    }
+}
+
+/// Whether a file with this text is a draft, gives an error, or is published.
+priv fn fate(text: str) -> str {
+    let messages: Vec<bloodbinder.Message> = []
+    let front = read_front("a.md", text, mut messages)
+    if bloodbinder.has_errors(messages) { "error" } else if front.draft { "draft" } else { "published" }
+}
+
+test "white space before front matter is skipped, and lines stay those of the file" {
+    for before in ["\n", "\n\n\n", " ", "\t", "\r\n", " \r\n\t\n  ", "\u{FEFF}", "\u{FEFF}\n", "\u{FEFF} \u{FEFF}", "\n\u{A0}\u{200B}", "\u{2009}", "\u{200E}\u{2060}\u{AD}"] {
+        assert fate("${before}---\ndraft: true\n---\nsecret\n") == "draft" && fate("${before}+++\ndraft = true\n+++\nsecret\n") == "draft"
+        let messages: Vec<bloodbinder.Message> = []
+        let front = read_front("a.md", "${before}---\ntitle: T\nsize: 1\n---\nText\n", mut messages)
+        let line = 3 + before.count("\n")
+        assert lines(messages).starts_with("a.md:$line: warning: unknown key `size`") && front.title == "T" && front.body == "Text\n" && front.body_line == line + 2
+        assert said("${before}+++\nx\n+++\n").starts_with("a.md:${line - 1}: error: ") && said("${before}---\ntitle: T\n").starts_with("a.md:${line - 2}: error: the front matter starts with")
+    }
+    // Without front matter the text stays as it is.
+    let none: Vec<bloodbinder.Message> = []
+    let plain = read_front("a.md", "\n\n    code\n", mut none)
+    assert plain.body == "\n\n    code\n" && plain.body_line == 1 && none.is_empty()
+}
+
+test "front matter in JSON is an error" {
+    for text in ["{\n  \"draft\": true\n}\nsecret\n", "{\"draft\": true}\nsecret\n", "\n { \"title\" : \"T\",\n\"draft\": true }\n", "\u{FEFF}{\r\n\t\"author\": \"Ann\"\r\n}\r\n", "<!-- a -->\n{\n\"a\": 1}"] {
+        assert said(text).contains(": error: this is front matter in JSON, which is not read; expected YAML between two lines `---`, or TOML between two lines `+++`") && said(text).lines().len() == 1
+    }
+    assert said("\n\n{\n\"draft\": true}").starts_with("a.md:3: error: ")
+    for text in ["{", "{}", "{ a brace }\n", "{\n\nText", "{{ page.title }}", "{% if x %}", "{\"quoted\" words}\n", "{#id}\nText", "\\{\"draft\": true}", "\\{\"title\": \"T\", \"draft\": true}\n", "{\"a\nb\": 1}", "Text\n\n{\"draft\": true}\n"] { assert said(text) == "" }
+}
+
+/// Each form in which somebody can write a draft: it is read or it is an error.
+test "no form of front matter publishes a draft in silence" {
+    for text in [
+        // The first line.
+        "---  \ndraft: true\n---\n", "---\t\ndraft: true\n---\n", "+++ \ndraft = true\n+++ \n", "---\r\ndraft: true\r\n---\r\n", "---\rdraft: true\r---\rsecret", "\r---\rdraft: true\r---\r\nsecret\n", "+++\rdraft = true\r+++\rsecret",
+        // The last line.
+        "---\ndraft: true\n---", "---\ndraft: true\n---  \nsecret",
+    ] { assert "$text ${fate(text)}" == "$text draft" }
+    for text in [
+        "----\ndraft: true\n----\nsecret", "-----\ndraft: true\n---\nsecret", "--\ndraft: true\n--\nsecret", "++++\ndraft = true\n++++\n", "---\u{A0}\ndraft: true\n---\n", "\u{2014}\ndraft: true\n\u{2014}\n", "\u{2014}-\ntitle: T\n\ndraft: true\n---\n",
+        "---yaml\ndraft: true\n---\n", "--- # front\ndraft: true\n---\n", ";;;\n\"draft\": true\n;;;\n", "- - -\ndraft: true\n- - -\n", "----\n# note\nauthor: Ann\ntags:\n  - a\n- b\ndraft: true\n----\nsecret", "----\ndraft: true\n\nsecret",
+        // Without a first or a last line, and with another one than the first.
+        "draft: true\n---\nsecret", "title: T\nauthor: Ann\n\ndraft: true\n---\nsecret", "draft = true\n+++\nsecret", "draft: true\n\nsecret", "Title: T\nDraft: yes\n\nsecret", "draft: true # not yet\nsecret", "----\ndraft: \"true\"\nsecret", "{draft: true}\n\nsecret",
+        "---\ndraft: true\nsecret\n", "---\ndraft: true\n----\nsecret\n", "---\ndraft: true\n ---\nsecret\n", "---\ndraft: true\n+++\nsecret\n", "+++\ndraft = true\n---\nsecret\n", "---\ndraft: true\n...\nsecret\n", "---\ndraft: true\n...\nsecret\n\n---\n\nmore\n",
+        // Other data around the key.
+        "---json\n{\n  \"draft\": true\n}\n---\n", ";;;\n{\n\"title\": \"T\",\n\"draft\": true\n}\n;;;\n", "----\ntitle: T\nszerz\u{151}: Ann\ndraft: true\n----\nsecret", "---yaml\ntitle: T\nmy key: 1\ndraft: true\n---\n", "szerz\u{151}: Ann\ndraft: true\n---\nsecret",
+        "++++\ntags = [\n\"a\",\n]\ndraft = true\n++++\n", "{\n  draft: true\n}\nsecret", "{\n 'draft': true,\n 'a': 1\n}\n", "{ title: \"T\", draft: true }\nsecret", "{draft: true, title: \"T\"}\nsecret", "  ----\n  draft: true\n  ----\nsecret", "    ----\n    draft: true\n", "  title: T\n  draft: true\n---\nsecret", "title: T\n\ndraft: true\n\nsecret",
+        "# note\ndraft: true\n---\nsecret", "# Title\n\ndraft: true\n\nsecret", "----\nsome words\n\ndraft: true\n", "----\n\n----\ndraft: true\n---\n",
+        // Behind something else.
+        "<!-- note -->\n---\ndraft: true\n---\nsecret", "---\n---\ndraft: true\n---\nsecret", "---\n---\n---\ndraft: true\n---\nsecret",
+    ] { assert "$text ${fate(text)}" == "$text error" }
+    assert said("\n----\ntitle: T\n----\n") == "a.md:3: error: `title` looks like front matter, but it would be published as text; expected a line `---` before and behind it for YAML, or `+++` for TOML, and nothing else before them. If it is text, start the page with other words, or with `***` for a horizontal line\n"
+    assert said("---\n---\ndraft: true\n---\n").starts_with("a.md:3: error: `draft` looks like")
+    assert said("title: T\nauthor: Ann\n---\nText").starts_with("a.md:1: error: `title` looks like") && said("---json\n{\"title\": \"T\"}\n---\n").starts_with("a.md:2: error: this is front matter in JSON")
+    assert said("+++\n[params]\nurl = 'https://x.org'\ndraft = false\n+++\n").lines().len() == 1
+    assert said("+++\n[params]\nauthor = 'Ann'\ndraft = true\n+++\n").starts_with("a.md:4: warning: `draft` is below `[params]`, so it is a key of your own and not the key `draft`; expected the key above the line `[params]`.")
+}
+
+test "text that only resembles front matter stays text" {
+    for text in [
+        "----\nText\n", "----\n\nText with a colon: here\n\n----\n", "--\n", "-- a\n", "- - -\n\n# Title\n", "***\n\ndate: 3 May\n", "***\ntitle: T\n***\n", "Title: a story\n\nText\n", "Note: this\n---\nText\n", "Title: a story\n==============\n", "Title: a story\n--------------\n",
+        "Date: 3 May\nand more words\n---\n", "\u{2014} said Ann\nurl: no\nmore\n", "```yaml\n---\ndraft: true\n---\n```\n", "# Title\n\nText\n\ndraft: true\n", "# Title\n\n## Part\n\n1. One\n   draft: true\n", "Text\n---\ndraft: true\n---\n", "- draft: true\n", "a: b\n\nc", "<!-- draft: true",
+        "----\n# Title\n\ntitle: T\n", "Drafts: true\n\nText", "Date: 3 May 2026\n\n# Minutes\n\n- One\n- Two\n\n---\n\nMore", "Date: 3 May 2026\n\n---\n\nText", "Description: what it does\n---\nText", "Note: see\n\n```\ndraft: true\n```\n", "Note: see\n\n    draft: true\n",
+        "The draft: true or not\n", "url: x\ntext\n---\n", "Draft: version one\n\nText", "Draft: yes, it is one\n", "----\nDate: 3 May\nDear Ann,\n",
+    ] { assert "$text ${said(text)}" == "$text " }
+}

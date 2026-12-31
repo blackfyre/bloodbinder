@@ -132,3 +132,11 @@ Every word that the built-in templates write SHALL be replaceable in the setting
 #### Scenario: One word replaced
 - **WHEN** the configuration has only `contents = "Tartalom"` under `[params.words]`
 - **THEN** the table of contents has this title, and the other words are English
+
+#### Scenario: Misspelt word
+- **WHEN** the configuration has `contens = "Tartalom"` under `[params.words]`
+- **THEN** the build gives a warning with the file and the line, and names the words that there are
+
+#### Scenario: Words of a site's own templates
+- **WHEN** a template of the site has the name of that key in it, or reads words in another way than by name, such as in a loop
+- **THEN** no warning is given

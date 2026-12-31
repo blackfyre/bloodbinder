@@ -34,7 +34,7 @@ priv struct Made { priv to: str, priv files: Vec<output.File>, priv pages: u64, 
 
 /// All files of the site. Each step runs only when those before it gave what it needs, and reports everything that it finds.
 priv fn make(folder: str, options: content.Options, shipped: [highlight.Listed], mut messages: Vec<Message>) -> Option<Made> needs { std.sys.Fs } {
-    let reading = content.read(folder, options)
+    let reading = content.read(folder, content.Options { other_folder: "bloodbinder build FOLDER", ..options.clone() })
     for m in reading.messages { messages.push(m.clone()) }
     let site = reading.site?
     let colours = colours.load(folder, site, shipped)

@@ -58,7 +58,7 @@ test "links to files of the site" {
 test "broken links name the file, the line and the target" {
     let cases: Vec<(str, str)> = [
         ("../guide/none.md", "the link to \"../guide/none.md\" leads nowhere: the site publishes nothing from guide/none.md"),
-        ("../wip.md", "the link to \"../wip.md\" leads nowhere: the site publishes nothing from wip.md"),
+        ("../wip.md", "the link to \"../wip.md\" leads to a draft, which is left out"),
         ("../../x.md", "the link to \"../../x.md\" leads nowhere: it leads out of the source folder"),
         ("../plain/", "the link to \"../plain/\" leads nowhere: the site publishes nothing from plain"),
         ("../bloodbinder.toml", "the link to \"../bloodbinder.toml\" leads nowhere: the site publishes nothing from bloodbinder.toml"),
