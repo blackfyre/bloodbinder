@@ -95,8 +95,22 @@ Nobody else has a way in: the program opens no network connection and is no serv
 | The settings name another output folder than before, and the old one, with pages removed since, is published as content | The lists of own files name the folders that earlier builds wrote to. They are never content, and a warning names other files in them | `src/content_tests.blood`: "a folder that an earlier build wrote to is never content", "a folder that an earlier build wrote to stays out when a folder above it becomes a link", "other files in a folder that an earlier build wrote to are named, with the way to use it for content", "a list of written files that cannot be used is an error" | Covered |
 | The same with an old output folder that is behind a link now, and in which another tool changed every file | Nothing: such a folder is known by a file that is still as a build wrote it | None | Open |
 | The same with an old output folder that was renamed, or that came to this computer without `.bloodbinder/` | Nothing: such a folder is not known. The documentation says to remove it | None | Open |
-| A file that was not meant for readers is published | Files and folders whose names begin with a dot are left out, and so are templates, grammars and extensions | `src/content_tests.blood`: "other files are copied to the same path, and names with a dot are ignored", "templates, grammars, extensions and the theme file are used and not copied" | Covered for these |
+| A file that was not meant for readers is published | Files and folders whose names begin with a dot are left out, except `.well-known` and `.nojekyll` directly in the source folder, and so are templates, grammars and extensions | `src/content_tests.blood`: "other files are copied to the same path, and names with a dot are ignored", "of the names with a dot, .well-known and .nojekyll in the source folder itself are published", "links from and to the published names with a dot", "templates, grammars, extensions and the theme file are used and not copied" | Covered for these |
+| A Markdown file in `.well-known` is published as it is, also with `draft: true` | Nothing: what is in this folder is public by its standard, and no page is made of it | The same test shows that it is copied | Accepted: the documentation says so |
 | Any other file in the source folder is published, also an HTML or SVG file with scripts | Nothing | The same test shows that they are copied | Accepted: everything in the source folder is published, as the documentation says |
+
+## Pictures
+
+The program reads the size of each picture file of a site from the file's head. It decodes no pixel. Readers' browsers decode the pictures; that is not covered here.
+
+| What happens, and who could cause it | What prevents it | Test or check | State |
+|---|---|---|---|
+| A picture file states lengths, places or numbers that make the program crash or read elsewhere | Each place is compared with the length of the file before it is read; numbers have 64 bits and come from at most 4 bytes | `src/picture_tests.blood`: "files that are clearly broken say why", "hostile files end soon, and Exif data that lead elsewhere turn nothing", "random damage never ends the program, and a size is one that HTML can hold" | Covered |
+| A picture file makes the program read for ever or fill the memory | At most 256 KB of each file are read, and no length in a file is the size of memory. The number of files has no limit | `src/picture_tests.blood`: "hostile files end soon, and Exif data that lead elsewhere turn nothing", "SVG with a size of its own" | Covered |
+| An SVG file reads other files or repeats itself through entities | Only the attributes of the first element are read. No entity is replaced and no address is followed | `src/picture_tests.blood`: "SVG with a size of its own" | Covered |
+| A picture file writes something else than a number into the page | Only numbers from 1 to 2147483647 are written | `src/picture_tests.blood`: "random damage never ends the program, and a size is one that HTML can hold" | Covered |
+| A sound picture is called broken, and a strict build fails | Only files that no browser could show are called so | `src/picture_tests.blood`: "files that a browser may still show are not called broken", "a GIF file whose first picture is larger than the file says has no known size" | Covered for these |
+| A file states a false size, and the page has a hole or a picture with another shape until it arrives | Nothing: the pixels are not read | None | Accepted: only the look of the page suffers |
 
 ## Writing and removing files in the output folder
 
@@ -151,8 +165,10 @@ simulated in these tests.
 | A pull request from a stranger runs its own code in `check` | It runs on GitHub's computer with a token that can only read, and no secret is used. No cache is kept, so it leaves nothing for a later run | Check `workflow`; `tools/test-tools.sh` gives more rights in two ways | Covered for a mistake. A pull request that changes the check too is noticed only by who reads it |
 | A pull request can be merged although a check failed or did not run: GitHub takes a skipped job for one that passed | The job `check` runs always, waits for all others and fails unless each of them passed | Check `workflow` compares the whole file with an expected text, and the lists in it with the parts and groups that there are; `tools/test-tools.sh` makes ten such mistakes | Covered for a mistake, as above |
 | Somebody runs the checks on a stranger's branch on their own computer: `./dev` and `tools/` of that branch run there, outside the container | Nothing | None | Accepted: this is so for the scripts of any project. Read the branch first, or let GitHub run it |
+| The build of the documentation changes the repository, or publishes something else in its place | The job that runs our code can only read. The one that can publish runs only GitHub's action. It starts for a published release, and by hand on main | None: a property of the file `.github/workflows/pages.yml` | Open |
 | An action that we use is replaced | It is pinned by its commit | None: nothing fails when somebody adds one without a commit | Open |
 | Somebody changes main without the checks | GitHub asks for a pull request and a passed `check`, and refuses to rewrite or delete main | None: a setting of the repository, read on 31 December 2026 | Open |
+| Text of a page of the documentation runs as a command: the check `docs` runs the commands of two pages | They run only in containers without a network, which can write only to folders made for the check. File names on a page cannot lead out of them, and links are refused | `tools/test-tools.sh`: "the documentation is not read through a link", and the case of the part `docs` whose quick start leaves a link in the finished site. None for the rest | Open |
 
 ## The daily trial of an unreviewed compiler
 
@@ -174,11 +190,11 @@ The workflow `blood-newest` downloads the newest Blood release and runs it befor
 
 Nothing is released yet. The specification
 [`release-package`](../openspec/changes/folder-to-site/specs/release-package/spec.md) asks for a SHA-256 checksum and for trials in bare images;
-`tools/release.sh` makes these files and `tools/check-release.sh` tries them. The quick start of task 7.3 is missing.
+`tools/release.sh` makes these files, `tools/check-release.sh` tries them, and `tools/docs.sh` follows the quick start with them.
 
 | What happens, and who could cause it | What prevents it | Test or check | State |
 |---|---|---|---|
-| A download is damaged | A checksum | None yet | Open |
+| A download is damaged | A checksum, which the quick start compares | Check `docs` runs that command with the files of the release. None with a damaged download | Open |
 | Somebody replaces the program and the checksum beside it | Nothing: a checksum in the same place does not show where a file comes from | None | Open |
 | The program differs from what its source gives | Nothing planned: the specification asks for equal bytes of sites, not of the program | None | Open |
 | Licences of what the program contains are missing | The command `licences` prints them, from copies in the repository | `src/build_tests.blood`: "help, version and licences"; checks `grammars` and `licences` for the copies, `release` for the list of parts | Covered, except that the text for the start files of GCC is only named |

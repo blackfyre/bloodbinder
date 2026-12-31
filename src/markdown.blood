@@ -14,7 +14,7 @@ pub struct Rendered { pub content: pages.Content, pub messages: Vec<bloodbinder.
 pub fn render(body: str, file: str, first_line: u64, options: Options) -> Rendered {
     let d = draft(body, file, first_line, options)
     let links = std.mem.take(mut d.links)
-    fill_links(mut d.content) { k => encoded_address(links[k].address) }
+    fill_links(mut d.content) { kind, k => if kind == 'S' { "" } else { escaped(encoded_address(links[k].address)) } }
     bloodbinder.sort_messages(mut d.messages)
     let Draft { content, messages, .. } = move d
     Rendered { content, messages }
@@ -38,10 +38,14 @@ pub fn render_site(site: pages.Site, move library: highlight.Library) -> Texts {
     let index = index_of(site)
     let contents: Vec<pages.Content> = []
     let messages: Vec<bloodbinder.Message> = []
+    let broken = Set.new<str>()
     for i in 0..drafts.len() {
         for m in drafts[i].messages { messages.push(m.clone()) }
         let content = drafts[i].content.clone()
-        fill_links(mut content) { k => url_of(site, index, drafts, i, drafts[i].links[k], mut messages) }
+        fill_links(mut content) { kind, k =>
+            let link = drafts[i].links[k]
+            if kind == 'S' { size_attributes(index, folder_of(site.pages[i].file), link, mut broken, mut messages) } else { escaped(url_of(site, index, drafts, i, link, mut messages)) }
+        }
         colour(mut content, site.pages[i].file, mut library, mut messages)
         contents.push(move content)
     }

@@ -1,3 +1,7 @@
+---
+description: Tables, alerts, attributes, code, footnotes, images and links.
+weight: 3
+---
 # Markdown
 
 Pages are written in Markdown: [CommonMark 0.31.2](https://spec.commonmark.org/0.31.2/) with the additions on this page. Where our result
@@ -5,7 +9,7 @@ differs from CommonMark on purpose, [this list](https://github.com/blackfyre/blo
 reason.
 
 > [!NOTE]
-> Each example below is rendered by a test and has to give the HTML that is shown.
+> Behind each example is the HTML that it gives. You do not need it to write pages. It helps with templates and styles of your own.
 
 ## Tables, strikethrough, tasks and addresses
 
@@ -106,7 +110,7 @@ See ![a saw](saw.jpg){width=300} here.
 <li>Gloves</li>
 <li>Glasses</li>
 </ul>
-<p>See <img src="/guide/saw.jpg" alt="a saw" width="300"> here.</p>
+<p>See <img src="/guide/saw.jpg" alt="a saw" width="300" height="150"> here.</p>
 ```
 
 These attributes are possible:
@@ -155,14 +159,13 @@ Each line is an element of its own, whatever the language is:
 
 ```html
 <div class="code"><p class="code-file">saw.json</p><pre tabindex="0"><code class="language-json"><span class="line">{
-</span><strong class="line marked">  <span class="tok-keyword">&quot;teeth&quot;</span>: <span class="tok-number">24</span>
+</span><strong class="line marked">  <span class="tok-keyword">&#34;teeth&#34;</span>: <span class="tok-number">24</span>
 </strong><span class="line">}
 </span></code></pre></div>
 ```
 
 - **The language** can be the name of a grammar, one of its short names such as `js`, or the end of a file name such as `yml`. Capitals do not count.
-  [This page](https://github.com/blackfyre/bloodbinder/blob/main/packages/grammars/README.md) lists the languages that come with the program. A file in the
-  folder `grammars` [adds or replaces one](content.md#grammars).
+  The [list of languages](languages.md) has the names. A file in the folder `grammars` [adds or replaces one](highlighting.md#a-language-of-your-own).
 - **Without a language, or with `text`,** code has no colours.
 - **A marked line** is a `<strong>`. The built-in style shows a bar beside it, also when the line is empty and when the reader's own colours replace those of
   the page. Copying takes only the code.
@@ -225,8 +228,16 @@ An image that is alone in its paragraph is written without the paragraph around 
 ```
 
 ```html
-<img src="/guide/saw.jpg" alt="A saw">
+<img src="/guide/saw.jpg" alt="A saw" width="600" height="300">
 ```
+
+- **The width and height are those of the picture**, so that a browser keeps its place free and the text does not jump when the picture arrives. They are read
+  from PNG, JPEG, GIF and WebP files, and from SVG files that state both in a unit that does not depend on the page. A JPEG or PNG
+  picture that lies on its side counts as it is shown. A resolution in the Exif data, by which some browsers show a picture smaller, is not taken into account.
+- **A width or height of your own** stays. When it is a number of pixels, the other one is added, so that the picture keeps its shape.
+- **No size** is added to a picture on another server, to one with `#` in its address, or in raw HTML.
+- **A file that is clearly broken**, such as an empty one, gives a warning.
+- **A style sheet of your own** needs `height: auto` for `img` when it limits the width, as the built-in one does. Otherwise the picture loses its shape.
 
 ## Links
 

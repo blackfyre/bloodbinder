@@ -50,7 +50,7 @@ flowchart LR
   output --> public[(Output folder)]
 ```
 
-- `content` reads the source folder and hands pages to `markdown`.
+- `content` reads the source folder and hands pages to `markdown`. Its helper `picture` reads the sizes of pictures.
 - `markdown` sends each code block to `packages/highlight`; both give their results to `pages`.
 - `template` turns `pages` into HTML, with the built-in templates or the site's own.
 - The built-in files supply templates to `template`, and grammars and the theme to `packages/highlight`.
@@ -150,6 +150,11 @@ templates run. A template for code therefore cannot use the content of a page.
 
 ### 5. Markdown through `md`, with our own renderer
 
+**Sizes of pictures** are read by a module of our own, `picture`, for `content`. Blood's own package `image` would add no foreign code, but it works on a file that is
+in memory, and for WebP on the whole of it; it does not read the orientation of a JPEG picture, and it does not know SVG. The numbers stand in the first bytes of a file, at places that the
+formats fix, so that a few functions are enough and no pixel is ever decoded. `picture` reads at most 256 KB of each file, in small pieces at the places it needs, and gives a size,
+"unknown" or "broken". The price is that a new format needs code here.
+
 As in the trial: `md` gives events, `markdown` adds attributes and footnotes and writes HTML. Limits of the trial that this change
 removes: footnotes with several paragraphs, attributes on lists, tables, quotes and images, and images without a paragraph around.
 
@@ -222,6 +227,9 @@ tried. Building from source stays possible with `./dev`.
 names no user: Podman without root maps root in the container to the user who started it, and Docker gets `--user`. A user in the image would own the output
 under a number that is nobody's. The list of parts (SPDX) is made from the lock file and the list of grammars, and a check compares it with what the program itself
 shows. `docs/releases.md` has the details.
+
+The documentation goes to GitHub Pages when a release is published, so what readers see belongs to a program that they can download. The workflow `pages` builds
+it from the commit of the release in a job that can only read; a second job, which runs none of our code, has the rights to publish.
 
 ### 9. How Blood's releases are followed
 
@@ -344,5 +352,4 @@ Nothing exists to migrate. A release is a tag; going back means downloading the 
 
 ## Open Questions
 
-- Where the documentation site is hosted. Until that is decided it is built and checked but not published.
 - Whether a macOS program is offered. Blood supports it; nobody has tried ours there.

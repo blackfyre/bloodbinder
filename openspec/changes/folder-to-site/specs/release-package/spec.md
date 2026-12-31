@@ -36,6 +36,10 @@ The project's documentation site SHALL be built by the program from the same com
 - **WHEN** a documentation page has a broken link
 - **THEN** the project's checks fail
 
+#### Scenario: Published with a release
+- **WHEN** a release is published
+- **THEN** the documentation of the same commit is published at the `base_url` in its settings, and nothing is published for a commit without a release unless the maintainer starts it
+
 ### Requirement: Honest status
 The documentation SHALL list what the present version does and does not do, and SHALL state that it depends on a pre-alpha language.
 

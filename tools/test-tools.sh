@@ -5,7 +5,7 @@
 # shellcheck disable=SC2059,SC2329 # the text to print holds the line breaks; functions are called by name
 set -eu
 # Each group with the number of its cases, written down so that a case that never ran is noticed.
-groups='sources:28 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:7 trial:36 versions:4'
+groups='sources:28 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 docs:10 trial:36 versions:4'
 names=$(for group in $groups; do printf '%s ' "${group%:*}"; done)
 [ "${1:-}" != --list ] || { echo "$names"; exit 0; }
 # shellcheck disable=SC2086 # one word per group
@@ -212,6 +212,7 @@ runs look && {
   mistake look 'the page scrolls sideways' "sed -i 's/^pre { overflow-x: auto }/pre { overflow: visible }/' built-in/style/style.css && tools/built-in.pl"
   mistake look '#page:text leads nowhere' "sed -i 's/<main id=\"page:text\">/<main>/' built-in/templates/base.html && tools/built-in.pl"
   mistake look 'expected a bar beside each marked line' "sed -i 's/border-inline-start: .3125rem solid; font/font/' built-in/style/style.css && tools/built-in.pl"
+  mistake look 'own.css: --link is' "sed -i 's/href=\"{{ site.base_path }}own.css\"/href=\"{{ site.style }}\"/' docs/site/look.md"
   mistake look 'a request for the script http://other.example/x.js' "sed -i 's|^|<script src=\"http://other.example/x.js\"></script>|' built-in/templates/head.html && tools/built-in.pl"
 } > "$work/look.out" &
 runs trial && {
@@ -295,6 +296,20 @@ END
   expect 'the documentation site is not made through a link' 1 'expected folders and files, without links' env BLOODBINDER_ROOT="$copy" "$root/tools/site.sh" "$root/docs/site"
   wait
 } > "$work/versions.out" &
+runs docs && {
+  mistake docs 'FAIL  the quick start' "sed -i 's/\"--out\"/\"--into\"/g' src/main.blood"
+  mistake docs 'build has no option --output' "sed -i 's/ --out site/ --output site/' docs/site/quick-start.md"
+  mistake docs 'the release has no file bloodbinder-linux' "sed -i '/^curl /s/bloodbinder-linux-x86_64/bloodbinder-linux/' docs/site/quick-start.md"
+  mistake docs 'expected from the page:' "sed -i 's/^3 pages in/4 pages in/' docs/site/quick-start.md"
+  mistake docs 'FAIL  its server' "sed -i '/^python3 /s/ site$/ notes/' docs/site/quick-start.md"
+  mistake docs 'FAIL  the commands to publish' "sed -i 's/--orphan -b pages/--orphan -b page/' docs/site/publish.md"
+  mistake docs 'expected 4 blocks of commands' "printf '\n\140\140\140sh\nbloodbinder build --nosuch\n\140\140\140\n' >> docs/site/publish.md"
+  # docs/threats.md names these two cases.
+  mistake docs 'expected folders and files, without links' "sed -i '/^.\/bloodbinder build notes --out site$/s/$/ \&\& ln -s \/etc\/hostname site\/name.txt/' docs/site/quick-start.md"
+  copy="$work/docs-link"; fresh "$copy"; mkdir -p "$copy/out"; cp -r "$work/docs/out/release" "$copy/out"; ln -s /etc/hostname "$copy/docs/site/name.txt"
+  expect 'the documentation is not read through a link' 1 'docs/site: expected folders and files, without links' env BLOODBINDER_ROOT="$copy" "$root/tools/docs.sh"
+  mistake docs 'leads nowhere' "echo '[x](nosuch.md)' >> docs/site/status.md"
+} > "$work/docs.out" &
 wait
 failed=0
 for group in $groups; do

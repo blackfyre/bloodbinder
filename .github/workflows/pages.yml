@@ -1,0 +1,49 @@
+# Publishes the documentation in docs/site at the address in its settings, with GitHub Pages. It starts when a release is published, and by hand on main.
+# docs/releases.md says what has to be set in the repository before the first time.
+name: pages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+
+# One after the other. A run that is publishing is not ended in the middle.
+concurrency:
+  group: pages
+
+jobs:
+  # Everything that runs code of the project runs here, and can only read.
+  build:
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the program
+        run: tools/release.sh
+      - name: Build the documentation with it, and follow the quick start
+        run: tools/docs.sh
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: out/docs/bloodbinder
+
+  # This job can publish, so it runs nothing but GitHub's action.
+  publish:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

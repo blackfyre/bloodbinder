@@ -12,8 +12,8 @@ priv struct Index {
     priv folders: Map<str, Goal>,
     /// By address, with and without a slash at the end.
     priv addresses: Map<str, Goal>,
-    /// The addresses of the files that are no pages, as links write them.
-    priv urls: Vec<str>,
+    /// The files that are no pages. The address of one can also be that of the folder that it answers for.
+    priv others: Vec<pages.File>,
     /// The Markdown file of a path that an author could have meant: in small letters, with and without its extension.
     priv similar: Map<str, str>,
 }
@@ -28,7 +28,7 @@ priv fn insert(mut map: Map<str, Goal>, name: str, goal: Goal) {
 }
 
 priv fn index_of(site: pages.Site) -> Index {
-    let index = Index { files: Map.new<str, Goal>(), folders: Map.new<str, Goal>(), addresses: Map.new<str, Goal>(), urls: [], similar: Map.new<str, str>() }
+    let index = Index { files: Map.new<str, Goal>(), folders: Map.new<str, Goal>(), addresses: Map.new<str, Goal>(), others: [], similar: Map.new<str, str>() }
     // Exact names come first, so that they win over names that only become equal.
     for is_exact in [true, false] {
         for i in 0..site.pages.len() {
@@ -51,14 +51,14 @@ priv fn index_of(site: pages.Site) -> Index {
 }
 
 priv fn add_file(mut index: Index, f: pages.File, is_exact: bool) {
-    let goal = Goal.File { at: index.urls.len() }
-    index.urls.push(f.url.clone())
+    let goal = Goal.File { at: index.others.len() }
+    index.others.push(f.clone())
     insert(mut index.files, form(f.file, is_exact), goal)
     insert(mut index.addresses, form(f.address, is_exact), goal)
     // A server answers the address of a folder with this file.
     if !f.address.ends_with("/index.html") || !f.url.ends_with("/index.html") { return }
-    let whole = Goal.File { at: index.urls.len() }
-    index.urls.push(f.url[0..f.url.len() - 10].clone())
+    let whole = Goal.File { at: index.others.len() }
+    index.others.push(pages.File { url: f.url[0..f.url.len() - 10].clone(), ..f.clone() })
     insert(mut index.folders, form(folder_of(f.file), is_exact), whole)
     let address = f.address[0..f.address.len() - 10].clone()
     insert(mut index.addresses, form(address, is_exact), whole)
@@ -125,6 +125,48 @@ priv fn goal_of(index: Index, folder: str, path: str) -> Option<Goal> {
     found
 }
 
+/// The same for a path as a link writes it.
+priv fn goal_of_address(index: Index, folder: str, path: str) -> Option<Goal> {
+    let goal = goal_of(index, folder, decoded_address(path))
+    // A name can hold a percent sign itself.
+    if goal is .None { goal_of(index, folder, path) } else { goal }
+}
+
+/// The attributes that keep the place of a picture free, for what its author left open. `broken` are the files that have their warning.
+priv fn size_attributes(index: Index, folder: str, link: Link, mut broken: Set<str>, mut messages: Vec<bloodbinder.Message>) -> str {
+    // A part of an SVG file can have another shape than the whole.
+    if link.address.contains("#") { return "" }
+    let path = link.address[0..link.address.find("?") ?? link.address.len()].clone()
+    let .Some(.File { at }) = goal_of_address(index, folder, path) else { return "" }
+    match index.others[at].size {
+        .Unknown => "",
+        .Broken { why } => {
+            if broken.insert(index.others[at].file.clone()) {
+                messages.push(bloodbinder.Message { level: .Warning, file: index.others[at].file.clone(), line: 0, text: "this picture cannot be shown: $why; expected a picture that a browser can open. Save it again" })
+            }
+            ""
+        },
+        .Pixels { width, height } => {
+            // One that the author left empty is given too: written again, it would be there twice.
+            match (link.width, link.height) {
+                (.None, .None) => " width=\"$width\" height=\"$height\"",
+                (.Some(given), .None) => shaped("height", given, height, width),
+                (.None, .Some(given)) => shaped("width", given, width, height),
+                (.Some(_), .Some(_)) => "",
+            }
+        },
+    }
+}
+
+/// The attribute `name` for a picture of which the author gave the other one as `given`: `given * part / whole`. Nothing when `given` is no number of pixels.
+priv fn shaped(name: str, given: str, part: u64, whole: u64) -> str {
+    let n = std.num.parse_u64(given) ?? 0
+    if n == 0 || n > picture.MAX_SIZE { return "" }
+    // Both factors are at most `MAX_SIZE`, so there is room for the product.
+    let size = std.num.max((n * part + whole / 2) / whole, 1)
+    if size > picture.MAX_SIZE { "" } else { " $name=\"$size\"" }
+}
+
 /// The address to write for a link on the page at `from`. When the link is broken, the message says so and the address stays as it is.
 priv fn url_of(site: pages.Site, index: Index, drafts: [Draft], from: u64, link: Link, mut messages: Vec<bloodbinder.Message>) -> str {
     let address = link.address
@@ -132,25 +174,23 @@ priv fn url_of(site: pages.Site, index: Index, drafts: [Draft], from: u64, link:
     let mark = address[0..hash].find("?") ?? hash
     let (path, query, fragment) = (address[0..mark].clone(), address[mark..hash].clone(), address[hash..].clone())
     let page = site.pages[from]
-    let what = "the ${if link.is_image { "image" } else { "link" }} to ${std.text.fmt_quoted(address)}"
+    let what = "the ${if link.image is .Some(_) { "image" } else { "link" }} to ${std.text.fmt_quoted(address)}"
     let goal: Option<Goal> = .Some(.Page { at: from })
     if !path.is_empty() {
         let folder = folder_of(page.file)
-        goal = goal_of(index, folder, decoded_address(path))
-        // A name can hold a percent sign itself.
-        if goal is .None { goal = goal_of(index, folder, path) }
+        goal = goal_of_address(index, folder, path)
         if goal is .None {
             messages.push(broken(page.file, link.line, "$what leads nowhere: ${missing(index, folder, decoded_address(path))}"))
             return encoded_address(address)
         }
     }
     match goal {
-        .Some(.File { at }) => if link.is_image && index.urls[at].ends_with("/") {
+        .Some(.File { at }) => if link.image is .Some(_) && index.others[at].url.ends_with("/") {
             messages.push(broken(page.file, link.line, "$what leads to a folder; expected a picture"))
             encoded_address(address)
-        } else { "${index.urls[at]}${encoded_address("$query$fragment")}" },
+        } else { "${index.others[at].url}${encoded_address("$query$fragment")}" },
         .Some(.Page { at }) => {
-            if link.is_image {
+            if link.image is .Some(_) {
                 messages.push(broken(page.file, link.line, "$what leads to a page; expected a picture"))
                 return encoded_address(address)
             }
@@ -196,8 +236,8 @@ priv fn missing(index: Index, folder: str, path: str) -> str {
     "the site publishes nothing from ${bloodbinder.shown(if name.is_empty() { "/" } else { name })}; expected the path of a Markdown file, another file or the folder of a page, seen from $seen_from$hint"
 }
 
-/// Puts the address that `find` gives for each link into its place.
-priv fn fill_links(mut content: pages.Content, find: u64 -> str) {
+/// Fills the places of each link: that of its address, of the kind 'L', and for an image that of its size, of the kind 'S'. `find` gives finished HTML.
+priv fn fill_links(mut content: pages.Content, find: (u8, u64) -> str) {
     for i in 0..content.parts.len() {
         if !(content.parts[i] is .Html { .. }) { continue }
         let out = std.bytes.Bytes.new()
@@ -206,7 +246,7 @@ priv fn fill_links(mut content: pages.Content, find: u64 -> str) {
             let at: u64 = 0
             while find_place(text, at) is .Some(place) {
                 out.push_bytes(text[at..place.start])
-                out.push_str(escaped(find(place.number)))
+                out.push_str(find(place.kind, place.number))
                 at = place.end
             }
             out.push_bytes(text[at..])

@@ -1,9 +1,11 @@
+---
+description: The language of templates, the data they get, and all filters.
+weight: 7
+---
 # Templates
 
 Templates turn pages into HTML. They are text files in the folder `templates` of your site, and they are read each time the site is built.
-The language resembles Jinja and Twig.
-
-> The blocks with templates and commands and the examples of the filters are run by tests. The built-in templates and their style are checked in a browser.
+You need them only to change more than [colours, words and the footer](look.md). The language resembles Jinja and Twig.
 
 ## Which template a page gets
 
@@ -11,7 +13,7 @@ The language resembles Jinja and Twig.
 2. Otherwise `home.html` for the home page, `section.html` for a section, and `page.html` for any other page.
 
 A template is first looked for in your folder `templates`, then among the built-in ones. So one file of yours replaces one built-in
-template, and the others stay. To see what happens for a page, run this in the folder of the site:
+template, and the others stay. A file of yours that gives an empty page gets a warning: delete it to get the built-in template. To see what happens for a page, run this in the folder of the site:
 
 ```sh
 bloodbinder explain guide/install.md
@@ -29,12 +31,12 @@ looked for page.html:
 `--source FOLDER` names the folder of the site when you are somewhere else. The path of the page is always seen from that folder. A folder
 stands for its own page, as in `bloodbinder explain guide`.
 
-The built-in templates are:
+## The built-in templates
 
 | Template | For |
 |---|---|
 | `home.html`, `section.html`, `page.html` | the three kinds of page. Each builds on `base.html` and fills its block `main`. The first two list what lies below the page |
-| `404.html` | the page `/404.html`, which most hosts show for an address that does not exist. It is not written when your site has something else at this address. Its `page.title` is the word `not_found`, see below |
+| `404.html` | the page `/404.html`, which most hosts show for an address that does not exist. It is not written when your site has something else at this address. Its `page.title` is the [word](look.md#words) `not_found` |
 | `base.html` | what surrounds every page, with the place of the page above its text. It has the blocks `title`, `meta` and `main` |
 | `head.html` | the end of `<head>`: the link to the style sheet |
 | `navigation.html` | the list of sections and pages. It includes itself for the sections above the page, with the name `section`. Of a section with more than 100 pages it shows only the present page, and it shows at most 40 levels. A site without sections and with more than 100 pages has no navigation: its home page lists them |
@@ -44,78 +46,11 @@ The built-in templates are:
 
 A `base.html` of yours needs the block `main` as long as one of the first four is not yours too, because the built-in ones fill it.
 
-### Words
-
-The built-in templates write a few words of their own. Change them in `bloodbinder.toml`, for example for a site in Hungarian. A word that you leave out is English:
-
-```toml {file="words.toml"}
-language = "hu"
-
-[params.words]
-navigation = "Navigáció"
-contents = "Tartalom"
-skip = "Ugrás a szövegre"
-updated = "Frissítve"
-not_found = "Az oldal nem található"
-```
-
-| Word | Without it | Where |
-|---|---|---|
-| `navigation` | `Navigation` | opens the list of sections on a narrow screen, and is its name for screen readers |
-| `contents` | `Contents` | the title of the table of contents |
-| `skip` | `Skip to the text` | a link that appears when somebody uses the Tab key |
-| `updated` | `Updated` | before the date of the last change |
-| `not_found` | `Page not found` | the page for unknown addresses |
-
-The titles of [alerts](markdown.md#alerts), such as "Note", are always English.
-
-### What the head says about a page
-
-The block `meta` of `base.html` writes, each only when its value is there:
-
-| What | From |
-|---|---|
-| description | `page.description`, or `site.description` on the home page |
-| official address (`canonical`) | `page.absolute_url`, which needs `base_url` |
-| Open Graph for previews of links: `og:title`, `og:description`, `og:url`, `og:type`, `og:site_name`, `og:locale` | the page's title, the two above, `article` for a page and `website` for the home page and sections, `site.title`, `site.locale` |
-
-The page `404.html` has none of them. There is no picture for previews yet. To add something, fill the block in a template of yours and keep the rest with
-`super()`. This is a `templates/page.html` for pages that name an author:
-
-```html
-{% extends "base.html" %}
-{% block meta %}{{ super() }}{% if page.params.author is defined %}<meta name="author" content="{{ page.params.author }}">
-{% endif %}{% endblock %}
-{% block main %}{% if not page.title_in_content %}<h1>{{ page.title }}</h1>
-{% endif %}{{ page.content }}{% endblock %}
-```
-
-### A style of your own
-
-The style sheet is one file for the whole site. Its address, `site.style`, holds a part of a hash of its text, so a browser never uses an old one after a new build.
-To change something, put a style sheet of yours beside your pages and load it after the built-in one, with this file as `templates/head.html`:
-
-```html
-<link rel="stylesheet" href="{{ site.style }}">
-<link rel="stylesheet" href="{{ site.base_path }}own.css">
-```
-
-In `own.css`, for example, other colours for links, one for each scheme:
-
-```css
-:root { --link: #8a2c0d }
-@media screen and (prefers-color-scheme: dark) { :root { --link: #ffb59a } }
-```
-
-The colours of the page are `--page`, `--soft`, `--line`, `--text`, `--quiet` and `--link`. Those of alerts are `--note`, `--tip`, `--important`, `--warning` and
-`--caution`. The colours of code come from the [theme](content.md#theme). To use nothing of the built-in style, leave out the first line. Only the built-in
-colours are checked for contrast, not yours. A browser may keep an old `own.css` for some time after a change.
-
 The name of a template is its path in the folder `templates`, for example `parts/card.html`. Only files whose name ends with `.html` are templates.
 
 ## The example site
 
-The examples are run with these files. Where nothing else is said, an example is the file `templates/page.html`, and the result is the page
+The examples on this page belong to a site with these files. Where nothing else is said, an example is the file `templates/page.html`, and the result is the page
 `guide/install.md`.
 
 ```toml {file="bloodbinder.toml"}

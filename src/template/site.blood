@@ -37,7 +37,7 @@ pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source], st
     let out: Vec<str> = []
     for i in 0..site.pages.len() {
         data.names = [entry("page", page_at(i)), entry("site", .Shared(0))]
-        out.push(rendered(t, choices[i].name, data, i, "page ${bloodbinder.shown(site.pages[i].file)}", mut found))
+        out.push(rendered_page(t, choices[i].name, data, i, "page ${bloodbinder.shown(site.pages[i].file)}", names, mut found))
     }
     let not_found = ""
     if !has_address(site, NOT_FOUND) {
@@ -45,7 +45,7 @@ pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source], st
         data.shared.push(page_entries(site, p, []))
         data.shared[site.pages.len() + 1].push(entry("content", .Marked { text: "", form: .Html }))
         data.names = [entry("page", page_at(site.pages.len())), entry("site", .Shared(0))]
-        not_found = rendered(t, choose(p, names).name, data, site.pages.len(), "page for unknown addresses", mut found)
+        not_found = rendered_page(t, choose(p, names).name, data, site.pages.len(), "page for unknown addresses", names, mut found)
     }
     let failed = found.failed
     messages = reported(move found)
@@ -102,22 +102,41 @@ priv fn content_html(t: Templates, mut data: Data, i: u64, file: str, content: p
     out
 }
 
+/// A whole page. An empty one is seldom meant, so it gives a warning about the site's own template that writes it: the outermost base template decides what a
+/// page holds. `own` are the names of the site's own templates; the built-in ones always write something.
+priv fn rendered_page(t: Templates, name: str, data: Data, i: u64, place: str, own: [str], mut found: Findings) -> str {
+    let had_failed = found.failed
+    found.failed = false
+    let html = rendered(t, name, data, i, place, mut found)
+    let chain = base_chain(t.list, t.names, name)
+    if !found.failed && html.trim().is_empty() && !chain.is_empty() {
+        let last = t.list[chain[chain.len() - 1]]
+        if contains_name(own, last.name) {
+            note(bloodbinder.Message { level: .Warning, file: last.file.clone(), line: 0, text: "this template gives an empty page; expected HTML. Delete the file to get the built-in template" }, i, place, mut found)
+        }
+    }
+    found.failed = found.failed || had_failed
+    html
+}
+
 /// `i` is the page, and `place` says for messages what the template is used for.
 priv fn rendered(t: Templates, name: str, data: Data, i: u64, place: str, mut found: Findings) -> str {
     let Rendering { html: out, messages } = t.render(name, data)
-    for m in messages {
-        if m.level is .Error { found.failed = true }
-        let key = m.line_of_text()
-        if found.known.lookup(key) is .Some(k) {
-            let _ = found.list[k].pages.insert(i)
-            continue
-        }
-        found.known.insert(key, found.list.len())
-        let on = Set.new<u64>()
-        let _ = on.insert(i)
-        found.list.push(Finding { message: m.clone(), place: place.clone(), pages: move on })
-    }
+    for m in messages { note(m, i, place, mut found) }
     out ?? ""
+}
+
+priv fn note(m: bloodbinder.Message, i: u64, place: str, mut found: Findings) {
+    if m.level is .Error { found.failed = true }
+    let key = m.line_of_text()
+    if found.known.lookup(key) is .Some(k) {
+        let _ = found.list[k].pages.insert(i)
+        return
+    }
+    found.known.insert(key, found.list.len())
+    let on = Set.new<u64>()
+    let _ = on.insert(i)
+    found.list.push(Finding { message: m.clone(), place: place.clone(), pages: move on })
 }
 
 priv fn reported(move found: Findings) -> Vec<bloodbinder.Message> {

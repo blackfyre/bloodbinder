@@ -23,7 +23,7 @@ priv fn on_page(written: str) -> str fails { std.sys.IoError } {
     page_of_site([
         ("bloodbinder.toml", "base_url = 'https://x.org/d/'\nlanguage = 'hu'\ndescription = 'About'\n[params]\nday = 2026-01-02"), ("index.md", "# Start"), ("a/_index.md", "---\ntitle: A\nweight: 2\n---\n"),
         ("a/b/c.md", "---\ntitle: <C>\ndescription: D\nweight: 0\nparams: {x: '<i>'}\n---\n# One\n### Two *x*\n## Three\n# Four\n"), ("a/b/d/index.md", "# D"), ("a/b/d/m p.png", ""), ("a/é.md", "É"), ("z/y.md", "y"), ("f/data.csv", ""),
-        ("templates/page.html", "{% if page.file == \"a/b/c.md\" %}$written{% endif %}"),
+        ("templates/page.html", "{% if page.file == \"a/b/c.md\" %}$written{% else %}-{% endif %}"),
     ], "a/b/c.md")?
 }
 
@@ -33,7 +33,7 @@ test "what templates get of the site and a page" {
         ("{% for p in site.pages %}{{ p.url }} {% endfor %}", "/d/ /d/a/ /d/a/%C3%A9/ /d/a/b/ /d/a/b/c/ /d/a/b/d/ /d/z/ /d/z/y/ "),
         ("{% for f in site.files %}{{ f.name }} {{ f.file }} {{ f.url }}{% endfor %}", "data.csv f/data.csv /d/f/data.csv"),
         ("{{ page.kind }} {{ page.title }} {{ page.description }} {{ page.weight }} {{ page.params.x }} {{ page.url }} {{ page.absolute_url }} {{ page.title_in_content }}", "page &lt;C&gt; D 0 &lt;i&gt; /d/a/b/c/ https://x.org/d/a/b/c/ false"),
-        ("{% if page.date is defined or page.updated is defined %}date{% endif %}{% if site.home.weight is defined or site.home.parent is defined %}no{% endif %}", ""),
+        ("-{% if page.date is defined or page.updated is defined %}date{% endif %}{% if site.home.weight is defined or site.home.parent is defined %}no{% endif %}", "-"),
         ("{% for p in page.ancestors %}{{ p.title }}/{% endfor %}{{ page.parent.title }}{{ page.parent.file | default(\"-\") }}", "Start/A/B/B-"),
         ("{% for p in site.home.sections %}{{ p.title }}:{% for q in p.pages %}{{ q.title }}{% endfor %}{% for q in p.sections %}{{ q.title }}{% endfor %} {% endfor %}", "A:ÉB Z:Y "),
         ("{% for p in page.parent.pages %}{{ p.title }}{{ p.title_in_content }}{% for f in p.files %} {{ f.name }} {{ f.url }}{% endfor %}{% endfor %}", "&lt;C&gt;falseDtrue m p.png /d/a/b/d/m%20p.png"),
@@ -250,4 +250,19 @@ test "the built-in template for code writes what the Markdown part writes" {
     let own = "{{ code.language }}|{{ code.id }}|{{ code.classes | join(\"+\") }}|{% for k, v in code.attributes %}{{ k }}={{ v }};{% endfor %}|{{ code.html_attributes }}|{{ code.lines | length }}|{{ code.source | length }}|{{ site.title }}{{ page.title }}"
     let got = page_of_site([("index.md", "# S"), ("a.md", text), ("templates/page.html", "{{ page.content }}"), ("templates/code.html", own)], "a.md")?
     expect(got.contains("sh|x|wide+y|file=a&amp;b.sh;title=T;data-n=1;mark=1,3;| title=\"T\"|3|22|SA"), got)
+}
+
+/// One page of a site of three with the template `name`, after all messages.
+priv fn with_template(name: str, text: str, file: str) -> str fails { std.sys.IoError } {
+    page_of_site([("index.md", "# Start"), ("a.md", "x"), ("b.md", "y"), (name.clone(), text.clone())], file)?
+}
+
+test "an empty template of the site gives a warning that names it, when a page is empty because of it" {
+    let warning = "warning: this template gives an empty page; expected HTML. Delete the file to get the built-in template"
+    assert with_template("templates/page.html", " \n", "index.md")?.starts_with("templates/page.html: $warning (in the page a.md and 1 more page)\n<!")
+    // The base template decides what a page holds, so it is the one that is named.
+    assert with_template("templates/base.html", "{% if false %}{% block title %}{% endblock %}{% block meta %}{% endblock %}{% block main %}{% endblock %}{% endif %}", "index.md")? == "templates/base.html: $warning (in the page index.md and 3 more pages)\n"
+    assert with_template("templates/404.html", "{% if false %}x{% endif %}", "a.md")?.starts_with("templates/404.html: $warning (in the page for unknown addresses)\n<!")
+    // One that no page uses, and an empty part of a page.
+    for name in ["other.html", "footer.html"] { assert with_template("templates/$name", "", "a.md")?.starts_with("<!") }
 }

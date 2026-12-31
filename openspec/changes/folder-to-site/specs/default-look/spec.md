@@ -79,6 +79,27 @@ At a width of 320 pixels no page SHALL scroll sideways as a whole. Wide code and
 - **WHEN** a page with a table that is wider than the screen is opened
 - **THEN** only the table scrolls sideways, and the keyboard can scroll it
 
+### Requirement: Headings and pictures have their place
+The title of a page SHALL grow with the width of the screen. A heading that is reached by a link SHALL stand below the edge of the window. The place of a picture whose
+size is known SHALL be free before the picture arrives. Lines of a paragraph SHALL break without a single short word at the end where the browser can do that, and the line below a link SHALL
+keep a distance from its letters.
+
+#### Scenario: Two widths
+- **WHEN** a page is opened 320 and 1280 pixels wide
+- **THEN** its title is 2rem high at 320 pixels and 2.5rem at 1280 pixels
+
+#### Scenario: Link to a heading
+- **WHEN** the reader follows a link to a heading in the middle of a long page
+- **THEN** there is a small space between the edge of the window and the heading
+
+#### Scenario: Browser without the newer wrapping
+- **WHEN** a browser does not know `text-wrap: pretty`
+- **THEN** paragraphs wrap as usual
+
+#### Scenario: Slow picture
+- **WHEN** a page with a picture of the site is opened and the picture arrives later than the text
+- **THEN** the text below the picture does not move
+
 ### Requirement: Language of the page
 Each page SHALL state its language, taken from the configuration, with English as the default.
 

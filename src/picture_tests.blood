@@ -1,0 +1,226 @@
+/// Heads of pictures, sound, broken and hostile, as files in memory.
+namespace picture
+
+/// The size of a file with this content under this name.
+priv fn read_as(name: str, bytes: [u8]) -> pages.Size needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write("/$name", bytes.to_vec())?
+    size_of("/$name", name)
+}
+
+priv fn sized(width: u64, height: u64) -> pages.Size { .Pixels { width, height } }
+
+priv fn is_broken(size: pages.Size, why: str) -> bool { if size is .Broken { why: found } { found == why } else { false } }
+
+/// The pieces one after the other.
+priv fn joined(pieces: [Vec<u8>]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for p in pieces { out.push_bytes(p) }
+    out.view_of().to_vec()
+}
+
+/// `n` in `len` bytes, the highest first.
+priv fn high(n: u64, len: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let rest = n
+    for _ in 0..len { out.push((rest % 256).to_u8()); rest = rest / 256 }
+    [out[len - 1 - i] for i in 0..len]
+}
+
+priv fn low(n: u64, len: u64) -> Vec<u8> {
+    let h = high(n, len)
+    [h[len - 1 - i] for i in 0..len]
+}
+
+priv fn png(width: u64, height: u64) -> Vec<u8> {
+    joined([b"\x89PNG\x0d\x0a\x1a\x0a\x00\x00\x00\x0dIHDR".to_vec(), high(width, 4), high(height, 4), b"\x08\x02\x00\x00\x00".to_vec()])
+}
+
+priv fn gif(width: u64, height: u64) -> Vec<u8> { joined([b"GIF89a".to_vec(), low(width, 2), low(height, 2), b"\x00\x00\x00".to_vec()]) }
+
+priv fn webp(kind: [u8], rest: Vec<u8>) -> Vec<u8> { joined([b"RIFF\x00\x01\x00\x00WEBP".to_vec(), kind.to_vec(), b"\x40\x00\x00\x00".to_vec(), rest.clone()]) }
+
+priv fn segment(kind: u8, rest: Vec<u8>) -> Vec<u8> { joined([[0xFFu8, kind], high(rest.len() + 2, 2), rest.clone()]) }
+
+/// The segment with the size.
+priv fn frame(kind: u8, width: u64, height: u64) -> Vec<u8> { segment(kind, joined([b"\x08".to_vec(), high(height, 2), high(width, 2), b"\x01\x01\x11\x00".to_vec()])) }
+
+/// `segments` between the start of a JPEG file and its pixels.
+priv fn jpeg(segments: [Vec<u8>]) -> Vec<u8> { joined([b"\xff\xd8".to_vec(), joined(segments), b"\xff\xda\x00\x08".to_vec()]) }
+
+priv fn ordered(n: u64, len: u64, is_low: bool) -> Vec<u8> { if is_low { low(n, len) } else { high(n, len) } }
+
+/// The Exif data of a camera, with one entry before the orientation.
+priv fn exif(orientation: u64, is_low: bool) -> Vec<u8> { segment(0xE1, joined([b"Exif\x00\x00".to_vec(), camera(orientation, is_low)])) }
+
+priv fn camera(orientation: u64, is_low: bool) -> Vec<u8> {
+    joined([
+        if is_low { b"II".to_vec() } else { b"MM".to_vec() }, ordered(42, 2, is_low), ordered(8, 4, is_low), ordered(2, 2, is_low),
+        ordered(0x10F, 2, is_low), ordered(2, 2, is_low), ordered(4, 4, is_low), b"abc\x00".to_vec(), ordered(0x112, 2, is_low), ordered(3, 2, is_low), ordered(1, 4, is_low), ordered(orientation, 2, is_low), ordered(0, 2, is_low), ordered(0, 4, is_low),
+    ])
+}
+
+/// A part of a PNG file. Nobody looks at its check sum here.
+priv fn part(name: [u8], rest: Vec<u8>) -> Vec<u8> { joined([high(rest.len(), 4), name.to_vec(), rest.clone(), high(0, 4)]) }
+
+test "PNG, GIF and WebP" {
+    provide { std.sys.MemFs } {
+        assert read_as("a.png", png(1200, 800))? == sized(1200, 800) && read_as("A.PNG", png(1, 70000))? == sized(1, 70000)
+        assert read_as("a.gif", gif(640, 480))? == sized(640, 480)
+        // The two highest bits of each number are none of the size.
+        assert read_as("a.webp", webp(b"VP8 ", joined([b"\x00\x00\x00\x9d\x01\x2a".to_vec(), low(0x4000 + 550, 2), low(0x8000 + 368, 2)])))? == sized(550, 368)
+        assert read_as("a.webp", webp(b"VP8L", joined([b"\x2f".to_vec(), low((400 - 1) + (301 - 1) * 16384 + 1 * 268435456, 4)])))? == sized(400, 301)
+        assert read_as("a.webp", webp(b"VP8X", joined([b"\x10\x00\x00\x00".to_vec(), low(70000 - 1, 3), low(3 - 1, 3)])))? == sized(70000, 3)
+        // The content counts and not the name, as in a browser.
+        assert read_as("a.jpg", png(3, 4))? == sized(3, 4)
+    }
+}
+
+test "a GIF file whose first picture is larger than the file says has no known size" {
+    provide { std.sys.MemFs } {
+        // The head with a table of 4 colours, and an extension with two pieces before the picture.
+        let head = joined([b"GIF89a".to_vec(), low(10, 2), low(10, 2), b"\x81\x00\x00".to_vec(), [7u8 for _ in 0..12], b"\x21\xfe\x02ab\x01c\x00".to_vec()])
+        for (x, y, width, height, is_known) in [(0u64, 0u64, 10u64, 10u64, true), (0, 0, 11, 1, false), (0, 0, 1, 11, false), (5, 0, 5, 1, true), (5, 0, 6, 1, false), (0, 5, 1, 6, false), (65535, 65535, 65535, 65535, false)] {
+            let bytes = joined([head.clone(), b"\x2c".to_vec(), low(x, 2), low(y, 2), low(width, 2), low(height, 2), b"\x00".to_vec()])
+            assert read_as("a.gif", bytes)? == (if is_known { sized(10, 10) } else { .Unknown })
+        }
+        // The file ends before the picture, or never comes to it.
+        assert read_as("a.gif", head)? == sized(10, 10)
+        assert read_as("a.gif", joined([gif(10, 10), [0x21u8 for _ in 0..600_000]]))? == .Unknown
+        assert read_as("a.gif", joined([gif(10, 10), joined([b"\x21\xfe\x01a\x00".to_vec() for _ in 0..100_000])]))? == .Unknown
+    }
+}
+
+test "JPEG, also from a camera that lay on its side" {
+    provide { std.sys.MemFs } {
+        for kind in [0xC0u8, 0xC1, 0xC2, 0xC9, 0xCF] { assert read_as("a.jpg", jpeg([segment(0xE0, b"JFIF\x00".to_vec()), frame(kind, 4000, 3000)]))? == sized(4000, 3000) }
+        for is_low in [true, false] {
+            for orientation in 0u64..10 {
+                let expected = if orientation >= 5 && orientation <= 8 { sized(3000, 4000) } else { sized(4000, 3000) }
+                assert read_as("a.jpg", jpeg([exif(orientation, is_low), frame(0xC0, 4000, 3000)]))? == expected
+                assert read_as("a.jpg", jpeg([frame(0xC0, 4000, 3000), exif(orientation, is_low)]))? == expected
+            }
+        }
+        // Bytes that fill, segments without a length, tables that are not the size, and other data under the mark of Exif.
+        assert read_as("a.jpg", jpeg([b"\xff\xff\xff".to_vec(), segment(0xC4, high(0, 20)), b"\xff\x01\xff\xd0".to_vec(), segment(0xE1, b"http://ns.adobe.com/xap/1.0/\x00".to_vec()), exif(6, true), frame(0xC0, 40, 30)]))? == sized(30, 40)
+        // 300 segments of the largest length are passed over without being read.
+        let parts = [segment(0xE2, high(0, 65533)) for _ in 0..300]
+        parts.push(frame(0xC2, 7, 5))
+        assert read_as("a.jpg", jpeg(parts))? == sized(7, 5)
+    }
+}
+
+test "PNG with the Exif data of a camera" {
+    provide { std.sys.MemFs } {
+        let head = joined([png(4000, 3000), high(0, 4)])
+        for is_low in [true, false] {
+            for orientation in 0u64..10 {
+                let expected = if orientation >= 5 && orientation <= 8 { sized(3000, 4000) } else { sized(4000, 3000) }
+                assert read_as("a.png", joined([head.clone(), part(b"iCCP", high(0, 600_000)), part(b"eXIf", camera(orientation, is_low)), part(b"IDAT", [])]))? == expected
+            }
+        }
+        // Behind the pixels, longer than the file, or no Exif data: the size stays as it is.
+        for rest in [part(b"IDAT", camera(6, true)), joined([part(b"IDAT", []), part(b"eXIf", camera(6, true))]), joined([high(4294967295, 4), b"eXIf".to_vec(), camera(6, true)]), part(b"eXIf", b"II".to_vec()), part(b"eXIf", high(0, 40))] {
+            assert read_as("a.png", joined([head.clone(), rest.clone()]))? == sized(4000, 3000)
+        }
+    }
+}
+
+test "SVG with a size of its own" {
+    let cases: Vec<(str, pages.Size)> = [
+        ("<svg width=\"120\" height=\"80\"/>", sized(120, 80)), ("<svg viewBox='0 0 1 1' height='80px' width = ' 120.4PX '>", sized(120, 80)), ("<svg:svg width='1in' height='2.54cm'>", sized(96, 96)),
+        ("\u{FEFF}<?xml version='1.0'?>\n<!-- <svg width='1' height='1'> don't -->\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"x>y\" [\n<!ENTITY a \"<svg>\"><!-- it's -->\n]>\n<svg data-width='9' width='460.8pt' height='1.5e2'>", sized(614, 150)),
+        ("<svg width='25.4mm' height='6pc'>", sized(96, 96)), ("<svg style='color:red' width='3' height='4'>", sized(3, 4)),
+        // Nothing here says how large the picture is.
+        ("<svg viewBox='0 0 120 80'>", .Unknown), ("<svg width='100%' height='80'>", .Unknown), ("<svg width='120'>", .Unknown), ("<svg width='10em' height='1em'>", .Unknown), ("<svg width='auto' height='1'>", .Unknown),
+        ("<svg width='0' height='1'>", .Unknown), ("<svg width='-5' height='1'>", .Unknown), ("<svg width='1e999' height='1'>", .Unknown), ("<svg width='nan' height='1'>", .Unknown), ("<svg width='inf' height='1'>", .Unknown), ("<svg width='&w;' height='1'>", .Unknown),
+        ("<svg width='99999999999999999999' height='1'>", .Unknown), ("<svg width='' height='1'>", .Unknown), ("<svg width='.' height='1'>", .Unknown), ("<svg width='3' height='4' style='WIDTH:1px;width:100%'>", .Unknown), ("<svg width=3 height=4>", .Unknown),
+    ]
+    for (text, expected) in cases { provide { std.sys.MemFs } { assert "$text ${read_as("a.svg", std.bytes.of_str(text))?}" == "$text $expected" } }
+    provide { std.sys.MemFs } {
+        // Text in UTF-16, and a head that is longer than what is read.
+        assert read_as("a.svg", b"\xff\xfe<\x00s\x00")? == .Unknown
+        assert read_as("a.svg", joined([b"<!--".to_vec(), [32u8 for _ in 0..70000], b"--><svg width='3' height='4'>".to_vec()]))? == .Unknown
+        assert read_as("a.svg", joined([b"<svg width='3' height='4'>".to_vec(), [32u8 for _ in 0..70000]]))? == sized(3, 4)
+    }
+}
+
+test "files that are clearly broken say why" {
+    let none = "it does not begin as a PNG, JPEG, GIF or WebP file does"
+    let short = "the file ends before its size is known"
+    let zero = "its width or height is 0"
+    let large = "its width or height is larger than any picture can be"
+    let cases: Vec<(str, Vec<u8>, str)> = [
+        ("a.png", [], "the file is empty"), ("a.svg", [], "the file is empty"), ("a.png", b"version https://git-lfs.github.com/spec/v1\n".to_vec(), none.clone()), ("a.jpg", b"<!DOCTYPE html>".to_vec(), none.clone()), ("a.png", b"\x89PN".to_vec(), none.clone()),
+        ("a.png", png(3, 4)[0..20].to_vec(), short.clone()), ("a.png", b"\x89PNG\x0d\x0a\x1a\x0a\x00\x00\x00\x0dIDAT\x00\x00\x00\x01\x00\x00\x00\x01".to_vec(), "its first part is not the head of a PNG picture"),
+        ("a.png", png(0, 4), zero.clone()), ("a.png", png(4, 0), zero.clone()), ("a.png", png(4294967295, 1), large.clone()), ("a.png", png(1, 2147483648), large.clone()),
+        ("a.gif", b"GIF89a\x01".to_vec(), short.clone()), ("a.webp", b"RIFF\x00\x00\x00\x00WEBP".to_vec(), "it holds no picture where a WebP file has it"), ("a.webp", webp(b"VP8X", []), short.clone()), ("a.webp", webp(b"VP8L", [1u8, 2, 3, 4, 5]), "the head of its picture is damaged"),
+        ("a.webp", webp(b"VP8 ", high(1, 12)), "the head of its picture is damaged"), ("a.webp", webp(b"VP8 ", b"\x00\x00\x00\x9d\x01\x2a\x00\x40\x05\x00".to_vec()), zero.clone()),
+        ("a.jpg", b"\xff\xd8".to_vec(), short.clone()), ("a.jpg", b"\xff\xd8\xff\xe0\x40\x00abc".to_vec(), short.clone()), ("a.jpg", b"\xff\xd8\xff\xe0\x00\x01abc".to_vec(), "the length of a part in its head is wrong"),
+        ("a.jpg", jpeg([]), "it has no size before its pixels"), ("a.jpg", b"\xff\xd8\xff\xd9".to_vec(), "it has no size before its pixels"), ("a.jpg", jpeg([frame(0xC0, 0, 5)]), zero.clone()),
+        ("a.svg", b"version https://git-lfs".to_vec(), "it does not begin as an SVG file does"), ("a.svg", b"<html><svg width='1' height='1'/>".to_vec(), "its first element is not `svg`"),
+        ("a.svg", b"<svg width='1'".to_vec(), "the file ends before its first element does"), ("a.svg", b"<!-- <svg>".to_vec(), "the file ends before its first element does"), ("a.svg", b"<!DOCTYPE svg [ <svg>".to_vec(), "the file ends before its first element does"),
+    ]
+    for (name, bytes, why) in cases { provide { std.sys.MemFs } { assert "$name ${read_as(name, bytes)?}" == "$name ${pages.Size.Broken { why: why.clone() }}" } }
+}
+
+test "files that a browser may still show are not called broken" {
+    provide { std.sys.MemFs } {
+        for bytes in [b"\x00\x00\x00\x20ftypavif".to_vec(), b"BM\x00\x00".to_vec(), b"\x00\x00\x01\x00\x01".to_vec(), b"\xff\x0a\x00".to_vec(), b"\x00\x00\x02\x00\x01".to_vec(), b"II\x2a\x00\x08".to_vec(), b"MM\x00\x2a\x00".to_vec(), b"\x89PNG\x0d\x0a\x1a\x0a\x00\x00\x00\x04CgBI".to_vec(), gif(0, 5),
+            jpeg([b"\xff\x00".to_vec(), frame(0xC0, 5, 4)]), jpeg([segment(0xE0, b"JFIF\x00".to_vec()), b"\xff\x00".to_vec(), frame(0xC0, 5, 4)]), jpeg([frame(0xC0, 5, 0)]), b"\xff\xd8abc".to_vec()] {
+            assert read_as("a.png", bytes)? == .Unknown
+        }
+        // Neither a missing file nor a folder is one.
+        std.sys.Fs.make_dir_all("/d.png")?
+        assert size_of("/no.png", "no.png") == .Unknown && size_of("/d.png", "d.png") == .Unknown
+    }
+}
+
+test "hostile files end soon, and Exif data that lead elsewhere turn nothing" {
+    provide { std.sys.MemFs } {
+        let size = frame(0xC0, 40, 30)
+        // Segments without end, short and long: the limit ends the reading.
+        assert read_as("a.jpg", jpeg([joined([b"\xff\xd0".to_vec() for _ in 0..200000]), size.clone()]))? == .Unknown
+        assert read_as("a.jpg", jpeg([joined([b"\xff\xe0\x00\x02".to_vec() for _ in 0..100000]), size.clone()]))? == .Unknown
+        assert read_as("a.jpg", jpeg([[0xFFu8 for _ in 0..300000], size.clone()]))? == .Unknown
+        let start = b"Exif\x00\x00MM\x00\x2a".to_vec()
+        let one = joined([high(0x112, 2), high(3, 2), high(1, 4), high(6, 2), high(0, 2)])
+        for (rest, is_turned) in [
+            (joined([high(8, 4), high(1, 2), one.clone()]), true),
+            // Its list is outside, or ends there, or says that it has more entries than there is room for.
+            (joined([high(4294967295, 4), high(1, 2), one.clone()]), false), (joined([high(500, 4), high(1, 2), one.clone()]), false), (joined([high(8, 4), high(65535, 2), high(0, 12)]), false), (joined([high(8, 4), high(1, 2), one[0..11].to_vec()]), false),
+            // The list of entries lies on its own beginning.
+            (joined([high(0, 4), high(1, 2), one.clone()]), false),
+            // Another type, and two values.
+            (joined([high(8, 4), high(1, 2), high(0x112, 2), high(4, 2), high(1, 4), high(6, 4)]), false), (joined([high(8, 4), high(1, 2), high(0x112, 2), high(3, 2), high(2, 4), high(6, 2), high(6, 2)]), false),
+        ] {
+            assert read_as("a.jpg", jpeg([segment(0xE1, joined([start.clone(), rest.clone()])), size.clone()]))? == (if is_turned { sized(30, 40) } else { sized(40, 30) })
+        }
+    }
+}
+
+priv fn next_number(mut seed: u64, below_: u64) -> u64 {
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    (seed / 65536) % below_
+}
+
+test "random damage never ends the program, and a size is one that HTML can hold" {
+    let sound = [
+        ("a.png", png(1200, 800)), ("a.gif", gif(640, 480)), ("a.jpg", jpeg([exif(6, true), frame(0xC0, 4000, 3000)])), ("a.jpg", jpeg([segment(0xE0, b"JFIF\x00".to_vec()), exif(8, false), frame(0xC2, 4000, 3000)])),
+        ("a.webp", webp(b"VP8X", joined([b"\x10\x00\x00\x00".to_vec(), low(70000, 3), low(3, 3)]))), ("a.webp", webp(b"VP8L", b"\x2f\x01\x02\x03\x04".to_vec())),
+        ("a.svg", b"\xef\xbb\xbf<?xml?><!DOCTYPE svg [<!ENTITY a 'b'>]><!-- c --><svg width='12.5pt' height=\"80\" style='a'>".to_vec()),
+    ]
+    let seed: u64 = 5
+    let found: u64 = 0
+    provide { std.sys.MemFs } {
+        for turn in 0u64..6000 {
+            let (name, bytes) = sound[turn % sound.len()].clone()
+            for _ in 0..next_number(mut seed, 4) {
+                let at = next_number(mut seed, bytes.len())
+                bytes[at] = [0u8, 1, 0x7F, 0x80, 0xFF, '<', '>', '\'', '"', '-', ']', '9'][next_number(mut seed, 12)]
+            }
+            if next_number(mut seed, 3) == 0 { bytes.truncate(next_number(mut seed, bytes.len() + 1)) }
+            if read_as(name, bytes)? is .Pixels { width, height } { found += 1; assert width > 0 && width <= MAX_SIZE && height > 0 && height <= MAX_SIZE }
+        }
+    }
+    assert found > 1000
+}

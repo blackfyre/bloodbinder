@@ -1,12 +1,13 @@
-// Opens every page of a built site in Chromium and checks what the specification `default-look` asks for. Usage: check.js SITE BASE_PATH [PICTURES]
-// SITE is the folder of the finished site. With PICTURES, it also writes pictures into that folder.
+// Opens every page of a built site in Chromium and checks what the specification `default-look` asks for. Usage: check.js SITE BASE_PATH LONG [PICTURES]
+// SITE is the folder of the finished site. LONG is the page with wide code, wide tables and an empty marked line, seen from BASE_PATH, or - when the site
+// has none. With PICTURES, it also writes pictures into that folder.
 'use strict';
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { chromium } = require('playwright-core');
 
-const [site, base, pictures] = process.argv.slice(2);
+const [site, base, longPage, pictures] = process.argv.slice(2);
 const RULES = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'];
 const WIDTHS = [320, 1280];
 const SCHEMES = ['light', 'dark'];
@@ -43,7 +44,7 @@ async function main() {
     const page = await context.newPage();
     const requests = [];
     page.on('request', (r) => requests.push(r));
-    await page.goto(origin + address);
+    await page.goto(address === 'about:blank' ? address : origin + address);
     await run(page, requests);
     await context.close();
   };
@@ -107,7 +108,39 @@ async function main() {
     light.forEach((c, i) => expect(!c || c !== dark[i], `${address} at ${width} pixels: part ${i} has the same colours in both schemes`));
   }
 
-  const long = `${base}guide/elements/`;
+  // A style sheet of the site itself, as docs/site/look.md describes it, gives new values to the colours by their names.
+  if (fs.existsSync(path.join(site, 'own.css'))) {
+    const parts = fs.readFileSync(path.join(site, 'own.css'), 'utf8').split('@media');
+    for (const [i, scheme] of SCHEMES.entries()) {
+      const own = [...parts[i].matchAll(/(--[a-z]+): (#[0-9a-f]{6})/g)];
+      expect(own.length > 0, `own.css: expected colours for the scheme ${scheme}`);
+      await open(base, at(1280, scheme), async (page) => {
+        for (const [, name, value] of own) {
+          const used = await page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
+          expect(used === value, `own.css: ${name} is ${used} in the scheme ${scheme}; expected ${value}`);
+        }
+      });
+    }
+  }
+
+  const long = base + longPage;
+  if (longPage !== '-') await wide(open, at, origin, long);
+
+  if (pictures) {
+    const wanted = longPage === '-' ? { home: base, page: `${base}look/` } : { home: base, section: `${base}guide/joints/`, long };
+    for (const [name, address] of Object.entries(wanted)) for (const width of WIDTHS) for (const scheme of SCHEMES) {
+      await open(address, at(width, scheme), (page) => page.screenshot({ path: `${pictures}/${name}-${width}-${scheme}.png`, fullPage: true }));
+    }
+  }
+  await browser.close();
+  server.close();
+  for (const [rule, count] of Object.entries(undecided)) console.log(`the accessibility checker could not decide ${rule} for ${count} elements, counted once for each page, width and scheme`);
+  console.log(`${pages.length} pages, ${passed} checks passed, ${faults} failed`);
+  process.exitCode = faults || !pages.length ? 1 : 0;
+}
+
+// The page with every element that needs a look of its own.
+async function wide(open, at, origin, long) {
   await open(long, at(320, 'light'), async (page) => {
     const top = await page.evaluate(() => document.querySelector('h1').getBoundingClientRect().bottom);
     expect(top < 400, `${long} at 320 pixels: the title ends ${top} pixels below the top; expected the text on the first screen`);
@@ -138,17 +171,28 @@ async function main() {
     for (const l of lines) expect(l.marked === (l.bar >= 3 && l.height >= 15 && l.colour !== l.back), `${long}, forced colours ${forcedColors}: expected a bar beside each marked line and no other: ${JSON.stringify(l)}`);
   });
 
-  if (pictures) {
-    const wanted = { home: base, section: `${base}guide/joints/`, long };
-    for (const [name, address] of Object.entries(wanted)) for (const width of WIDTHS) for (const scheme of SCHEMES) {
-      await open(address, at(width, scheme), (page) => page.screenshot({ path: `${pictures}/${name}-${width}-${scheme}.png`, fullPage: true }));
-    }
-  }
-  await browser.close();
-  server.close();
-  for (const [rule, count] of Object.entries(undecided)) console.log(`the accessibility checker could not decide ${rule} for ${count} elements, counted once for each page, width and scheme`);
-  console.log(`${pages.length} pages, ${passed} checks passed, ${faults} failed`);
-  process.exitCode = faults || !pages.length ? 1 : 0;
+  for (const [width, size] of [[320, 32], [1280, 40]]) await open(`${long}#tables`, at(width, 'light'), async (page) => {
+    const found = await page.evaluate(() => ({ size: parseFloat(getComputedStyle(document.querySelector('h1')).fontSize), line: parseFloat(getComputedStyle(document.querySelector('h1')).lineHeight), wrap: getComputedStyle(document.querySelector('main p')).textWrapStyle, under: getComputedStyle(document.querySelector('main p a')).textUnderlineOffset, top: document.querySelector(':target')?.getBoundingClientRect().top }));
+    expect(Math.abs(found.size - size) < 0.1, `${long} at ${width} pixels: the title has ${found.size} pixels; expected ${size}`);
+    expect(Math.abs(found.line / found.size - 1.15) < 0.01, `${long} at ${width} pixels: the title has lines of ${found.line} pixels; expected 1.15 times its size`);
+    expect(found.wrap === 'pretty', `${long} at ${width} pixels: paragraphs wrap as '${found.wrap}'; expected 'pretty'`);
+    expect(['0.2em', '3.2px'].includes(found.under), `${long} at ${width} pixels: links are underlined at '${found.under}'; expected 0.2em below the text`);
+    expect(found.top >= 8 && found.top < 40, `${long} at ${width} pixels: a heading that a link leads to is ${found.top} pixels below the edge; expected a small distance`);
+  });
+  // The place of a picture has its shape before the picture is there.
+  for (const width of WIDTHS) await open('about:blank', at(width, 'light'), async (page) => {
+    let answer;
+    const held = new Promise((done) => { answer = done; });
+    await page.route('**/*.svg', async (route) => { await held; await route.continue(); });
+    await page.goto(origin + long, { waitUntil: 'commit' });
+    await page.waitForSelector('.footer');
+    const place = () => page.evaluate(() => { const r = document.querySelector('main img').getBoundingClientRect(); return `${r.width} x ${r.height}`; });
+    const before = await place();
+    answer();
+    await page.waitForLoadState('load', { timeout: 10000 });
+    const after = await place();
+    expect(before === after && !after.endsWith(' x 0'), `${long} at ${width} pixels: the place of the picture is ${before} before it is there and ${after} afterwards; expected the same`);
+  });
 }
 const undecided = {};
 main().catch((e) => { console.log(`error: ${e.stack}`); process.exit(1); });
