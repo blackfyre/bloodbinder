@@ -13,9 +13,10 @@ gets its own OpenSpec change when it begins.
 | Not yet built | The generator |
 | Automatic | The workflow `check` for every push. The workflow `blood-newest` for a daily trial of Blood releases: GitHub starts it only from the main branch, so it first runs after it is merged |
 
-Somebody who takes over reads `README.md`, this page, then `proposal.md` and `design.md` of the change. Four choices in the design
-are recommendations that the maintainer has not confirmed yet: a template language of our own, Lua and separate programs for
-extensions, the way Blood's releases are followed, and an outside encoder for lossy WebP. Only the first and the third affect phase 1.
+Somebody who takes over reads `README.md`, this page, then `proposal.md` and `design.md` of the change. The maintainer has confirmed
+three choices in the design: a template language of our own, Lua and separate programs for extensions, and the way Blood's releases are
+followed (one pinned version, a daily trial of the newest, an update only by a reviewed commit). One recommendation is still open: an
+outside encoder for lossy WebP. It does not affect phase 1.
 
 ## Order
 
