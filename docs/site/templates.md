@@ -85,7 +85,7 @@ params:
 
 ## Check it {#check}
 
-```sh {file="check.sh" .wide}
+```sh {file="check.sh" mark="2" .wide}
 # "x" is fine
 sha256sum -c SUMS
 ```
@@ -343,7 +343,7 @@ With this file as `templates/code.html`, all code blocks of the site have number
 
 ```jinja {file="templates/code.html"}
 <pre{{ code.html_attributes }}><code>
-{%- for line in code.lines %}<span class="line" data-number="{{ loop.index }}">
+{%- for line in code.lines %}<span class="line{% if line.marked %} marked{% endif %}" data-number="{{ loop.index }}">
 {%- for token in line.tokens %}{% if token.class %}<span class="{{ token.class }}">{{ token.text }}</span>{% else %}{{ token.text }}{% endif %}{% endfor -%}
 </span>{% endfor -%}
 </code></pre>
@@ -357,7 +357,7 @@ With this file as `templates/code.html`, all code blocks of the site have number
 <h2 id="download">Download</h2>
 <h2 id="check">Check it</h2>
 <pre><code><span class="line" data-number="1"><span class="tok-comment"># &#34;x&#34; is fine</span>
-</span><span class="line" data-number="2">sha256sum -c SUMS
+</span><span class="line marked" data-number="2">sha256sum -c SUMS
 </span></code></pre>
 ```
 

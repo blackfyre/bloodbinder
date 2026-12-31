@@ -116,6 +116,22 @@ test "a mistake in a template is reported once, with the first page and the numb
     assert page_of_site(files, "index.md")?.starts_with("templates/code.html:1: error: unknown name `content`") && page_of_site(files, "index.md")?.ends_with("(in the code block at c.md:1)\n")
 }
 
+test "the built-in template for code writes the colours" {
+    let library = highlight.Library.load([])
+    provide { std.sys.Host } { library = shell()? }
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s")?
+        std.sys.Fs.write("/s/index.md", std.bytes.of_str("```sh {mark=2}\n# a < b\necho \"x\" # y\n```"))?
+        let .Some(site) = content.read("/s", content.Options { }).site else { assert false; return }
+        let contents = markdown.render_site(site, library).contents
+        let expected = markdown.html_of(contents[0])
+        assert expected.contains("<span class=\"tok-comment\"># a &lt; b</span>")
+        let w = write_site(site, contents, [own_template("home.html", "{{ page.content }}")])
+        let .Some(all) = w.pages else { assert false; return }
+        assert all[0].replace("&#34;", "&quot;") == expected
+    }
+}
+
 test "line breaks of a value are not lines of the template" {
     let got = page_of_site([("bloodbinder.toml", "raw_html = true"), ("index.md", "a\n\nb\n\n<textarea><b>"), ("templates/home.html", "{{ page.content }}\n{{ page.title }}")], "index.md")?
     expect(got.starts_with("templates/home.html:2: error: this value is inside `<textarea>` (which began in line 1)"), got)

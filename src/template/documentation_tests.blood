@@ -34,6 +34,11 @@ priv fn shell() -> highlight.Library needs { std.sys.Fs } fails { std.sys.IoErro
     highlight.Library.load([highlight.Source { file: "bash.xml", text: std.sys.Fs.read_text("packages/grammars/chroma/bash.xml")? }])
 }
 
+priv fn page_of_install(site: pages.Site) -> u64 {
+    for i in 0..site.pages.len() { if site.pages[i].file == "guide/install.md" { return i } }
+    0
+}
+
 /// What the templates make of the page `guide/install.md`: the page, or the messages.
 priv fn installed(site: pages.Site, library: highlight.Library, own: [Source]) -> str {
     let w = write_site(site, markdown.render_site(site, library).contents, own)
@@ -124,7 +129,23 @@ test "every entry of the data is in the documentation, and nothing else" {
         let shared = shared_data(site, contents)
         shared[1].push(entry("content", .Nothing))
         let code: Vec<Entry> = []
+        let lines_ = Value.Nothing
         for c in contents { for part in c.parts { if part is .Code { block } && code_data(block) is .Map(found) { code = found.clone() } } }
+        for e in code { if e.name == "lines" { lines_ = e.value.clone() } }
+        for (kind, value) in [("heading", headings_as(contents[page_of_install(site)].headings)), ("file", files([pages.File { file: "a/b", address: "", url: "" }])), ("line", lines_)] {
+            let .List(items) = value else { assert false; return }
+            let .Map(entries) = items[0].clone() else { assert false; return }
+            let (there, inside): (Vec<str>, bool) = ([], false)
+            for line in page.lines() {
+                if !line.starts_with("|") { inside = false }
+                if line.starts_with("| Entry of a $kind |") { inside = true }
+                if inside && line.starts_with("| `") { there.push(code_in(line.split("|")[1].trim())) }
+            }
+            there.sort()
+            let known = [e.name.clone() for e in entries]
+            known.sort()
+            expect(there == known, "the entries of a $kind are ${std.text.join(there, " ")}\n the program has ${std.text.join(known, " ")}")
+        }
         for (title, prefix, entries) in [("### site", "site.", shared[0].clone()), ("### page", "page.", shared[1].clone()), ("### code", "code.", code)] {
             let there: Vec<str> = []
             for cells in rows(page, title) { let name = code_in(cells[1]); if name.starts_with(prefix) { there.push(name[prefix.len()..].clone()) } }
