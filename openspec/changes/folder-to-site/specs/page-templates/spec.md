@@ -102,6 +102,17 @@ A page SHALL use the template that its front matter names, or else `home.html`, 
 - **WHEN** line 3 of `guide/start.md` names a template that is neither in the site's `templates` folder nor built in
 - **THEN** the build fails and the message has `guide/start.md:3` and the nearest known name
 
+### Requirement: Empty pages are named
+A template of the site's own that gives a page without any text SHALL give a warning that names the template.
+
+#### Scenario: Empty template
+- **WHEN** `templates/page.html` is empty and the site has two pages that use it
+- **THEN** one warning names `templates/page.html` and says how to get the built-in template
+
+#### Scenario: Empty template that no page is made of
+- **WHEN** `templates/footer.html`, which the template of a page includes, is empty, or an empty template is used by no page
+- **THEN** no warning is given
+
 ### Requirement: Templates always end
 A template that includes or extends itself without end SHALL fail the build with the chain of files. Templates that are nested too deeply, take too many steps or make too large a value or page SHALL fail the build with file and line.
 
