@@ -175,8 +175,8 @@ test "a disk that can neither exchange files nor link them" {
 }
 
 test "a folder that becomes a link just after a page in it was exchanged" {
-    // The second text is that of another page of ours, so the hash does not tell that it is foreign.
-    for text in ["thesis", "home"] {
+    // The others are texts of our own pages, old and new, so the hash does not tell that the file is foreign.
+    for text in ["thesis", "home", "guide", "guide 2"] {
         provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Meddling } {
             begin()?
             put_file("/docs/index.html", text)?
@@ -220,6 +220,20 @@ priv layer Subvolume: std.sys.Fs needs { std.sys.Fs } {
         s
     }
     ..
+}
+
+/// Files have another number of the disk than folders, as on an overlay whose layers are on two disks.
+priv layer Layered: std.sys.Fs needs { std.sys.Fs } {
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } {
+        let s = std.sys.Fs.stat(path)?
+        if s.kind is .File { s.dev += 1 }
+        s
+    }
+    ..
+}
+
+test "a disk made of layers" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Layered } { begin()?; assert is_repaired() }
 }
 
 test "a subvolume inside the output folder" {
