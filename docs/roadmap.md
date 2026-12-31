@@ -8,8 +8,8 @@ gets its own OpenSpec change when it begins.
 
 | | |
 |---|---|
-| Done | Inventory, five feasibility trials, build environment, specification of phase 1, workspace, checks, trial of Blood releases, highlighting engine measured against Chroma's test files, reading a content folder, Markdown to HTML with checked links, code blocks with grammars and theme of the site, template language |
-| Next | Tasks 5.3 and 5.4 in [`openspec/changes/folder-to-site/tasks.md`](../openspec/changes/folder-to-site/tasks.md) |
+| Done | Inventory, five feasibility trials, build environment, specification of phase 1, workspace, checks, trial of Blood releases, highlighting engine measured against Chroma's test files, reading a content folder, Markdown to HTML with checked links, code blocks with grammars and theme of the site, template language, the data and choice of templates |
+| Next | Task 6.1 in [`openspec/changes/folder-to-site/tasks.md`](../openspec/changes/folder-to-site/tasks.md) |
 | Not yet built | The generator |
 | Automatic | The workflow `check` for every push. The workflow `blood-newest` for a daily trial of Blood releases. Its first run, started by hand on 31 December 2026, passed with Blood 0.0.28 |
 

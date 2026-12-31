@@ -9,11 +9,13 @@ priv fn listed(messages: [bloodbinder.Message]) -> str {
     out
 }
 
+priv fn plain(names: [Entry]) -> Data { Data { names: names.to_vec(), shared: [] } }
+
 /// The page that the first file makes, after warnings; or the errors.
 priv fn shown_page(files: [(str, str)], data: [Entry]) -> str {
     let loading = load(sources(files))
     let .Some(t) = loading.templates else { return listed(loading.messages) }
-    let r = t.render(files[0].0, data)
+    let r = t.render(files[0].0, plain(data))
     "${listed(r.messages)}${r.html ?? ""}"
 }
 
@@ -78,6 +80,51 @@ test "filters" {
     ])
 }
 
+test "dates in another form" {
+    check_all([
+        ("{{ page.date | date(\"%d.%m.%Y\") }}", "31.12.2026"),
+        ("{{ page.updated | date(\"%-d/%-m/%y %H:%M:%S %z %:z 100%%\") }}", "31/12/26 18:05:00 -0130 -01:30 100%"),
+        // Without a time a date is the start of the day in UTC.
+        ("{{ page.date | date(\"%-H:%M%:z\") }}{{ page.date | date(\"\") }}", "0:00+00:00"),
+        ("{{ page.date | date(\"%Y年%m月<é\") }}", "2026年12月&lt;é"),
+        ("{{ page.nothing | default(page.date) | date(\"%Y\") }}", "2026"),
+    ])
+    let early = pages.Date { year: 7, month: 1, day: 2, has_time: true, hour: 3, minute: 4, second: 5, offset: 60, seconds: 0 }
+    assert shown_page([("p", "{{ d | date('%Y %y %m %-m %d %-d %H %-H %z') }}")], [Entry { name: "d", value: .Moment(early) }]) == "0007 07 01 1 02 2 03 3 +0100"
+}
+
+priv fn linked_page(title: str, other: u64) -> Vec<Entry> { [Entry { name: "title", value: text(title) }, Entry { name: "next", value: .Shared(other) }] }
+
+/// A site with two pages that lead to each other.
+priv fn linked() -> Data {
+    let site: Vec<Entry> = [Entry { name: "title", value: text("S") }, Entry { name: "pages", value: .List([.Shared(1), .Shared(2)]) }]
+    Data { names: [Entry { name: "page", value: .Shared(1) }, Entry { name: "site", value: .Shared(0) }], shared: [site, linked_page("A", 2), linked_page("B", 1)] }
+}
+
+test "pages lead to each other and to the site" {
+    for (written, expected) in [
+        ("{{ page.title }}{{ page.next.title }}{{ page.next.next.next.title }}{{ page[\"next\"][\"title\"] }}{{ (page.next).title }}", "ABBBB"),
+        ("{% for p in site.pages %}{{ p.title }}{% if p == page %}!{% endif %}{% if p != page %}?{% endif %}{% endfor %}", "A!B?"),
+        ("{% if page in site.pages and \"title\" in page and \"titel\" not in page and page and page.next is defined %}y{% endif %}", "y"),
+        ("{% set p = page.next %}{% include \"card\" with {q: p} %}", "BA"),
+        ("{{ (site.pages | last).title }}{{ site.pages[0].title }}{{ page.author | default(\"-\") }}", "BA-"),
+        ("{{ [page.title, site.title] | json | raw }}", "[\"A\",\"S\"]"),
+        ("{{ page.next.titel }}", "p:1: error: unknown name `titel`; the nearest known name is `title`\n"),
+        ("{{ page }}", "p:1: error: a page cannot be written as text; expected one of its entries, as in `page.title`\n"),
+        ("{{ site }}", "p:1: error: the site cannot be written as text; expected one of its entries, as in `page.title`\n"),
+        ("{{ site.pages | json }}", "p:1: error: the filter `json` got a page; expected entries of it, as in `{title: page.title, url: page.url} | json`\n"),
+        ("{{ page | upper }}", "p:1: error: the filter `upper` got a page; expected text, a number or a date\n"),
+        ("{% for a, b in page %}{% endfor %}", "p:1: error: `for` is over a page; expected a list or a map\n"),
+        ("{% if page < site %}{% endif %}", "p:1: error: a page and the site have no order; expected two numbers, two texts or two dates\n"),
+        ("{{ page[0] }}", "p:1: error: the number `0` is looked for in a page; expected a list with a position, or a map with a name\n"),
+    ] {
+        let .Some(t) = load(sources([("p", written.clone()), ("card", "{{ q.title }}{{ page.title }}")])).templates else { assert false; return }
+        let r = t.render("p", linked())
+        let got = "${listed(r.messages)}${r.html ?? ""}"
+        expect(got == expected, "$written\n     gave $got\n expected $expected")
+    }
+}
+
 test "conditions and comparisons" {
     let yes = ["page.weight == 3", "page.weight == 3.0", "page.weight != \"3\"", "page.weight > 2 and page.weight <= 3", "page.ratio < 2", "not page.draft",
         "page.draft or page.title", "page.date < page.updated", "\"two\" in page.tags", "\"four\" not in page.tags", "\"title\" in page", "\"Tom\" in page.title",
@@ -135,7 +182,7 @@ test "block in a base template" {
 test "one part replaced: of two templates with one name the later one counts" {
     let list = sources([("page.html", "{% include \"footer.html\" %}"), ("footer.html", "built in {{"), ("footer.html", "mine")])
     let .Some(t) = load(list).templates else { assert false; return }
-    let r = t.render("page.html", [])
+    let r = t.render("page.html", plain([]))
     assert r.html is .Some(out) && out == "mine"
 }
 
@@ -148,8 +195,8 @@ test "a misspelt name is an error with its line and the nearest known name" {
     assert one("<h1>\n{{ page.titel }}</h1>") == "page.html:2: error: unknown name `titel`; the nearest known name is `title`\n"
     let r = load([Source { name: "page.html", file: "templates/page.html", text: "\n{{ pgae.title }}" }])
     let .Some(t) = r.templates else { assert false; return }
-    assert listed(t.render("page.html", sample()).messages) == "templates/page.html:2: error: unknown name `pgae`; the nearest known name is `page`\n"
-    assert listed(t.render("pages.html", sample()).messages) == "pages.html: error: there is no template \"pages.html\"; the nearest known name is `page.html`\n"
+    assert listed(t.render("page.html", plain(sample())).messages) == "templates/page.html:2: error: unknown name `pgae`; the nearest known name is `page`\n"
+    assert listed(t.render("pages.html", plain(sample())).messages) == "pages.html: error: there is no template \"pages.html\"; the nearest known name is `page.html`\n"
 }
 
 test "every mistake names its line and what was expected" {
@@ -204,6 +251,14 @@ test "every mistake names its line and what was expected" {
         ("{{ page.title | join }}", "expected a list"),
         ("{{ page.content | upper }}", "the filter `upper` got finished HTML"),
         ("{{ page.content ~ \"a\" }}", "expected each value in a tag of its own"),
+        ("{{ page.title | date(\"%Y\") }}", "expected a date. Among keys of your own, only TOML has dates"),
+        ("{{ page.weight | date(\"%Y\") }}", "the filter `date` got the number `3`; expected a date"),
+        ("{{ page.date | date }}", "expected `date(\"%d.%m.%Y\")`"),
+        ("{{ page.date | date(\"%B\") }}", "`%B` stands for a word, which is another one in each language"),
+        ("{{ page.date | date(\"5 %\") }}", "`%` is no code of the filter `date`; expected %Y (2026)"),
+        ("{{ page.date | date(\"%-\") }}", "`%-` is no code"),
+        ("{{ page.date | date(\"%-é\") }}", "`%-é` is no code"),
+        ("{{ page.date | date(\"%\\n\") }}", "`\"%\\n\"` is no code"),
         ("{{ page.title | replace(\"\", \"a\") }}", "expected at least one character"),
         ("{{ {a: 1, a: 2} | json }}", "`a` is there twice"),
         ("{% block a %}{% endblock %}{% block a %}{% endblock %}", "is in line 3 already"),
@@ -301,7 +356,7 @@ test "a chain of many base templates" {
     let files: Vec<(str, str)> = [("t0", "{% block a %}0{% endblock %}")]
     for i in 1..400u64 { files.push(("t$i", "{% extends \"t${i - 1}\" %}{% block a %}{% endblock %}")) }
     let .Some(t) = load(sources(files)).templates else { assert false; return }
-    assert t.render("t399", []).html is .Some(out) && out == ""
+    assert t.render("t399", plain([])).html is .Some(out) && out == ""
 }
 
 test "loops inside loops stop at the limit of steps" {

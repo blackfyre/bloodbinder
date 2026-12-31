@@ -15,12 +15,20 @@ pub enum Value {
     Moment { date: pages.Date },
     List { items: Vec<Value> },
     Map { entries: Vec<Entry> },
+    /// The site or one of its pages: a position in `Data.shared`.
+    Shared { at: u64 },
 }
 
 /// `Html` is finished HTML from the program, such as the content of a page. The others are results of the filters `raw`, `json` and `url`.
 @derive(Copy, Eq) pub enum Form { Html, Raw, Json, Address }
 
 pub struct Entry { pub name: str, pub value: Value }
+
+/// What templates are run over. `names` are the names that they can use.
+///
+/// `shared` has the entries of the site at 0 and those of its pages after it. Pages lead to each other and to the site, so they are not values
+/// inside values: a value says which one it means, and a site of any size is there once for all of its pages.
+pub struct Data { pub names: Vec<Entry>, pub shared: Vec<Vec<Entry>> }
 
 /// `name` is what other templates call it, such as `footer.html`. `file` is what messages call it, such as `templates/footer.html`.
 pub struct Source { pub name: str, pub file: str, pub text: str }
@@ -156,6 +164,7 @@ priv fn described(v: Value) -> str {
         .Moment(_) => "a date",
         .List(_) => "a list",
         .Map(_) => "a map",
+        .Shared(at) => if at == 0 { "the site" } else { "a page" },
     }
 }
 

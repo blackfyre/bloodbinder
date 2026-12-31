@@ -70,17 +70,23 @@ priv const MAX_LIST: u64 = 20_000
 /// Adds text as it is and follows it.
 priv fn put(mut p: Page, t: str, spot: Spot) {
     p.out.push(t)
-    follow(mut p, spot)
+    follow(mut p, spot, true)
 }
 
-priv fn follow(mut p: Page, spot: Spot) {
+/// The same for a value. Its line breaks are not lines of the template.
+priv fn put_value(mut p: Page, t: str, spot: Spot) {
+    p.out.push(t)
+    follow(mut p, spot, false)
+}
+
+priv fn follow(mut p: Page, spot: Spot, counts_lines: bool) {
     let n = p.out.len()
     let line = spot.line
     while p.at < n {
         let i = p.at
         let b = p.out.byte(i)
         let is_space = b == ' ' || b == '\n' || b == '\t' || b == '\r' || b == 12
-        if b == '\n' { line += 1 }
+        if b == '\n' && counts_lines { line += 1 }
         p.at += 1
         match p.state {
             .Text => if b == '<' { p.state = .Open; p.begin = Spot { file: spot.file, line } },
@@ -218,10 +224,10 @@ priv fn write(mut p: Page, v: Value, spot: Spot, files: [Template]) -> Option<st
         .Marked { text: t, form } => (t.clone(), .Some(form)),
         _ => (text_of(v, line)?, .None),
     }
-    if form is .Some(.Raw) { put(mut p, t, spot); return .None }
+    if form is .Some(.Raw) { put_value(mut p, t, spot); return .None }
     let is_json = form is .Some(.Json)
     match p.state {
-        .Text => { put(mut p, if form is .Some(.Html) { t } else { escaped(t) }, spot); return .None },
+        .Text => { put_value(mut p, if form is .Some(.Html) { t } else { escaped(t) }, spot); return .None },
         .Comment { .. } | .Declaration => {},
         .TagName => {
             // `<h{{ level }}>`
@@ -240,14 +246,14 @@ priv fn write(mut p: Page, v: Value, spot: Spot, files: [Template]) -> Option<st
                 if !is_json { fail Fault { line, text: "this value is $place, where escaping for HTML does not protect; expected the filter `json`, as in `{{ value | json }}`" } }
                 read_code(mut p.code, p.out)
                 if json_refusal(p.code, p.out) is .Some(why) { fail Fault { line, text: "this value is $place; $why" } }
-                put(mut p, t, spot)
+                put_value(mut p, t, spot)
                 skip_value(mut p.code, p.out)
                 return .None
             }
         },
         .Quoted { .. } => return write_in_attribute(mut p, t, form, spot)?,
     }
-    put(mut p, escaped(t), spot)
+    put_value(mut p, escaped(t), spot)
     .None
 }
 
@@ -261,7 +267,7 @@ priv fn write_in_attribute(mut p: Page, t: str, form: Option<Form>, spot: Spot) 
         // not followed, so only its start is known to be one between tags.
         .Page => if !(form is .Some(.Html) && p.out.len() == p.start) { fail Fault { line, text: "this value is $place, which holds a whole page, so escaping it once does not protect; expected finished HTML at the start of the value. The filter `raw` works for HTML whose quotation marks are escaped" } },
         .Address => {
-            if p.settled { put(mut p, escaped(t), spot); return .None }
+            if p.settled { put_value(mut p, escaped(t), spot); return .None }
             let is_list = p.attribute == "values"
             if is_list && p.out.len() - p.start > MAX_LIST { fail Fault { line, text: "this value is $place, which is longer than $MAX_LIST bytes already; expected a shorter list, or the filter `raw`" } }
             let before = p.out[p.start..].clone()
@@ -273,12 +279,12 @@ priv fn write_in_attribute(mut p: Page, t: str, form: Option<Form>, spot: Spot) 
             for part in earlier {
                 if scheme_of(part) is .Some(s) && !contains_name(bloodbinder.SCHEMES, s) { fail Fault { line, text: "this value is $place in an address that starts with `${bloodbinder.shown(s)}:`; expected an address that starts with ${allowed_schemes()}, or the filter `raw`" } }
             }
-            if !is_list && is_settled(before) { p.settled = true; put(mut p, escaped(t), spot); return .None }
+            if !is_list && is_settled(before) { p.settled = true; put_value(mut p, escaped(t), spot); return .None }
             before.push(t)
             let parts: Vec<str> = if is_list { before.split(";") } else { [before.clone()] }
             for part in parts {
                 if scheme_of(part) is .Some(s) && !contains_name(bloodbinder.SCHEMES, s) {
-                    put(mut p, NO_ADDRESS, spot)
+                    put_value(mut p, NO_ADDRESS, spot)
                     return .Some(refused_address(t, s))
                 }
             }
@@ -292,12 +298,12 @@ priv fn write_in_attribute(mut p: Page, t: str, form: Option<Form>, spot: Spot) 
             } else if !(form is .Some(.Address) && is_after_url(p)) && !is_plain_style(t) {
                 fail Fault { line, text: "this value is $place and is ${described_text(t)}; expected only letters, digits, spaces and `# % . , - _`, an address as in `url({{ value | url }})`, or the filter `json` or `raw`" }
             }
-            put(mut p, escaped(t), spot)
+            put_value(mut p, escaped(t), spot)
             if form is .Some(.Json) { skip_value(mut p.code, p.out) }
             return .None
         },
     }
-    put(mut p, escaped(t), spot)
+    put_value(mut p, escaped(t), spot)
     .None
 }
 

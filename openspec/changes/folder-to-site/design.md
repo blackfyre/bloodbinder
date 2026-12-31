@@ -136,6 +136,12 @@ To know the place of a value, the interpreter follows the HTML that it writes, a
 conditions therefore cannot hide a place. In scripts it only knows whether the place is inside quotation marks, a comment or a regular
 expression. It does not know attributes that a library in the browser runs as code, such as `x-on:click`.
 
+**Pages are references.** Pages lead to their parents, children and the site, so they cannot be values inside values. The data of the site and of
+each page is there once, and a value says which one it means. Nothing that belongs to the whole site is copied for a page.
+
+**The content comes in two steps.** Every code block is written by `code.html` first; then each page gets its finished content, and the page
+templates run. A template for code therefore cannot use the content of a page.
+
 ### 5. Markdown through `md`, with our own renderer
 
 As in the trial: `md` gives events, `markdown` adds attributes and footnotes and writes HTML. Limits of the trial that this change

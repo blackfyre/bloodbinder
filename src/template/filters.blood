@@ -2,7 +2,8 @@
 namespace template
 
 /// Name, the smallest and largest number of arguments, and how it is written.
-priv const FILTERS: [(str, u64, u64, str); 14] = [
+priv const FILTERS: [(str, u64, u64, str); 15] = [
+    ("date", 1, 1, "date(\"%d.%m.%Y\")"),
     ("default", 1, 2, "default(value) or default(value, true)"),
     ("first", 0, 0, "first"),
     ("join", 0, 1, "join(\", \")"),
@@ -35,13 +36,17 @@ priv fn check_filter(name: str, count: u64, line: u64) fails { Fault } {
 priv fn filtered(name: str, move v: Value, args: [Value], line: u64, mut warnings: Vec<str>) -> Value fails { Fault } {
     match name {
         "raw" => .Marked { text: text_of(v, line)?, form: .Raw },
-        "json" => { let out = ""; push_json(mut out, v); .Marked { text: out, form: .Json } },
+        "json" => { let out = ""; push_json(mut out, v, line)?; .Marked { text: out, form: .Json } },
         "url" => {
             if v is .Marked { form: .Address, .. } { return v }
             .Marked { text: address_of(filter_text(name, v, line)?, mut warnings), form: .Address }
         },
         // For one part of an address, such as a value after `?q=`. Everything but letters, digits and `-._~` is encoded.
         "urlencode" => { let out = ""; std.url.encode_component(mut out, filter_text(name, v, line)?); .Marked { text: out, form: .Address } },
+        "date" => {
+            let .Moment(date) = v else { fail wrong_kind(name, v, if v is .Text(_) { "a date. Among keys of your own, only TOML has dates; in YAML they are text" } else { "a date" }, line) }
+            .Text(date_as(date, filter_text(name, args[0], line)?, line)?)
+        },
         "upper" => .Text(std.text.upper(filter_text(name, v, line)?)),
         "lower" => .Text(std.text.lower(filter_text(name, v, line)?)),
         "trim" => .Text(filter_text(name, v, line)?.trim()),
@@ -93,7 +98,7 @@ priv fn wrong_kind(filter: str, v: Value, expected: str, line: u64) -> Fault {
 /// What a filter for text works on. Finished HTML is refused: small and capital letters, or a cut, can break its tags.
 priv fn filter_text(filter: str, v: Value, line: u64) -> str fails { Fault } {
     match v {
-        .Marked { form: .Html, .. } | .Marked { form: .Raw, .. } | .List(_) | .Map(_) | .Nothing => fail wrong_kind(filter, v, "text, a number or a date", line),
+        .Marked { form: .Html, .. } | .Marked { form: .Raw, .. } | .List(_) | .Map(_) | .Shared(_) | .Nothing => fail wrong_kind(filter, v, "text, a number or a date", line),
         _ => text_of(v, line)?,
     }
 }
@@ -110,6 +115,7 @@ priv fn text_of(v: Value, line: u64) -> str fails { Fault } {
         .Nothing => fail Fault { line, text: "this value is empty; expected a value, or a default as in `value | default(\"\")`" },
         .List(_) => fail Fault { line, text: "a list cannot be written as text; expected a `for` loop or the filter `join` or `json`" },
         .Map(_) => fail Fault { line, text: "a map cannot be written as text; expected one of its entries, a `for` loop or the filter `json`" },
+        .Shared(_) => fail Fault { line, text: "${described(v)} cannot be written as text; expected one of its entries, as in `page.title`" },
     }
 }
 
@@ -119,9 +125,54 @@ priv fn written_date(d: pages.Date) -> str {
     if !d.has_time { return out }
     out.push("T${digits(d.hour, 2)}:${digits(d.minute, 2)}:${digits(d.second, 2)}")
     if d.offset == 0 { out.push("Z"); return out }
-    let minutes = if d.offset < 0 { 0 - d.offset } else { d.offset }
-    out.push("${if d.offset < 0 { "-" } else { "+" }}${digits(minutes / 60, 2)}:${digits(minutes % 60, 2)}")
+    out.push(offset_of(d, ":"))
     out
+}
+
+/// The codes of `date`. They are those of `strftime`, as in Python, and only those that write numbers.
+priv const DATE_CODES: str = "%Y (2026), %y (26), %m (01 to 12), %d (01 to 31), %H (00 to 23), %M, %S, %z (+0100), %:z (+01:00), %-m, %-d and %-H without a zero in front, and %% for a percent sign"
+
+/// The date in the form that a template asks for. A date without a time is the start of that day in UTC, as in comparisons.
+priv fn date_as(d: pages.Date, form: str, line: u64) -> str fails { Fault } {
+    let out = ""
+    let i: u64 = 0
+    while i < form.len() {
+        let start = i
+        while i < form.len() && form.byte(i) != '%' { i += 1 }
+        out.push(form[start..i])
+        if i == form.len() { break }
+        let from = i
+        i += 1
+        if i < form.len() && (form.byte(i) == '-' || form.byte(i) == ':') { i += 1 }
+        // The code may be a character of several bytes, which is none of ours.
+        if i < form.len() { i += 1 }
+        while !form.is_char_boundary(i) { i += 1 }
+        let code = form[from..i].clone()
+        match code {
+            "%Y" => out.push(digits(d.year, 4)),
+            "%y" => out.push(digits(d.year % 100, 2)),
+            "%m" => out.push(digits(d.month, 2)),
+            "%d" => out.push(digits(d.day, 2)),
+            "%H" => out.push(digits(d.hour, 2)),
+            "%M" => out.push(digits(d.minute, 2)),
+            "%S" => out.push(digits(d.second, 2)),
+            "%-m" => out.push("${d.month}"),
+            "%-d" => out.push("${d.day}"),
+            "%-H" => out.push("${d.hour}"),
+            "%z" => out.push(offset_of(d, "")),
+            "%:z" => out.push(offset_of(d, ":")),
+            "%%" => out.push("%"),
+            "%a" | "%A" | "%b" | "%B" | "%h" | "%p" => fail Fault { line, text: "`$code` stands for a word, which is another one in each language; expected codes for numbers: $DATE_CODES" },
+            _ => fail Fault { line, text: "`${bloodbinder.shown(code)}` is no code of the filter `date`; expected $DATE_CODES" },
+        }
+    }
+    out
+}
+
+/// The time zone: `+01:00`.
+priv fn offset_of(d: pages.Date, between: str) -> str {
+    let minutes = if d.offset < 0 { 0 - d.offset } else { d.offset }
+    "${if d.offset < 0 { "-" } else { "+" }}${digits(minutes / 60, 2)}$between${digits(minutes % 60, 2)}"
 }
 
 priv fn digits(n: i64, width: u64) -> str {
@@ -132,7 +183,7 @@ priv fn digits(n: i64, width: u64) -> str {
 
 /// JSON that is also safe as JavaScript inside `<script>`: no character in it can end the element, a comment, or a text in quotation marks of
 /// another kind.
-priv fn push_json(mut out: str, v: Value) {
+priv fn push_json(mut out: str, v: Value, line: u64) fails { Fault } {
     match v {
         .Nothing => out.push("null"),
         .Flag(on) => out.push("$on"),
@@ -144,7 +195,7 @@ priv fn push_json(mut out: str, v: Value) {
         .Moment(date) => push_json_text(mut out, written_date(date)),
         .List(items) => {
             out.push("[")
-            for i in 0..items.len() { if i > 0 { out.push(",") }; push_json(mut out, items[i]) }
+            for i in 0..items.len() { if i > 0 { out.push(",") }; push_json(mut out, items[i], line)? }
             out.push("]")
         },
         .Map(entries) => {
@@ -153,10 +204,12 @@ priv fn push_json(mut out: str, v: Value) {
                 if i > 0 { out.push(",") }
                 push_json_text(mut out, entries[i].name)
                 out.push(":")
-                push_json(mut out, entries[i].value)
+                push_json(mut out, entries[i].value, line)?
             }
             out.push("}")
         },
+        // A page leads to all others, so there would be no end.
+        .Shared(_) => fail Fault { line, text: "the filter `json` got ${described(v)}; expected entries of it, as in `{title: page.title, url: page.url} | json`" },
     }
 }
 

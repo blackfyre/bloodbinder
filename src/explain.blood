@@ -1,0 +1,72 @@
+/// The command `explain`: which address a file gets, which template, and why.
+namespace bloodbinder
+
+/// `text` is for the output and `errors` for the error output. `errors` is empty when a template was found.
+pub struct Explanation { pub text: str, pub errors: str }
+
+/// `file` is relative to the source folder, or absolute. A folder stands for its own page.
+pub fn explain(folder: str, file: str) -> Explanation needs { std.sys.Fs } {
+    let reading = content.read(folder, content.Options { })
+    let .Some(site) = reading.site else { return Explanation { text: "", errors: errors_of(reading.messages) } }
+    let wanted = path_in(folder, file)
+    let .Some(i) = page_from(site, wanted) else { return Explanation { text: "", errors: "error: ${why_no_page(folder, site, wanted)}\n" } }
+    let page = site.pages[i]
+    let own: Vec<str> = []
+    for part in site.parts { if template.template_name(part) is .Some(name) { own.push(name.clone()) } }
+    let choice = template.choose(page, own)
+    let named = if page.template.is_empty() { "" } else { ", which the front matter names in line ${page.template_line}" }
+    let out = "${shown(page.file)}\naddress: ${site.base_path[0..site.base_path.len() - 1]}${page.address}\ntemplate: ${if choice.error is .Some(_) { "none" } else { shown(choice.name) }}\nlooked for ${shown(choice.name)}$named:\n"
+    for k in 0..choice.places.len() { out.push("  ${k + 1}. ${shown(choice.places[k].file)}: ${if choice.places[k].found { "found" } else { "not there" }}\n") }
+    Explanation { text: out, errors: if choice.error is .Some(m) { "${m.line_of_text()}\n" } else { "" } }
+}
+
+priv fn errors_of(messages: [Message]) -> str {
+    let out = ""
+    for m in messages { if m.level is .Error { out.push("${m.line_of_text()}\n") } }
+    out
+}
+
+/// The path as pages have it: from the source folder, without `./` and without a slash at the end.
+priv fn path_in(folder: str, file: str) -> str needs { std.sys.Fs } {
+    let path = std.path.normalize(file)
+    if std.path.is_abs(path) {
+        // The folder can be reached through a link, so the way to the file is resolved as the folder's is.
+        let (real, target) = (std.sys.Fs.resolve(folder) ?? folder.clone(), std.sys.Fs.resolve(path) ?? path.clone())
+        if target == real { return "" }
+        let start = if real == "/" { real.clone() } else { "$real/" }
+        if target.starts_with(start) { return target[start.len()..].clone() }
+    }
+    if path == "." { return "" }
+    while path.ends_with("/") { path = path[0..path.len() - 1].clone() }
+    path
+}
+
+priv fn page_from(site: pages.Site, wanted: str) -> Option<u64> {
+    for i in 0..site.pages.len() {
+        let p = site.pages[i]
+        if p.file == wanted || (!p.has_file && p.file[0..p.file.len() - 1] == wanted) { return .Some(i) }
+        if !p.has_file { continue }
+        // `guide` stands for `guide/_index.md` or `guide/index.md`.
+        let name = std.text.ascii_lower_str(std.path.file_name(p.file) ?? "")
+        let folder = p.file[0..p.file.len() - name.len()].clone()
+        if folder.ends_with("/") { folder = folder[0..folder.len() - 1].clone() }
+        if folder == wanted && (name.starts_with("index.") || name.starts_with("_index.")) { return .Some(i) }
+    }
+    .None
+}
+
+priv fn why_no_page(folder: str, site: pages.Site, wanted: str) -> str needs { std.sys.Fs } {
+    let name = if wanted.is_empty() { "the source folder" } else { shown(wanted) }
+    if site.drafts_left_out > 0 {
+        if content.read(folder, content.Options { drafts: true }).site is .Some(all) && page_from(all, wanted) is .Some(_) {
+            return "$name is a draft, lies in a section that is one, or holds only drafts, so it has no address and no template"
+        }
+    }
+    let nearest = site.pages[0].file.clone()
+    let distance = std.u64.MAX
+    for p in site.pages {
+        let d = std.text.damerau_levenshtein(wanted, p.file, 1000) ?? continue
+        if d < distance { nearest = p.file.clone(); distance = d }
+    }
+    "$name is no page of the folder ${shown(folder)}; expected the path of a Markdown file in it. The nearest is ${shown(nearest)}"
+}
