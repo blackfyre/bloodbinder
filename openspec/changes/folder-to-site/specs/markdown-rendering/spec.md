@@ -29,6 +29,14 @@ Headings, paragraphs, lists, tables, block quotes, images and code blocks SHALL 
 - **WHEN** an attribute name starts with `on`, or an address uses `javascript:`, and raw HTML is not allowed
 - **THEN** the attribute is left out and a warning names file and line
 
+#### Scenario: Attribute that a library could run
+- **WHEN** a paragraph has an attribute whose name begins with `data-`, and raw HTML is not allowed
+- **THEN** the attribute is left out and a warning names file, line and the setting `raw_html`
+
+#### Scenario: Such an attribute of a code block
+- **WHEN** a code block has an attribute whose name begins with `data-`, and raw HTML is not allowed
+- **THEN** a template finds it among the attributes of the block, it is not written to the page, and a warning says so
+
 ### Requirement: Heading identifiers
 Every heading SHALL have an identifier that is unique in its page, made from its text in the style of GitHub unless the author sets one.
 

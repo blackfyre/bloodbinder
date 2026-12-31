@@ -6,7 +6,7 @@ priv const TAGS: [str; 31] = [
     "strong", "sup", "table", "tbody", "td", "th", "thead", "tr", "ul",
 ]
 
-priv const NAMES: [str; 14] = ["align", "alt", "checked", "cite", "class", "data-x", "disabled", "href", "id", "lang", "role", "src", "title", "type"]
+priv const NAMES: [str; 13] = ["align", "alt", "checked", "cite", "class", "disabled", "href", "id", "lang", "role", "src", "title", "type"]
 
 priv fn is_one_of(name: str, list: [str]) -> bool {
     for x in list { if x == name { return true } }
@@ -90,7 +90,7 @@ test "addresses that a browser would run" {
 }
 
 test "attributes that could run a script or change the page" {
-    for a in ["onclick=x", "OnClick=\"x\"", "ONLOAD='x'", "style=\"x\"", "STYLE=x", "srcdoc=x", "src=x", "href=x", "action=x", "formaction=x", "xlink:href=x", "@click=x", ":href=x", "x-on:click=x", "v-html=x", "ping=x", "srcset=x", "background=x", "is=x", "hx-get=x", "contenteditable=true", "autofocus=x", "title=x title=y"] {
+    for a in ["onclick=x", "OnClick=\"x\"", "ONLOAD='x'", "style=\"x\"", "STYLE=x", "srcdoc=x", "src=x", "href=x", "action=x", "formaction=x", "xlink:href=x", "@click=x", ":href=x", "x-on:click=x", "v-html=x", "ping=x", "srcset=x", "background=x", "is=x", "hx-get=x", "contenteditable=true", "autofocus=x", "data-x=1", "DATA-hx-on-click=x", "title=x title=y"] {
         for body in ["# h {.c $a}", "p\n{.c $a}", "- l\n{.c $a}", "> q\n{.c $a}", "|t|\n|-|\n|u|\n{.c $a}", "![i](j){.c $a}"] {
             let r = render(body, "p.md", 1, Options { })
             let html = html_of(r.content)
@@ -100,6 +100,11 @@ test "attributes that could run a script or change the page" {
         assert fault_in(html_of(code.content)) == ""
     }
     assert notices("```x {onclick=a style=b file=c}\n```\n").split("\n").len() == 2
+    // A template for code can still use such an attribute, and the page's author hears that it is not in the page.
+    let code = render("```x {data-x=1 aria-label=c}\ny\n```\n", "p.md", 1, Options { })
+    assert html_of(code.content).contains("aria-label=\"c\"") && !html_of(code.content).contains("data-x")
+    assert notices("```x {data-x=1}\n```\n").contains("the attribute `data-x` is not written to the page") && notices("```x {data-x=1}\n```\n").contains("raw_html = true")
+    for body in ["a\n{data-x=1}\n", "```x {data-x=1}\ny\n```\n"] { assert page_with(body, Options { raw_html: true }).contains(" data-x=\"1\"") }
     // The value stays inside its quotes.
     assert page("a\n{title='\"><script>'}\n") == "<p title=\"&quot;&gt;&lt;script&gt;\">a</p>\n"
     assert page_with("a\n{onclick=x style=y}\n", Options { raw_html: true }) == "<p onclick=\"x\" style=\"y\">a</p>\n"

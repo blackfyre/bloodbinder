@@ -114,7 +114,7 @@ priv fn finished_code(mut s: State, number: u64) -> pages.CodeBlock {
     block.classes = slot.classes.clone()
     block.attributes = slot.others.clone()
     for a in slot.others {
-        if is_for_tag(a.name) { block.html_attributes.push(a.clone()) }
+        if is_for_tag(a.name, s.raw_html) { block.html_attributes.push(a.clone()) }
         if a.name == "mark" { block.marks = marked_lines(mut s, a.value, block.lines.len(), slot.mark_line) }
     }
     block

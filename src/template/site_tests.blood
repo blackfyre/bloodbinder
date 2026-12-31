@@ -147,5 +147,5 @@ test "the built-in template for code writes what the Markdown part writes" {
     // A site's own template gets all of it.
     let own = "{{ code.language }}|{{ code.id }}|{{ code.classes | join(\"+\") }}|{% for k, v in code.attributes %}{{ k }}={{ v }};{% endfor %}|{{ code.html_attributes }}|{{ code.lines | length }}|{{ code.source | length }}|{{ site.title }}{{ page.title }}"
     let got = page_of_site([("index.md", "# S"), ("a.md", text), ("templates/page.html", "{{ page.content }}"), ("templates/code.html", own)], "a.md")?
-    expect(got.contains("sh|x|wide+y|file=a&amp;b.sh;title=T;data-n=1;mark=1,3;| title=\"T\" data-n=\"1\"|3|22|SA"), got)
+    expect(got.contains("sh|x|wide+y|file=a&amp;b.sh;title=T;data-n=1;mark=1,3;| title=\"T\"|3|22|SA"), got)
 }

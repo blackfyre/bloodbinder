@@ -171,6 +171,9 @@ priv fn give(mut s: State, slot: u64, list: [pages.Attribute], line: u64) {
         }
         if !names.insert(a.name.clone()) { warn(mut s, line, "the attribute `${a.name}` is given twice; expected it once. The first one is used"); continue }
         if a.name == "mark" { s.slots[slot].mark_line = line }
+        if !s.raw_html && element is .Code && a.name.starts_with("data-") {
+            warn(mut s, line, "the attribute `${a.name}` is not written to the page, because it $DATA. A template for code can still use it. To write it, set `raw_html = true` in bloodbinder.toml")
+        }
         s.slots[slot].others.push(a.clone())
     }
 }
