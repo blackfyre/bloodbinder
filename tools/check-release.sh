@@ -107,14 +107,8 @@ done
 mkdir -p "$root/out" && inside=$(mktemp -d "$root/out/parts.XXXXXX")
 cp "$files/$name" "$files/$name.spdx.json" "$inside"
 if "$here/dev" perl tools/parts.pl --check "out/${inside##*/}/$name.spdx.json" "out/${inside##*/}/$name" > "$work/log" 2>&1; then ok "list of parts: $(cat "$work/log")"; else bad 'list of parts'; fi
-# What came after the first x86-64 processors: SSE3 to SSE4.2, AVX and FMA, whose names begin with v, and the smaller additions. `tzcnt` is not
-# here, because an older processor runs it as `bsf`.
-newer='v[a-z0-9]+|popcnt|lzcnt|movbe|cmpxchg16b|crc32[a-z]*|andn|bextr|bls[a-z]+|bzhi|mulx|rorx|sarx|shlx|shrx|pdep|pext|adcx|adox|aes[a-z0-9]+|sha(1|256)[a-z0-9]+|pclmul[a-z]*|gf2p8[a-z0-9]+|k[a-z]+[bdqw]|rdrand|rdseed'
-newer="$newer|fisttp[a-z]*|addsub[a-z]+|hadd[a-z]+|hsub[a-z]+|lddqu|movddup|movs[hl]dup|pabs[bwd]|palignr|phadd[a-z]+|phsub[a-z]+|pmaddubsw|pmulhrsw|pshufb|psign[bwd]"
-newer="$newer|blend[a-z]+|pblend[a-z]+|dpp[sd]|extractps|insertps|movntdqa|mpsadbw|packusdw|pcmpeqq|pcmpgtq|pcmp[ei]str[im]|pextr[bdq]|phminposuw|pinsr[bdq]|pmax(sb|sd|ud|uw)"
-newer="$newer|pmin(sb|sd|ud|uw)|pmov[sz]x[a-z]+|pmuldq|pmulld|ptest|round[ps][sd]|pextrw[[:space:]].*,[^,%]*\\(.*"
-if "$here/dev" sh -c "objdump -d --no-show-raw-insn 'out/${inside##*/}/$name' > /tmp/code && test -s /tmp/code && ! grep -m 3 -E '^ *[0-9a-f]+:[[:space:]]+((lock|rep[a-z]*|data16|bnd|notrack|[cdefgs]s|rex[.A-Z]*) )*($newer)([[:space:]]|\$)' /tmp/code" > "$work/log" 2>&1; then
-  ok 'no instruction of a newer x86-64 processor'
+if "$here/dev" sh -c "objdump -d --no-show-raw-insn 'out/${inside##*/}/$name' > /tmp/code && perl tools/check-processor.pl < /tmp/code" > "$work/log" 2>&1; then
+  ok 'no instruction of a newer x86-64 processor, except where the program asks for it'
 else bad 'expected a program for generic x86-64'; fi
 rm -rf "$inside"
 

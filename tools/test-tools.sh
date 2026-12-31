@@ -134,6 +134,9 @@ expect() {
   expect 'release notices a grammar that is not on the list' 1 "contains 'grammar New', which is not on the list" tried
   files; printf 'bloodbinder serve ' >> "$program"
   expect 'release notices a command that it does not try' 1 'add it to commands' tried
+  # The program no longer asks whether the processor has SSSE3 and SSE4.1.
+  files; perl -0777 -pi -e 's/\xF7\xC1\x00\x02\x08\x00/\xF7\xC1\x00\x00\x00\x00/ == 1 or die "expected one place that asks\n"' "$program"
+  expect 'release notices SHA-256 for newer processors that does not ask' 1 'FAIL  expected a program for generic x86-64' tried
   files
   expect 'a program for newer processors is built' 0 'ok: built' env BLOODBINDER_ROOT="$copy" "$root/dev" blood build --release --target x86_64-unknown-linux-musl -o changed/bloodbinder-linux-x86_64
   expect 'release notices a program for newer processors' 1 'FAIL  expected a program for generic x86-64' tried
@@ -204,6 +207,6 @@ wait
 cat "$work"/[1-8].out
 count=$(cat "$work"/[1-8].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=95
+expected=96
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]

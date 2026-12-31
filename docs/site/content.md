@@ -83,7 +83,7 @@ The site is then in the folder `public` inside `FOLDER`. Without `FOLDER`, the p
 | `--out FOLDER` | Writes the site into this folder, seen from the present one. It takes precedence over the setting `output` |
 | `--base-url URL` | The address at which the site will be. It takes precedence over the setting `base_url` |
 | `--drafts` | Builds drafts too |
-| `--strict` | Takes each warning as an error, and then writes nothing |
+| `--strict` | Takes each warning as an error, and then writes nothing. Only what an interrupted build left behind can give a warning after the site is written; the last line says so |
 | `--clock TIME` | Builds as if it were this time, a date as in front matter. Nothing in a site depends on the time yet, so it changes nothing |
 
 When a page, a template, a grammar or a setting has an error, the output folder stays as it was. The exit code is 0 when all is well, 1 when something is

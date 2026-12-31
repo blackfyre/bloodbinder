@@ -139,6 +139,8 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std
         for part in ["chroma", "own"] { grammars_in("${args[2]}/$part", mut shipped)? }
         let lib = highlight.Library.load(shipped)
         for f in lib.faults { std.sys.Stdio.eprintln("error: ${f.file}:${f.line}: ${f.why}") }
+        let shelf: Vec<highlight.Listed> = []
+        for s in shipped { if (try highlight.listing(s)) is .Ok(l) { shelf.push(l.clone()) } }
         let unknown = false
         for s in own {
             if lib.find(s.language) is .None { unknown = true; std.sys.Stdio.eprintln("error: tests/${s.name}: expected a name that starts with a shipped language") }
@@ -146,7 +148,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std
         if unknown || !lib.faults.is_empty() { return 1 }
         for s in own { samples.push(s.clone()) }
         samples.sort_by { (a: Sample, b: Sample) -> Ordering => a.name.cmp(b.name) }
-        if args[1] == "--shipped" && args.len() == 3 { provide { std.tasks.PoolTasks } { return check_shipped(lib, samples)? } }
+        if args[1] == "--shipped" && args.len() == 3 { provide { std.tasks.PoolTasks } { return check_shipped(lib, shelf, samples)? } }
         if args[1] == "--random" && args.len() == 5 {
             if number(args[3]) is .Some(seed) && number(args[4]) is .Some(rounds) {
                 provide { std.tasks.PoolTasks } { return check_random(lib, samples, seed, rounds)? }

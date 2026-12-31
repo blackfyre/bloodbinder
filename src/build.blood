@@ -23,7 +23,9 @@ pub fn build(folder: str, options: content.Options, strict: bool, shipped: [high
     // What an error of the output means for the folder is in its message.
     if stops { return Built { ok: false, messages, summary: "" } }
     let drafts = if site.drafts == 0 { "" } else { "; left out ${counted(site.drafts, "draft")}, which --drafts builds too" }
-    let summary = "${counted(site.pages, "page")} in ${shown(site.to)}: ${counted(report.written, "file")} written, ${report.unchanged} unchanged, ${report.removed} removed$drafts"
+    // The whole path, so that it can be found from anywhere.
+    let place = std.sys.Fs.resolve(site.to) ?? site.to.clone()
+    let summary = "${counted(site.pages, "page")} in ${shown(place)}: ${counted(report.written, "file")} written, ${report.unchanged} unchanged, ${report.removed} removed$drafts"
     Built { ok: true, messages, summary }
 }
 

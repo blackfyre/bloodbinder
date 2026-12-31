@@ -25,7 +25,7 @@ mkdir -p "$out/two/guide"
 printf '# Home\n\n[Start](guide/start.md)\n' > "$out/two/index.md"
 printf '# Start\n' > "$out/two/guide/start.md"
 cd "$out/two"
-expect 'a folder with two pages, without its name' 0 '3 pages in public: 5 files written' build
+expect 'a folder with two pages, without its name' 0 "3 pages in $out/two/public: 5 files written" build
 expect 'a second build has nothing to do' 0 '0 files written, 5 unchanged, 0 removed' build .
 cp -r public ../before
 printf '[x](nosuch.md)\n' > guide/start.md
@@ -41,7 +41,7 @@ expect 'version' 0 'bloodbinder ' version
 # The rights of a folder do not stop root.
 if [ "$(id -u)" -ne 0 ]; then
   chmod a-w public public/guide public/guide/start
-  expect 'an output folder without the right to write' 1 'error: public' build
+  expect 'an output folder without the right to write' 1 'no folder can be made here: Permission denied' build
   chmod -R u+w public
   if diff -r public ../before > "$out/log" 2>&1; then ok 'it is unchanged'; else bad 'expected an unchanged output folder'; fi
 fi

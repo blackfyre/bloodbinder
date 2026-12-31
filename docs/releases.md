@@ -26,7 +26,9 @@ The program is built once. The list, the image and the checks take that file, so
 - The program in images of Debian 13 and Alpine to which nothing was added, and in its own image, all without a network and with a read-only
   system: `version`, `licences`, and `explain` and `build` on an example site, with files that belong to the user who started it. If Docker is there, the image is tried with Docker too.
 - That the program has none of the instructions that came after the first x86-64 processors, from SSE3 to AVX-512, by a list of their names in
-  `tools/check-release.sh`, which can lack a rare one. Blood's default for x86-64 needs AVX2.
+  `tools/check-processor.pl`, which can lack a rare one. Blood's default for x86-64 needs AVX2. One function is an exception: Blood's SHA-256 has a
+  form for processors with instructions for it, and the program uses it only after it has asked the processor. The check looks for that question.
+  The program was not run on a processor without these instructions.
 - The list of parts, see below.
 
 A command that the program's help names and the check does not try is an error. Nobody has tried the image on macOS or Windows.

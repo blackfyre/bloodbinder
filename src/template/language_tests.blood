@@ -9,6 +9,9 @@ priv fn listed(messages: [bloodbinder.Message]) -> str {
     out
 }
 
+/// Marks a text that is HTML already.
+priv fn html(t: str) -> Value { .Marked { text: t.clone(), form: .Html } }
+
 priv fn plain(names: [Entry]) -> Data { Data { names: names.to_vec(), shared: [] } }
 
 /// The page that the first file makes, after warnings; or the errors.

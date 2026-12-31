@@ -143,6 +143,20 @@ test "a warning is printed, and stops a strict build before it changes anything"
     }
 }
 
+test "a warning that shows only after the files are written does not say that nothing was written" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", "# A")])?
+        assert ran(["build", "/s"])?.code == 0
+        // As an interrupted build leaves it, with a file of somebody else among its own.
+        let list = "/s/.bloodbinder/${paths("/s/.bloodbinder").find({ p => p.ends_with(".json") }) ?? ""}"
+        put([(list, std.sys.Fs.read_text(list)?.replace("\"stage\":\"\"", "\"stage\":\".bloodbinder-12-34\"").replace("\"placing\":false", "\"placing\":true")), ("/s/public/.bloodbinder-12-34/x", "theirs")])?
+        put([("/s/a.md", "# Changed")])?
+        let r = ran(["build", "/s", "--strict"])?
+        assert r.code == 1 && r.errors.contains("it is not ours, so it stays") && r.errors.ends_with("\nthe site was written, but with 1 warning, and --strict takes each as an error\n")
+        assert std.sys.Fs.read_text("/s/public/a/index.html")?.contains("Changed")
+    }
+}
+
 test "a site below a path" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
         put([("/s/index.md", "![p](p.png) [s](g/start.md#x) [o](https://other.example/)"), ("/s/p.png", "png"), ("/s/g/start.md", "# S\n## X")])?
@@ -175,10 +189,31 @@ test "the theme of the settings colours all pages" {
 
 test "drafts are left out and counted, or built" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
-        put([("/s/a.md", "# A"), ("/s/b.md", "---\ndraft: true\n---\n# B")])?
+        put([("/s/a.md", "# A"), ("/s/b.md", "---\ndraft: true\n---\n# Secret")])?
         let r = ran(["build", "/s"])?
-        assert r.out == "2 pages in /s/public: 4 files written, 0 unchanged, 0 removed; left out 1 draft, which --drafts builds too\n" && !std.sys.Fs.exists("/s/public/b")?
+        assert !all_of("/s/public")?.contains("Secret") && r.out == "2 pages in /s/public: 4 files written, 0 unchanged, 0 removed; left out 1 draft, which --drafts builds too\n" && !std.sys.Fs.exists("/s/public/b")?
         assert ran(["build", "/s", "--drafts"])?.out.starts_with("3 pages in ") && std.sys.Fs.exists("/s/public/b/index.html")?
+    }
+}
+
+test "what a site brings is used, and only what belongs to readers is published" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([
+            ("/s/a.md", "```rcp {mark=\"2\"}\nmix it\nbake\n```"), ("/s/b/c.md", "# C"), ("/s/.git/config", "hidden"), ("/s/.env", "hidden"), ("/s/templates/footer.html", "<footer>Own footer</footer>"),
+            ("/s/templates/code.html", "<ol>{% for line in code.lines %}<li>{% for token in line.tokens %}<i class=\"{{ token.class }}\">{{ token.text }}</i>{% endfor %}</li>{% endfor %}</ol>"),
+            ("/s/grammars/recipe.xml", "<lexer><config><name>recipe</name><alias>rcp</alias></config><rules><state name=\"root\"><rule words=\"mix bake\" suffix=\"\\b\"><token type=\"Keyword\"/></rule><rule pattern=\"\\s+|\\w\"><token type=\"Text\"/></rule></state></rules></lexer>"),
+        ])?
+        std.sys.Fs.make_dir_all("/s/files")?
+        let data: Vec<u8> = [0, 255, 13, 10, 128, 0]
+        std.sys.Fs.write("/s/files/Data 1.bin", data)?
+        let r = ran(["build", "/s", "--strict"])?
+        assert r.errors == "" && r.code == 0
+        assert std.sys.Fs.read("/s/public/files/Data 1.bin")? == data
+        let found = paths("/s/public")
+        assert found[0..6].to_vec() == ["404.html", "a/index.html", "b/c/index.html", "b/index.html", "files/Data 1.bin", "index.html"] && found.len() == 7
+        for page in found { if page.ends_with(".html") { assert std.sys.Fs.read_text("/s/public/$page")?.count("Own footer") == 1 } }
+        let html = std.sys.Fs.read_text("/s/public/a/index.html")?
+        assert html.count("<li><i class=\"tok-keyword\">") == 2 && html.contains("<i class=\"tok-keyword\">mix</i>")
     }
 }
 
