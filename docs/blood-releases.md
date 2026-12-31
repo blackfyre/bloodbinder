@@ -11,17 +11,19 @@ tools/try-blood.sh 0.0.28   # a given one, not older than the pin
 ```
 
 It needs what `tools/check.sh` needs, and the network. It copies the working tree, builds the container with that release, migrates the
-copy with `blood pkg update` and `blood rewrite --to`, and runs each part of `tools/check.sh` until one fails. Your working tree stays
-as it is. Building the documentation site with both versions and comparing them comes with task 7.5.
+copy with `blood pkg update` and `blood rewrite --to`, and runs each part of `tools/check.sh` until one fails. When all pass, it
+builds the documentation site with both versions from the same pages and compares all files, byte by byte. Your working tree stays as it is.
 
 | Exit code | Meaning |
 |---|---|
 | 0 | All steps passed, or no release is newer than the pin |
 | 1 | The release does not work for us. The output names the step and the first error. A step that takes longer than ten minutes, and a release without our archive or its checksum, count as this |
-| 2 | The trial could not be made, for example because the network or the download failed. This says nothing about the release |
+| 2 | The trial could not be made, for example because the network or the download failed, or because the pinned version does not build the documentation site. This says nothing about the release |
+| 3 | All checks passed, but the documentation site is not the same as with the pin. The output names the files |
 
 Everything is kept in `~/.cache/bloodbinder/try-VERSION/` until the next trial of the same version: `result`, a log for each step,
-`migration.patch` with the new pins and what Blood's tool changed, and the copy in `b/`.
+`migration.patch` with the new pins and what Blood's tool changed, and the copy in `b/`. The sites are in `a/out/site/site`
+for the pin and in `b/out/site/site` for the release, and `differences` names each file that differs.
 
 The checksum comes from the release itself. A trial therefore shows that a release works for us, not that nobody replaced it. The copy's
 own scripts are not run outside the container.
@@ -50,6 +52,17 @@ The issue is called `Blood VERSION: the trial failed at "STEP"`. Main uses the p
    - **Wait** for the next release, when the cause looks like an error that Blood will correct. Close the issue when a later version is ready.
    - **Report it** at [anomalyco/blood](https://github.com/anomalyco/blood/issues), with an example that does not need our source. Blood accepts issues and
      no pull requests from outside.
+
+## When the site differs
+
+The issue is called `Blood VERSION: the documentation site differs` and names the files. All checks passed.
+
+1. Run `tools/try-blood.sh VERSION`, then `diff -r a/out/site/site b/out/site/site | cat -v` in `~/.cache/bloodbinder/try-VERSION/`. `cat -v` keeps
+   commands to the terminal from working, and shows letters with accents as codes. The files in `b` come from a program that nobody
+   here has reviewed: read them as text, and do not open them in a browser that you are signed in with.
+2. Find out which change of Blood is the reason, in its `UPGRADE.md` or in `migration.patch`.
+3. Whoever directs the project decides, and writes the decision in the issue. When the new site is right, the pin moves as after a success. When it is wrong,
+   go on as after a failure.
 
 ## When a trial succeeds
 

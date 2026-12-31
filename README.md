@@ -40,6 +40,7 @@ languages, a preview server. The [roadmap](docs/roadmap.md) has the order.
 | [packages/grammars](packages/grammars/README.md) | Which languages can be highlighted, with the measured table |
 | [docs/commonmark.md](docs/commonmark.md) | The CommonMark examples, and each one whose result differs on purpose |
 | [docs/blood-releases.md](docs/blood-releases.md) | How a new Blood release is tried, and what follows from the result |
+| [docs/measurements.md](docs/measurements.md) | How long a build takes and how much memory it needs, and how to repeat the measurement |
 | [docs/releases.md](docs/releases.md) | The files that a release will have, how they are made and what is checked |
 | [spikes/README.md](spikes/README.md) | Feasibility trials with their measured results |
 
@@ -58,7 +59,7 @@ and the pinned Blood release, checks the release's SHA-256, and runs a command i
 ```
 
 `tools/check.sh` runs all checks that a change has to pass; it also needs Perl, and OpenSpec 2.5.0 with Node.js 22.20 or newer. The same
-checks run on GitHub for every push. A daily job tries new Blood releases, see [docs/blood-releases.md](docs/blood-releases.md).
+checks run on GitHub for every pull request and for main. A daily job tries new Blood releases, see [docs/blood-releases.md](docs/blood-releases.md).
 
 The first run of `./dev` downloads packages and builds the image, which takes about 1.2 GB. The compiler cache stays in the Podman
 volume `bloodbinder-dev-cache`. To remove both:

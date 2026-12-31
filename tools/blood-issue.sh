@@ -1,5 +1,5 @@
 #!/bin/sh
-# Turns the result of tools/try-blood.sh into the one issue that each Blood version has, open for "failed" and for "ready".
+# Turns the result of tools/try-blood.sh into the one issue that each Blood version has, open for "failed", for "ready" and for a site that differs.
 #   tools/blood-issue.sh < RESULT          prints title and text, needs no network
 #   tools/blood-issue.sh --post < RESULT   creates or updates the issue in $GH_REPO with the GitHub CLI
 #   tools/blood-issue.sh --find X.Y.Z      prints the number of the version's issue in $GH_REPO, or nothing
@@ -29,6 +29,7 @@ esac
 LC_ALL=C tr -cd '\12\40-\176' > "$tmp/result"
 field() { sed -n "s/^$1=//p" "$tmp/result" | head -n 1 | cut -c 1-300; }
 version=$(field version) status=$(field status) sha256=$(field sha256) step=$(field step) error=$(field error)
+count=$(field count) files=$(sed -n 's/^files=//p' "$tmp/result" | head -n 1 | cut -c 1-5000)
 check version "$version" "$version_form"
 pin=$(sed -n 's/^ARG BLOOD_VERSION=//p' "$root/container/Containerfile")
 guide="${GITHUB_SERVER_URL:-https://github.com}/${GH_REPO:-blackfyre/bloodbinder}/blob/main/docs/blood-releases.md"
@@ -66,6 +67,30 @@ All checks pass with Blood $version. The pin stays at $pin until somebody commit
 
 - Log: $log
 - How to move the pin: [$guide]($guide)
+END
+    ;;
+  differs)
+    check checksum "$sha256" '[0-9a-f]{64}'
+    check 'number of files' "$count" '[1-9][0-9]{0,5}'
+    check 'list of files' "$files" '((changed|added|missing):[A-Za-z0-9._/?-]{1,200} ?){1,20}'
+    title="Blood $version: the documentation site differs"
+    # Four spaces make each line a code block, as above.
+    cat > "$tmp/body" <<END
+All checks pass with Blood $version, but the documentation site that it builds is not the one of Blood $pin. This is not a failure: somebody has to
+look at the difference and decide whether it is right. The pin stays at $pin.
+
+Files that differ: $count. The first of them, at most 20:
+
+$(printf '%s\n' "$files" | tr ' ' '\n' | sed '/^$/d; s/^/    /; s/:/ /')
+
+| | |
+|---|---|
+| Version | \`$version\` |
+| SHA-256 of \`blood-$version-linux-x86_64.tar.gz\`, as the release lists it | \`$sha256\` |
+
+- Log: $log
+- Same trial on your machine: \`tools/try-blood.sh $version\`
+- What to do: [$guide]($guide)
 END
     ;;
   *) stop "the result has no valid status" ;;

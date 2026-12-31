@@ -26,6 +26,17 @@ A scheduled job SHALL look for a newer Blood release at least once a day and run
 - **WHEN** the newest release is the pinned one
 - **THEN** the job ends successfully without building
 
+### Requirement: A different site is a result of its own
+When all checks pass with a release but the documentation site differs from the one of the pinned version, the trial SHALL report the names of the files that differ. This SHALL be neither a failure nor a success.
+
+#### Scenario: One page differs
+- **WHEN** the program built with the new release writes one page of the documentation site in another way
+- **THEN** the issue for that version says that the site differs and names this file, with the version, its checksum and a link to the log
+
+#### Scenario: The same site
+- **WHEN** both programs write the same files with the same bytes
+- **THEN** the trial succeeds
+
 ### Requirement: A failed trial is visible and harmless
 A failed trial SHALL open or update one issue for that Blood version, with the failed step, the first error and a link to the log. It SHALL NOT change the pin, the main branch or the result of normal checks.
 

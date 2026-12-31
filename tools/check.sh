@@ -7,7 +7,7 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 root=${BLOODBINDER_ROOT:-$here}
 export BLOODBINDER_ROOT="$root"
-parts='pins imports grammars check test addresses lint licences built_in chroma commonmark random example command look release docs openspec spikes'
+parts='pins workflow imports grammars check test addresses lint licences built_in chroma commonmark random example command look release docs openspec spikes'
 
 # The Blood version has to be the same in the workspace, the container and the trials that the checks build.
 part_pins() {
@@ -23,6 +23,7 @@ part_pins() {
   return "$bad"
 }
 
+part_workflow() { perl "$here/tools/check-workflow.pl" "$root/.github/workflows/check.yml" "$("$here/tools/check.sh" --list)" "$("$here/tools/test-tools.sh" --list)"; }
 part_imports() { perl "$here/tools/check-imports.pl" "$root"; }
 part_grammars() { perl "$here/tools/check-grammars.pl" "$root/packages/grammars"; }
 part_built_in() { perl "$here/tools/built-in.pl" --check "$root"; }
@@ -62,12 +63,14 @@ trap 'rm -rf "$logs"' EXIT
 lane() {
   for name; do
     case "$chosen" in *" $name "*) ;; *) continue ;; esac
+    begin=$(date +%s)
     if "part_$name" > "$logs/$name" 2>&1; then echo ok > "$logs/$name.result"; fi
+    echo "$(($(date +%s) - begin)) s" > "$logs/$name.time"
   done
 }
 # The image is built once, before the lanes ask for it together. If that fails, the parts that need it fail and say why.
 case "$chosen" in *" check "*|*" test "*|*" addresses "*|*" lint "*|*" licences "*|*" chroma "*|*" commonmark "*|*" random "*|*" example "*|*" command "*|*" look "*|*" release "*|*" docs "*|*" spikes "*) "$here/dev" true || : ;; esac
-lane pins imports grammars built_in &
+lane pins workflow imports grammars built_in &
 lane check test addresses lint licences chroma commonmark random example command look release docs &
 lane openspec &
 lane spikes &
@@ -75,7 +78,7 @@ wait
 
 failed=0
 for part; do
-  echo "== $part"
+  echo "== $part, $(cat "$logs/$part.time")"
   cat "$logs/$part"
   # Only a part that reported success counts; one that never ran does not.
   if [ -f "$logs/$part.result" ]; then echo "ok    $part"; else echo "FAIL  $part"; failed=1; fi
