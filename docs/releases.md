@@ -84,7 +84,9 @@ export GH_REPO=blackfyre/bloodbinder
 version=0.1.0
 ```
 
-### Only before the first release
+### Only before the first release: done
+
+The maintainer has set all of this. It was read with the commands of step 3 on 1 January 2027 and is as expected. The steps stay here in case the settings are lost.
 
 1. Let GitHub Pages take the site from a workflow (in the settings: "Pages", source "GitHub Actions"):
 
@@ -114,7 +116,7 @@ version=0.1.0
 ### For each release
 
 1. Merge everything. `package.blood`, `src/main.blood` and `src/main_tests.blood` have the version. `README.md`, `SECURITY.md`, `docs/roadmap.md`, `docs/threats.md` and,
-   in `docs/site`, `index.md` and `status.md` describe the release: no check finds a sentence that is out of date.
+   in `docs/site`, `index.md` and `status.md` describe the release, and `docs/threats.md` has a date: no check finds a sentence that is out of date.
 2. Look whether there is a newer Blood release than the pinned one, and move the pin first, or say in the notes why not, see [blood-releases.md](blood-releases.md):
 
    ```sh
@@ -196,8 +198,8 @@ version=0.1.0
 | `gh release edit` answers 404 or 403 for a release that is there | The commit of the release has other workflows than `main`, and `gh` may not edit workflows | `gh auth refresh -h github.com -s workflow` |
 | The text was not replaced | The release says that its text is missing | Step 6 also works after the release is published |
 | The release is published as a pre-release, or not as the newest | `pages` does not start, or the address in the quick start gives 404 or an older version | `gh release edit "v$version" --prerelease=false --latest` |
-| Pages is not switched on | The job `publish` fails. The release is there and complete | Set it, then `gh run rerun NUMBER --failed` |
-| The environment does not allow the tag | The job `publish` is refused before its first step, with a message about the protection rules of `github-pages` | Add the rule for `v*`, then `gh run rerun NUMBER --failed` |
+| Pages is no longer switched on | The job `publish` fails. The release is there and complete | Set it, then `gh run rerun NUMBER --failed` |
+| The environment no longer allows the tag | The job `publish` is refused before its first step, with a message about the protection rules of `github-pages` | Add the rule for `v*`, then `gh run rerun NUMBER --failed` |
 | The documentation does not build on GitHub | The job `build` of `pages` fails. The old documentation stays | Correct it on `main` and start `pages` there by hand |
 
 The site is kept for the job `publish` for one day. After that, run the whole workflow again with `gh run rerun NUMBER`.

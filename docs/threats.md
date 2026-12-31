@@ -3,7 +3,7 @@
 What can go wrong in Bloodbinder, what prevents it, and which test shows that. A change that adds a new way in or out updates this page. How to
 report a fault privately is in [SECURITY.md](../SECURITY.md).
 
-The page describes the state of 31 December 2026. It is that of version 0.1.0,
+The page describes the state of 1 January 2027. It is that of version 0.1.0,
 the first release.
 
 | State | Meaning |

@@ -17,7 +17,8 @@ What it does, as specified in [`openspec/changes/folder-to-site`](openspec/chang
 - reads CommonMark with tables, footnotes, alerts and attributes, and stops when a link between pages leads nowhere;
 - highlights code in 241 languages, and keeps the same line structure for languages that it does not know;
 - takes a new language as a grammar file, other colours as a theme file, and changed pages as template files, without a rebuild;
-- changes only its own files in the output folder, and leaves the old site as it was when a page has an error.
+- changes only its own files in the output folder, and leaves the old site as it was when a page has an error;
+- names the file and the line of a mistake in a page, and says what it expected.
 
 What it does not do yet: extensions as programs or scripts (they come next), feeds, tags, image processing, several languages in one site, a preview
 server. It does not run on ARM processors, and nobody has tried it on macOS or Windows. The documentation has [the whole
