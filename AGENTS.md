@@ -40,7 +40,7 @@ Run `tools/check.sh` before a commit.
 - **Text is never lost.** For any input, a code block's output with its tags removed equals its source. The trial
   `spikes/run.sh` checks samples, and `tools/check.sh random` checks random text in all shipped languages. Do not weaken them.
 - **A new way in or out needs its threats.** A change that reads or writes something new, or takes input from a new place, updates `docs/threats.md`.
-- **The pages in `docs/site` are run by tests.** After an edit there, run `./dev blood test -k documentation` and `tools/check.sh docs`. A page states
+- **The pages in `docs/site` are run by tests.** After an edit there, run `./dev blood test` and `tools/check.sh docs`. A page states
   nothing that no test or trial showed.
 - **Errors name the file and line** and what was expected. Never write an empty or partial page in place of an error.
 - **No grammar without its origin.** `packages/grammars/origins.tsv` names origin, licence and notices of each file. Chroma's files stay unchanged.

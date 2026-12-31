@@ -13,7 +13,10 @@ name=bloodbinder-linux-x86_64
 mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder"
 work=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder/docs.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-mkdir "$work/release" "$work/bin" "$work/ann" "$work/git"
+mkdir "$work/release" "$work/bin" "$work/pages" "$work/site" "$work/ann" "$work/git"
+# Nothing is read or written through a link that a container left in the copy, or that the program leaves in its output: it could lead to any file of the user.
+links() { [ -L "$root/docs" ] || [ -n "$(find "$@" -type l)" ]; }
+if links "$root/docs/site"; then echo "error: docs/site: expected folders and files, without links"; exit 1; fi
 for file in "$name" SHA256SUMS; do
   if [ -L "$root/out" ] || [ -L "$root/out/release" ] || [ -L "$root/out/release/$file" ] || [ ! -f "$root/out/release/$file" ]; then
     echo "error: out/release/$file: expected a file and not a link; run tools/release.sh first"; exit 1
@@ -22,7 +25,7 @@ for file in "$name" SHA256SUMS; do
 done
 cp "$work/release/$name" "$work/bin/bloodbinder"
 cp "$here/tools/docs/curl" "$work/bin/curl"
-cp -r "$root/docs/site" "$work/ann/docs"
+cp -r "$root/docs/site" "$work/site/docs"
 "$here/tools/check-release.sh" --images
 debian=$(sed -n 's/^FROM \(docker.io[^ ]*debian:trixie-slim@[^ ]*\).*/\1/p' "$here/container/Containerfile")
 alpine=$(sed -n 's/^alpine=//p' "$here/tools/check-release.sh")
@@ -40,18 +43,20 @@ in_image() {
     -v "$work/release:/release:ro" -v "$work/bin:/usr/local/bin:ro" -v "$work/pages:/pages:ro" -v "$here/tools/docs:/docs:ro" "$image" "$@"
 }
 page() { perl "$here/tools/docs/page.pl" "$root/docs/site/$1" "$work/pages/$2" "$3"; }
-mkdir "$work/pages"
+# blocks FOLDER COUNT: so many blocks of commands are there, and none that is not run.
+blocks() { [ "$(find "$work/pages/$1" -name '*.sh' | wc -l)" -eq "$2" ] || { echo "expected $2 blocks of commands in these sections of the page"; return 1; }; }
 
-if check 'the documentation, strict' in_image "$debian" "$work/ann" bloodbinder build docs --out docs-site --strict; then
+if check 'the documentation, strict' in_image "$debian" "$work/site" bloodbinder build docs --out docs-site --strict; then
+  if links "$work/site"; then echo 'error: the finished site: expected folders and files, without links'; exit 1; fi
   rm -rf "$root/out/docs"
   mkdir -p "$root/out/docs"
-  cp -r "$work/ann/docs-site" "$root/out/docs/site"
+  cp -r "$work/site/docs-site" "$root/out/docs/site"
 fi
 
 # The steps have numbers. What follows them on the page is not needed for a first site.
 quick() {
   page quick-start.md quick '^[0-9]' &&
-    cp -r "$work/pages/quick/files/." "$work/ann" &&
+    blocks quick 4 && cp -r "$work/pages/quick/files/." "$work/ann" &&
     [ "$(cat "$work/pages/quick"/*.sh | grep -c .)" -eq 5 ] || { echo 'expected five commands in the steps'; return 1; }
   # The last command is the server, which does not end.
   in_image "$debian" "$work/ann" sh /docs/run.sh /pages/quick 1 2 3
@@ -66,7 +71,7 @@ if check 'the quick start up to the finished site, in a bare Debian 13' quick; t
 fi
 
 publish() {
-  page publish.md build '^(Build|Below|Look)' && page publish.md git '^Into a branch' || return 1
+  page publish.md build '^(Build|Below|Look)' && page publish.md git '^Into a branch' && blocks build 3 && blocks git 4 || return 1
   tools=$("$here/dev" --image)
   in_image "$debian" "$work/ann" sh /docs/run.sh /pages/build 1 &&
     grep -q '<link rel="canonical" href="https://example.org/">' "$work/ann/site/index.html" &&
@@ -86,8 +91,7 @@ publish() {
     echo "# Third notes" > index.md
     sh /docs/run.sh /pages/git 3 2
     cd ..; echo "# Fourth notes" > ../notes/index.md; cd ../notes
-    git -C ../pages pull -q origin pages; git -C ../pages rm -r --quiet .
-    sh /docs/run.sh /pages/git 2
+    sh /docs/run.sh /pages/git 4 2
     cd ../host.git; [ "$(git rev-list --count pages)" = 4 ]
     git show pages:CNAME | grep -x notes.example.org; git show pages:index.html | grep "<h1.*Fourth notes"'
 }

@@ -221,12 +221,16 @@ END
   mistake docs 'expected from the page:' "sed -i 's/^3 pages in/4 pages in/' docs/site/quick-start.md"
   mistake docs 'FAIL  its server' "sed -i '/^python3 /s/ site$/ notes/' docs/site/quick-start.md"
   mistake docs 'FAIL  the commands to publish' "sed -i 's/--orphan -b pages/--orphan -b page/' docs/site/publish.md"
+  mistake docs 'expected 4 blocks of commands' "printf '\n\140\140\140sh\nbloodbinder build --nosuch\n\140\140\140\n' >> docs/site/publish.md"
+  # The name of this case is in docs/threats.md.
+  copy="$work/docs-link"; fresh "$copy"; mkdir -p "$copy/out"; cp -r "$work/docs/out/release" "$copy/out"; ln -s /etc/hostname "$copy/docs/site/name.txt"
+  expect 'the documentation is not read through a link' 1 'docs/site: expected folders and files, without links' env BLOODBINDER_ROOT="$copy" "$root/tools/docs.sh"
   mistake docs 'leads nowhere' "echo '[x](nosuch.md)' >> docs/site/status.md"
 } > "$work/9.out" &
 wait
 cat "$work"/[1-9].out
 count=$(cat "$work"/[1-9].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=107
+expected=109
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]

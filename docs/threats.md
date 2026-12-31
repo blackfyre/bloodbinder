@@ -150,7 +150,7 @@ simulated in these tests.
 | Somebody runs the checks on a stranger's branch on their own computer: `./dev` and `tools/` of that branch run there, outside the container | Nothing | None | Accepted: this is so for the scripts of any project. Read the branch first, or let GitHub run it |
 | An action that we use is replaced | It is pinned by its commit | None: nothing fails when somebody adds one without a commit | Open |
 | Somebody changes main without the checks | GitHub asks for a pull request and a passed `check`, and refuses to rewrite or delete main | None: a setting of the repository, read on 31 December 2026 | Open |
-| Text of a page of the documentation runs as a command: the check `docs` runs the commands of two pages | They run only in containers without a network, which can write only to a folder made for the check. File names on a page cannot lead out of it | None | Open |
+| Text of a page of the documentation runs as a command: the check `docs` runs the commands of two pages | They run only in containers without a network, which can write only to folders made for the check. File names on a page cannot lead out of them, and links are refused | `tools/test-tools.sh`: "the documentation is not read through a link". None for the rest | Open |
 
 ## The daily trial of an unreviewed compiler
 

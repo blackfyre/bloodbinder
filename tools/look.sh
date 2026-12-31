@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds the example site of tools/look and the documentation with the built-in templates and style, and opens each page in a browser, with an accessibility checker. Run it as
-# tools/look.sh, outside ./dev: the browser has a container of its own, without a network. With --pictures FOLDER it also writes pictures there.
+# Builds the example site of tools/look and the documentation with the built-in templates and style, and opens each page in a browser, with an
+# accessibility checker. Run it as tools/look.sh, outside ./dev: the browser has a container of its own, without a network. With --pictures FOLDER it also writes pictures there.
 # With --site it only builds the sites. --image builds the browser's container and prints its name.
 set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)

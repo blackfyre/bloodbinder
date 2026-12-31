@@ -89,7 +89,11 @@ git worktree add ../pages pages
 git -C ../pages rm -r --quiet .
 ```
 
-Then build as above. Before you build on the first computer again, run `git -C ../pages pull` there, and the same `git rm`: the files are no longer those
-that this computer wrote.
+Then build as above. When you go back to the first computer, the files in the branch are no longer those that it wrote. So do this before you build there:
+
+```sh
+git -C ../pages pull origin pages
+git -C ../pages rm -r --quiet .
+```
 
 This was tried with a repository on the same computer, not with a host.
