@@ -1,0 +1,323 @@
+/// Turns the grammars that were read into rules that can run, and finds a grammar by the name of a language.
+namespace highlight
+
+/// A set of grammars that can use each other.
+pub struct Library {
+    priv grammars: Vec<Grammar>,
+    priv by_name: Map<str, u64>,
+    priv by_alias: Map<str, u64>,
+    /// The working memory of every search is made from this expression and grows as needed.
+    priv seed: Option<regex.PcreMatcher>,
+    /// The grammars that cannot be used, with the reason. A build must stop when there is one.
+    pub faults: Vec<BadGrammar>,
+}
+
+priv struct Words { priv sorted: Vec<str>, priv prefix: Option<regex.PcreMatcher>, priv suffix: Option<regex.PcreMatcher> }
+
+priv enum Matcher {
+    Pattern { m: regex.PcreMatcher },
+    Words { w: Words },
+    /// The empty pattern, which rules use that only change the state.
+    Always,
+}
+
+priv struct Rule {
+    priv line: u64,
+    priv file: str,
+    priv matcher: Matcher,
+    priv emit: Emit,
+    priv moves: Vec<Move>,
+    /// For each group in Chroma's numbering, its number here. Empty when both are the same.
+    priv order: Vec<u64>,
+}
+
+/// Rules are kept once, in `rules`; a state is a list of positions in it, with its includes resolved.
+priv struct Grammar {
+    priv file: str,
+    priv name: str,
+    priv aliases: Vec<str>,
+    priv files: Vec<str>,
+    priv priority: f64,
+    priv ignore_case: bool,
+    priv end_line: bool,
+    priv delegate: str,
+    priv rules: Vec<Rule>,
+    priv states: Vec<Vec<u64>>,
+    priv state_ids: Map<str, u64>,
+}
+
+/// Loads grammars together, because one can take states from another. A later one replaces an earlier one with the same name.
+pub fn Library.load(sources: [Source]) -> Library {
+    let faults: Vec<BadGrammar> = []
+    let raw: Vec<RawGrammar> = []
+    for i in 0..sources.len() {
+        let read: Result<RawGrammar, BadGrammar> = try read_grammar(sources[i])
+        match move read {
+            .Err(e) => faults.push(move e),
+            .Ok(g) => {
+                let place: Option<u64> = .None
+                for j in 0..raw.len() { if raw[j].name == g.name { place = .Some(j) } }
+                if place is .Some(j) { raw[j] = move g } else { raw.push(move g) }
+            }
+        }
+    }
+    let grammars: Vec<Grammar> = []
+    for i in 0..raw.len() {
+        let built: Result<Grammar, BadGrammar> = try build(raw, i)
+        match move built {
+            .Err(e) => faults.push(move e),
+            .Ok(g) => grammars.push(move g),
+        }
+    }
+    // A grammar that names one that is missing or refused cannot be used either.
+    loop {
+        let lib = index(move grammars)
+        let kept: Vec<Grammar> = []
+        let dropped = false
+        for i in 0..lib.grammars.len() {
+            if missing(lib, lib.grammars[i]) is .Some(bad) {
+                faults.push(move bad)
+                dropped = true
+            } else {
+                kept.push(lib.grammars[i].clone())
+            }
+        }
+        if !dropped {
+            lib.faults = move faults
+            return lib
+        }
+        grammars = move kept
+    }
+}
+
+priv fn index(move grammars: Vec<Grammar>) -> Library {
+    let by_name: Map<str, u64> = Map.new()
+    let by_alias: Map<str, u64> = Map.new()
+    for i in 0..grammars.len() {
+        by_name.insert(grammars[i].name.clone(), i)
+        by_name.insert(std.text.lower(grammars[i].name), i)
+        for a in grammars[i].aliases {
+            by_alias.insert(a.clone(), i)
+            by_alias.insert(std.text.lower(a), i)
+        }
+    }
+    let seed: Option<regex.PcreMatcher> = try { Option.Some(regex.compile_pcre("a")?) } catch { regex.Refused { .. } => .None }
+    Library { grammars: move grammars, by_name: move by_name, by_alias: move by_alias, seed: move seed, faults: [] }
+}
+
+/// The names of the languages, in the order in which they were loaded.
+pub fn Library.languages(lib: Library) -> Vec<str> {
+    let out: Vec<str> = []
+    for g in lib.grammars { out.push(g.name.clone()) }
+    out
+}
+
+/// The name of the grammar for `language`: a name, a short name such as `js`, or the end of a file name such as `yml`.
+pub fn Library.find(lib: Library, language: str) -> Option<str> {
+    let .Some(i) = find_grammar(lib, language) else { return .None }
+    .Some(lib.grammars[i].name.clone())
+}
+
+priv fn find_grammar(lib: Library, language: str) -> Option<u64> {
+    if lib.by_name.lookup(language) is .Some(i) { return .Some(i) }
+    if lib.by_alias.lookup(language) is .Some(i) { return .Some(i) }
+    let low = std.text.lower(language)
+    if lib.by_name.lookup(low) is .Some(i) { return .Some(i) }
+    if lib.by_alias.lookup(low) is .Some(i) { return .Some(i) }
+    if language.is_empty() { return .None }
+    let best: Option<u64> = .None
+    for i in 0..lib.grammars.len() {
+        for f in lib.grammars[i].files {
+            if f == "*.$language" || f == language {
+                if best is .Some(b) { if lib.grammars[i].priority <= lib.grammars[b].priority { continue } }
+                best = .Some(i)
+            }
+        }
+    }
+    best
+}
+
+priv fn missing(lib: Library, g: Grammar) -> Option<BadGrammar> {
+    if !g.delegate.is_empty() && find_grammar(lib, g.delegate) is .None {
+        return .Some(BadGrammar { file: g.file.clone(), line: 1, why: "uses the grammar '${g.delegate}', which is not there" })
+    }
+    for r in g.rules {
+        if missing_in(lib, r.emit) is .Some(name) {
+            return .Some(BadGrammar { file: r.file.clone(), line: r.line, why: "uses the grammar '$name', which is not there" })
+        }
+    }
+    .None
+}
+
+priv fn missing_in(lib: Library, e: Emit) -> Option<str> {
+    match e {
+        .Other { language, .. } => if find_grammar(lib, language) is .None { return .Some(language.clone()) },
+        .Groups { parts } | .Named { parts, .. } => {
+            for p in parts { if missing_in(lib, p) is .Some(name) { return .Some(name) } }
+        }
+        _ => (),
+    }
+    .None
+}
+
+/// The states of a grammar, on top of those of the grammars that it imports.
+priv fn merge(all: [RawGrammar], at: u64, depth: u64, mut out: Vec<RawState>) fails { BadGrammar } {
+    let g: view RawGrammar = all[at]
+    if depth > 8 { fail BadGrammar { file: g.file.clone(), line: 1, why: "grammars import each other in a circle" } }
+    for name in g.imports {
+        let from: Option<u64> = .None
+        for i in 0..all.len() { if all[i].name == name || all[i].aliases.contains(name) { from = .Some(i) } }
+        let .Some(i) = from else {
+            fail BadGrammar { file: g.file.clone(), line: 1, why: "imports the grammar '$name', which is not there" }
+        }
+        merge(all, i, depth + 1, mut out)?
+    }
+    for s in g.states { put_state(mut out, s.clone()) }
+}
+
+priv fn build(all: [RawGrammar], at: u64) -> Grammar fails { BadGrammar } {
+    let raw: view RawGrammar = all[at]
+    let states: Vec<RawState> = []
+    merge(all, at, 0, mut states)?
+    let g = Grammar {
+        file: raw.file.clone(), name: raw.name.clone(), aliases: raw.aliases.clone(), files: raw.files.clone(), priority: raw.priority,
+        ignore_case: raw.ignore_case, end_line: raw.end_line, delegate: raw.delegate.clone(), rules: [], states: [], state_ids: Map.new(),
+    }
+    for i in 0..states.len() { g.state_ids.insert(states[i].name.clone(), i) }
+    if !g.state_ids.contains("root") { fail BadGrammar { file: raw.file.clone(), line: 1, why: "expected a state with the name 'root'" } }
+    // One list per state: a rule's position, or a state to include.
+    let direct: Vec<Vec<Part>> = []
+    for s in states {
+        let list: Vec<Part> = []
+        for r in s.rules {
+            if r.when is .Include { state } {
+                let .Some(id) = g.state_ids.lookup(state) else { fail no_state(r, state) }
+                list.push(Part.State(id))
+            } else {
+                list.push(Part.Rule(g.rules.len()))
+                g.rules.push(build_rule(raw, r)?)
+            }
+        }
+        direct.push(move list)
+    }
+    for i in 0..direct.len() {
+        let flat: Vec<u64> = []
+        if !flatten(direct, i, 0, mut flat) {
+            fail BadGrammar { file: raw.file.clone(), line: 1, why: "the state '${states[i].name}' includes itself" }
+        }
+        g.states.push(move flat)
+    }
+    for i in 0..g.rules.len() {
+        for j in 0..g.rules[i].moves.len() {
+            let joined: Vec<str> = []
+            match g.rules[i].moves[j] {
+                .Push { state } => if !g.state_ids.contains(state) {
+                    fail BadGrammar { file: g.rules[i].file.clone(), line: g.rules[i].line, why: "enters the state '$state', which does not exist" }
+                },
+                .Join { states: names } => { joined = names.clone() }
+                _ => (),
+            }
+            if joined.is_empty() { continue }
+            let name = "+${std.text.join(joined, "+")}"
+            if !g.state_ids.contains(name) {
+                let flat: Vec<u64> = []
+                for s in joined {
+                    let .Some(id) = g.state_ids.lookup(s) else {
+                        fail BadGrammar { file: g.rules[i].file.clone(), line: g.rules[i].line, why: "enters the state '$s', which does not exist" }
+                    }
+                    for k in 0..g.states[id].len() { flat.push(g.states[id][k]) }
+                }
+                g.state_ids.insert(name.clone(), g.states.len())
+                g.states.push(move flat)
+            }
+            g.rules[i].moves[j] = Move.Push { state: name }
+        }
+        if missing_state(g, g.rules[i].emit) is .Some(state) {
+            fail BadGrammar { file: g.rules[i].file.clone(), line: g.rules[i].line, why: "uses the state '$state', which does not exist" }
+        }
+    }
+    g
+}
+
+@derive(Copy)
+priv enum Part { Rule(u64), State(u64) }
+
+priv fn no_state(r: RawRule, state: str) -> BadGrammar {
+    BadGrammar { file: r.file.clone(), line: r.line, why: "includes the state '$state', which does not exist" }
+}
+
+/// False when a state includes itself, directly or through others.
+priv fn flatten(direct: [Vec<Part>], state: u64, depth: u64, mut out: Vec<u64>) -> bool {
+    if depth > direct.len() { return false }
+    for p in direct[state] {
+        match p {
+            .Rule(r) => out.push(r),
+            .State(s) => if !flatten(direct, s, depth + 1, mut out) { return false },
+        }
+    }
+    true
+}
+
+priv fn missing_state(g: Grammar, e: Emit) -> Option<str> {
+    match e {
+        .Own { state } => if !g.state_ids.contains(state) { return .Some(state.clone()) },
+        .Groups { parts } | .Named { parts, .. } => {
+            for p in parts { if missing_state(g, p) is .Some(name) { return .Some(name) } }
+        }
+        _ => (),
+    }
+    .None
+}
+
+priv fn compile(raw: RawGrammar, r: RawRule, pattern: str) -> regex.PcreMatcher fails { BadGrammar } {
+    let options = regex.PcreOptions { case_insensitive: raw.ignore_case, multi_line: !raw.one_line, dot_all: raw.dot_all }
+    regex.compile_pcre_with("\\G(?:${translate(pattern)})", options) catch {
+        regex.Refused { why, .. } => fail BadGrammar { file: r.file.clone(), line: r.line, why: "the regular expression is refused: $why" }
+    }
+}
+
+priv fn build_rule(raw: RawGrammar, r: RawRule) -> Rule fails { BadGrammar } {
+    let groups: u64 = 0
+    let order: Vec<u64> = []
+    let matcher: Matcher = .Always
+    match r.when {
+        .Pattern { text } => if !text.is_empty() {
+            let m = compile(raw, r, text)?
+            let names = m.capture_names()
+            groups = names.len()
+            // .NET counts the groups without a name first.
+            for i in 0..groups { if names[i].is_empty() { order.push(i + 1) } }
+            if order.len() == groups { order.clear() } else {
+                for i in 0..groups { if !names[i].is_empty() { order.push(i + 1) } }
+            }
+            matcher = Matcher.Pattern { m: move m }
+        },
+        .Words { list, prefix, suffix } => {
+            groups = 1
+            if !takes_no_text(prefix) || !takes_no_text(suffix) {
+                fail BadGrammar { file: r.file.clone(), line: r.line, why: "'prefix' and 'suffix' may only look at the text, not match a part of it" }
+            }
+            let w = Words { sorted: [], prefix: .None, suffix: .None }
+            for word in list { w.sorted.push(if raw.ignore_case { std.text.lower(word) } else { word.clone() }) }
+            w.sorted.sort()
+            if !prefix.is_empty() { w.prefix = .Some(compile(raw, r, prefix)?) }
+            if !suffix.is_empty() { w.suffix = .Some(compile(raw, r, suffix)?) }
+            matcher = Matcher.Words { w: move w }
+        }
+        .Include { .. } => (),
+    }
+    match r.emit {
+        .Groups { parts } | .Named { parts, .. } => {
+            if parts.len() != groups {
+                fail BadGrammar { file: r.file.clone(), line: r.line, why: "the rule has $groups groups and ${parts.len()} token elements for them" }
+            }
+            for p in parts {
+                if p is .Groups { .. } | .Named { .. } {
+                    fail BadGrammar { file: r.file.clone(), line: r.line, why: "a group cannot be divided into groups again" }
+                }
+            }
+        }
+        _ => (),
+    }
+    Rule { line: r.line, file: r.file.clone(), matcher: move matcher, emit: r.emit.clone(), moves: r.moves.clone(), order: move order }
+}

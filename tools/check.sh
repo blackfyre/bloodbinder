@@ -26,7 +26,8 @@ part_pins() {
 part_imports() { perl "$here/tools/check-imports.pl" "$root"; }
 part_check() { "$here/dev" blood check; }
 part_test() { "$here/dev" blood test; }
-part_lint() { "$here/dev" blood lint; }
+# Unlike the other commands, lint does not fetch the packages that are missing.
+part_lint() { "$here/dev" blood pkg fetch && "$here/dev" blood lint; }
 part_openspec() { (cd "$root" && OPENSPEC_TELEMETRY=0 openspec validate --all --strict); }
 part_spikes() { "$here/dev" sh spikes/run.sh; }
 

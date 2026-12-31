@@ -1,0 +1,25 @@
+namespace highlight
+
+test "patterns are rewritten where Blood's engine reads them in another way" {
+    assert translate(r"\d+[\w-]*") == r"\d+[\w-]*"
+    assert translate(r"\v[\v]") == r"\x0B[\x0B]"
+    assert translate("a{,2}") == r"a\{,2}"
+    assert translate("[a-z-[aeiou]]+") == "(?:(?![aeiou])[a-z])+"
+    assert translate("[a-z-[b-y-[m]]]") == "(?:(?!(?:(?![m])[b-y]))[a-z])"
+    assert translate("[]-[]x[-[]") == "[]-[]x[-[]"
+    assert translate(r"[\‐\’]\‐\]") == r"[‐’]‐\]"
+}
+
+test "a look-behind over blanks, digits and word characters gets an end" {
+    assert translate(r"(?<=\][ \t]*)a*") == r"(?<=\][ \t]{0,50})a*"
+    assert translate(r"(?<!(:|;)\s+?)\s*") == r"(?<!(:|;)\s{1,50}?)\s*"
+    assert translate(r"(?<=N\d+ *)") == r"(?<=N\d{1,50} {0,50})"
+    // Anything can stand here, and further away than 50 characters.
+    assert translate(r"(?<=a.*[^ ]+[ a]*)\w+") == r"(?<=a.*[^ ]+[ a]*)\w+"
+    assert translate(r"(?<name>\s+)") == r"(?<name>\s+)"
+}
+
+test "a prefix or suffix of words may not take text" {
+    for p in ["", r"\b", r"\b?", "^|(?<=a+)", "(?!-)", "(?:$|(?=[()]))"] { assert takes_no_text(p) }
+    for p in ["a", r"\s", "(?=a)b", "(a)", "(?=(a))", "."] { assert !takes_no_text(p) }
+}

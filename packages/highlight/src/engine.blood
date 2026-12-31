@@ -1,0 +1,279 @@
+/// The state machine that runs grammars over a text.
+namespace highlight
+
+/// A grammar inside a grammar inside ... at most this deep.
+priv const MAX_NESTING: u64 = 16
+/// Steps that every block may take, and further steps for each byte of it. A step tries the rules of one state at one place.
+priv const STEPS_PER_BLOCK: u64 = 10_000
+priv const STEPS_PER_BYTE: u64 = 100
+/// A pair of states can enter and leave each other without moving forward. After so many steps in one place one character is skipped.
+priv const MAX_STEPS_IN_PLACE: u64 = 1_000
+
+/// A stretch of the text with its kind.
+@derive(Copy)
+priv struct Piece { priv kind: Kind, priv lo: u64, priv hi: u64 }
+
+/// Why a run ended early, or what it noticed.
+priv struct Stop { priv trouble: Trouble, priv grammar: str, priv line: u64 }
+
+priv struct Run { priv steps: u64, priv max: u64, priv scratch: regex.PcreScratch, priv idle: Option<Stop> }
+
+@derive(Copy)
+priv struct Kinds { priv text: Kind, priv error: Kind, priv other: Kind, priv ignore: Kind }
+
+priv fn kind(name: str) -> Kind { Kind.named(name) ?? Kind { id: 0 } }
+
+/// Adds a piece. Pieces follow each other without a gap or an overlap; a rule that breaks this would lose or repeat text.
+/// A group can stand for a later one with the same text, as in `(([*_]).*?)\2`: then the piece gets the place that is next.
+priv fn put(mut out: Vec<Piece>, text: [u8], k: Kind, lo: u64, hi: u64, ignore: Kind) -> bool {
+    if lo >= hi || k == ignore { return true }
+    let n = out.len()
+    let from: u64 = if n == 0 { 0 } else { out[n - 1].hi }
+    let to = from + (hi - lo)
+    if lo != from && (to > text.len() || text[lo..hi] != text[from..to]) { return false }
+    if n > 0 && out[n - 1].kind == k { out[n - 1].hi = to } else { out.push(Piece { kind: k, lo: from, hi: to }) }
+    true
+}
+
+priv fn char_len(text: [u8], at: u64) -> u64 {
+    std.num.min(std.num.max(std.text.scalar_len(text[at]), 1), text.len() - at)
+}
+
+/// The end of the longest word at `at` whose surroundings fit.
+priv fn match_words(w: Words, ignore_case: bool, text: [u8], at: u64, mut run: Run) -> Option<u64> fails { regex.MatchLimitExceeded } {
+    let lo: u64 = 0
+    let hi = w.sorted.len()
+    let ends: Vec<u64> = []
+    let i: u64 = 0
+    let pos = at
+    // The words are sorted, so those that begin like the text are always next to each other.
+    while pos < text.len() && lo < hi {
+        let size = char_len(text, pos)
+        let raw: [u8] = text[pos..pos + size]
+        // Lower case can have another length than the text.
+        let lower = if ignore_case { std.text.lower(name_text(raw)) } else { "" }
+        let part: [u8] = if ignore_case { lower } else { raw }
+        for c in part {
+            while lo < hi && w.sorted[lo].len() <= i { lo += 1 }
+            let a = lo
+            let b = hi
+            while a < b { let m = (a + b) / 2; if w.sorted[m].byte(i) < c { a = m + 1 } else { b = m } }
+            lo = a
+            b = hi
+            while a < b { let m = (a + b) / 2; if w.sorted[m].byte(i) <= c { a = m + 1 } else { b = m } }
+            hi = a
+            i += 1
+        }
+        pos += size
+        if lo < hi && w.sorted[lo].len() == i { ends.push(pos) }
+    }
+    if ends.is_empty() { return .None }
+    if w.prefix is .Some(p) { if p.try_find_at_scratch(text, at, mut run.scratch)? is .None { return .None } }
+    let n = ends.len()
+    while n > 0 {
+        n -= 1
+        let .Some(s) = w.suffix else { return .Some(ends[n]) }
+        if s.try_find_at_scratch(text, ends[n], mut run.scratch)? is .Some(_) { return .Some(ends[n]) }
+    }
+    .None
+}
+
+/// Where a rule matched: the whole match, then its groups in Chroma's order.
+priv fn match_rule(g: Grammar, r: Rule, text: [u8], at: u64, mut run: Run) -> Option<Vec<Option<regex.Span>>> fails { regex.MatchLimitExceeded } {
+    match r.matcher {
+        .Always => .Some([Option.Some(regex.Span { lo: at, hi: at })]),
+        .Words { w } => {
+            let .Some(end) = match_words(w, g.ignore_case, text, at, mut run)? else { return .None }
+            let span = regex.Span { lo: at, hi: end }
+            .Some([Option.Some(span), Option.Some(span)])
+        }
+        .Pattern { m } => {
+            let .Some(found) = m.try_captures_at_scratch(text, at, mut run.scratch)? else { return .None }
+            if r.order.is_empty() { return .Some(move found) }
+            let sorted: Vec<Option<regex.Span>> = [found[0]]
+            for i in r.order { sorted.push(found[i]) }
+            .Some(move sorted)
+        }
+    }
+}
+
+@derive(Copy)
+priv struct Job { priv grammar: u64, priv depth: u64, priv end: u64 }
+
+/// Turns one matched span into pieces. `r` is the rule that matched, for messages.
+priv fn emit(
+    lib: Library, job: Job, r: Rule, e: Emit, groups: [Option<regex.Span>], group: u64, text: [u8], ks: Kinds, mut run: Run, mut out: Vec<Piece>,
+) fails { Stop } {
+    let g: view Grammar = lib.grammars[job.grammar]
+    let .Some(span) = groups[group] else { return }
+    let lo = span.lo
+    // The line break that was added at the end is not part of the text.
+    let hi = std.num.min(span.hi, job.end)
+    match e {
+        .Nothing => (),
+        .One { kind: k } => if !put(mut out, text, k, lo, hi, ks.ignore) { fail lost(g, r) },
+        .Groups { parts } => {
+            for i in 0..parts.len() { emit(lib, job, r, parts[i], groups, i + 1, text, ks, mut run, mut out)? }
+        }
+        .Own { state } => {
+            if lo >= hi { return }
+            nested(lib, job, r, job.grammar, state, [], text, regex.Span { lo, hi }, false, ks, mut run, mut out)?
+        }
+        .Other { language, swaps } => {
+            if lo >= hi { return }
+            let .Some(other) = find_grammar(lib, language) else { fail lost(g, r) }
+            nested(lib, job, r, other, "root", swaps, text, regex.Span { lo, hi }, false, ks, mut run, mut out)?
+        }
+        .Named { name, code, parts } => {
+            let other: Option<u64> = .None
+            if groups[name] is .Some(n) { other = find_grammar(lib, name_text(text[n.lo..n.hi])) }
+            for i in 0..parts.len() {
+                if i + 1 == code {
+                    if other is .Some(o) {
+                        if groups[code] is .Some(c) {
+                            let end = std.num.min(c.hi, job.end)
+                            if c.lo < end { nested(lib, job, r, o, "root", [], text, regex.Span { lo: c.lo, hi: end }, true, ks, mut run, mut out)? }
+                        }
+                        continue
+                    }
+                }
+                emit(lib, job, r, parts[i], groups, i + 1, text, ks, mut run, mut out)?
+            }
+        }
+    }
+}
+
+priv fn lost(g: Grammar, r: Rule) -> Stop { Stop { trouble: .Text, grammar: g.name.clone(), line: r.line } }
+
+/// Runs a grammar over the part of the text at `part` and adds its pieces to `out`.
+priv fn nested(
+    lib: Library, job: Job, r: Rule, other: u64, state: str, swaps: [Swap], text: [u8], part: regex.Span, whole: bool, ks: Kinds,
+    mut run: Run, mut out: Vec<Piece>,
+) fails { Stop } {
+    let found: Vec<Piece> = []
+    run_whole(lib, other, state, text[part.lo..part.hi], whole, job.depth + 1, ks, mut run, mut found)?
+    for p in found {
+        let k = p.kind
+        for s in swaps { if s.from == k { k = s.to; break } }
+        if !put(mut out, text, k, part.lo + p.lo, part.lo + p.hi, ks.ignore) { fail lost(lib.grammars[job.grammar], r) }
+    }
+}
+
+/// Runs a grammar and, where it has one, the grammar that gets the text it leaves as `Other`. The pieces cover all of `text`.
+/// `whole` is false for a part that belongs to a larger text: such a part gets no line break at its end.
+priv fn run_whole(
+    lib: Library, at: u64, state: str, text: [u8], whole: bool, depth: u64, ks: Kinds, mut run: Run, mut out: Vec<Piece>,
+) fails { Stop } {
+    let g: view Grammar = lib.grammars[at]
+    if depth > MAX_NESTING { fail Stop { trouble: .Nesting, grammar: g.name.clone(), line: 0 } }
+    if g.delegate.is_empty() {
+        run_one(lib, at, state, text, whole, depth, ks, mut run, mut out)?
+        return
+    }
+    let first: Vec<Piece> = []
+    run_one(lib, at, state, text, whole, depth, ks, mut run, mut first)?
+    let rest = std.bytes.Bytes.new()
+    for p in first { if p.kind == ks.other { rest.push_bytes(text[p.lo..p.hi]) } }
+    let .Some(root) = find_grammar(lib, g.delegate) else { fail Stop { trouble: .Text, grammar: g.name.clone(), line: 0 } }
+    let second: Vec<Piece> = []
+    run_whole(lib, root, state, rest.view_of(), whole, depth + 1, ks, mut run, mut second)?
+    // `second` counts in the text without the parts that `first` has already named. Lay it out over the gaps.
+    let next: u64 = 0
+    let used: u64 = 0
+    for p in first {
+        if p.kind != ks.other {
+            if !put(mut out, text, p.kind, p.lo, p.hi, ks.ignore) { fail Stop { trouble: .Text, grammar: g.name.clone(), line: 0 } }
+            continue
+        }
+        let from = p.lo
+        while from < p.hi && next < second.len() {
+            let size = std.num.min(second[next].hi - used, p.hi - from)
+            if !put(mut out, text, second[next].kind, from, from + size, ks.ignore) { fail Stop { trouble: .Text, grammar: g.name.clone(), line: 0 } }
+            from += size
+            used += size
+            if used == second[next].hi { next += 1 }
+        }
+    }
+}
+
+priv fn run_one(
+    lib: Library, at: u64, state: str, source: [u8], whole: bool, depth: u64, ks: Kinds, mut run: Run, mut out: Vec<Piece>,
+) fails { Stop } {
+    let g: view Grammar = lib.grammars[at]
+    let end = source.len()
+    let longer = std.bytes.Bytes.new()
+    if whole && g.end_line && (end == 0 || source[end - 1] != '\n') {
+        longer.push_bytes(source)
+        longer.push_byte('\n')
+    }
+    let text: [u8] = if longer.len() > 0 { longer.view_of() } else { source }
+    let job = Job { grammar: at, depth, end }
+    let start = g.state_ids.lookup(state) ?? 0
+    let stack: Vec<u64> = [start]
+    let pos: u64 = 0
+    let last_pos = std.u64.MAX
+    let in_place: u64 = 0
+    while pos < end && stack.len() > 0 {
+        run.steps += 1
+        if run.steps > run.max { fail Stop { trouble: .Steps, grammar: g.name.clone(), line: 0 } }
+        if pos != last_pos { last_pos = pos; in_place = 0 } else { in_place += 1 }
+        let top = stack[stack.len() - 1]
+        let hit: Option<Vec<Option<regex.Span>>> = .None
+        let which: u64 = 0
+        let stuck = in_place >= MAX_STEPS_IN_PLACE
+        if !stuck {
+            for i in g.states[top] {
+                let found = match_rule(g, g.rules[i], text, pos, mut run) catch {
+                    regex.MatchLimitExceeded { .. } => fail Stop { trouble: .Budget, grammar: g.name.clone(), line: g.rules[i].line }
+                }
+                if found is .Some(_) {
+                    hit = move found
+                    which = i
+                    break
+                }
+            }
+        } else {
+            in_place = 0
+            if run.idle is .None { run.idle = .Some(Stop { trouble: .Idle, grammar: g.name.clone(), line: 0 }) }
+        }
+        let .Some(groups) = hit else {
+            // As in Pygments: a line break that no rule takes begins again in the first state, so that a mistake ends with its line.
+            if !stuck && text[pos] == '\n' && top != start {
+                stack.clear()
+                stack.push(start)
+                continue
+            }
+            let size = char_len(text, pos)
+            if !put(mut out, text, ks.error, pos, std.num.min(pos + size, end), ks.ignore) { fail Stop { trouble: .Text, grammar: g.name.clone(), line: 0 } }
+            pos += size
+            continue
+        }
+        let r: view Rule = g.rules[which]
+        let from = pos
+        if groups[0] is .Some(all) { pos = all.hi }
+        let progress = pos > from
+        let height = stack.len()
+        for m in r.moves {
+            match m {
+                .Again => stack.push(top),
+                .Push { state: name } => stack.push(g.state_ids.lookup(name) ?? start),
+                .Pop { count } => stack.truncate(stack.len() - std.num.min(count, stack.len())),
+                .Join { .. } => (),
+            }
+        }
+        if !progress && stack.len() == height && stack[height - 1] == top {
+            // The rule matched nothing and changed nothing. Without this step it would do so for ever.
+            if run.idle is .None { run.idle = .Some(Stop { trouble: .Idle, grammar: g.name.clone(), line: r.line }) }
+            let size = char_len(text, pos)
+            if !put(mut out, text, ks.error, pos, std.num.min(pos + size, end), ks.ignore) { fail lost(g, r) }
+            pos += size
+        }
+        emit(lib, job, r, r.emit, groups, 0, text, ks, mut run, mut out)?
+        let covered: u64 = if out.is_empty() { 0 } else { out[out.len() - 1].hi }
+        if covered != std.num.min(pos, end) { fail lost(g, r) }
+    }
+    // The last state was left before the end of the text.
+    if pos < end {
+        if !put(mut out, text, ks.error, pos, end, ks.ignore) { fail Stop { trouble: .Text, grammar: g.name.clone(), line: 0 } }
+    }
+}

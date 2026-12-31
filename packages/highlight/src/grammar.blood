@@ -1,0 +1,348 @@
+/// Reads one file in Chroma's XML grammar format. Nothing is compiled here: a grammar can take states from another file.
+namespace highlight
+
+/// A grammar file as the caller read it. `file` appears in messages only.
+pub struct Source { pub file: str, pub text: str }
+
+/// Why a grammar cannot be used, and where.
+@derive(Eq, Show)
+pub struct BadGrammar { pub file: str, pub line: u64, pub why: str }
+
+@derive(Copy)
+priv struct Swap { priv from: Kind, priv to: Kind }
+
+/// How the text of a match, or of one of its groups, becomes tokens.
+priv enum Emit {
+    Nothing,
+    One { kind: Kind },
+    Groups { parts: Vec<Emit> },
+    /// The same grammar again, from this state.
+    Own { state: str },
+    Other { language: str, swaps: Vec<Swap> },
+    /// Another grammar for group `code`, named by the text of group `name`.
+    Named { name: u64, code: u64, parts: Vec<Emit> },
+}
+
+/// What a rule does to the stack of states.
+priv enum Move {
+    Again,
+    Push { state: str },
+    Pop { count: u64 },
+    Join { states: Vec<str> },
+}
+
+priv enum Test {
+    Pattern { text: str },
+    Words { list: Vec<str>, prefix: str, suffix: str },
+    Include { state: str },
+}
+
+/// A rule as the file has it.
+priv struct RawRule { priv file: str, priv line: u64, priv when: Test, priv emit: Emit, priv moves: Vec<Move> }
+
+priv struct RawState { priv name: str, priv rules: Vec<RawRule> }
+
+priv struct RawGrammar {
+    priv file: str,
+    priv name: str,
+    priv aliases: Vec<str>,
+    priv files: Vec<str>,
+    priv priority: f64,
+    priv ignore_case: bool,
+    priv dot_all: bool,
+    priv one_line: bool,
+    priv end_line: bool,
+    priv delegate: str,
+    priv imports: Vec<str>,
+    priv states: Vec<RawState>,
+}
+
+/// An element of the file. The format is small enough to read as a tree.
+priv struct Node { priv tag: str, priv line: u64, priv text: str, priv attrs: Vec<(str, str)>, priv inner: Vec<Node> }
+
+priv const MAX_XML_DEPTH: u64 = 64
+
+priv fn attr_of(n: Node, name: str) -> Option<str> {
+    for i in 0..n.attrs.len() {
+        if n.attrs[i].0 == name { return .Some(n.attrs[i].1.clone()) }
+    }
+    .None
+}
+
+priv fn need_attr(n: Node, name: str, file: str) -> str fails { BadGrammar } {
+    let .Some(value) = attr_of(n, name) else {
+        fail BadGrammar { file: file.clone(), line: n.line, why: "<${n.tag}> needs the attribute '$name'" }
+    }
+    value
+}
+
+priv fn attrs_named(n: Node, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..n.attrs.len() {
+        if n.attrs[i].0 == name { out.push(n.attrs[i].1.clone()) }
+    }
+    out
+}
+
+priv fn read_tree(source: Source) -> Node fails { BadGrammar } {
+    let bytes: [u8] = source.text
+    let file = source.file
+    // Chroma repeats an attribute to list several states: `<push state="a" state="b"/>`.
+    let scan = xml.Scanner.with_options(xml.Options { reject_duplicate_attrs: false })
+    scan.push(bytes)
+    scan.finish()
+    let open: Vec<Node> = [Node { tag: "", line: 1, text: "", attrs: [], inner: [] }]
+    let line: u64 = 1
+    let counted: u64 = 0
+    loop {
+        let step = scan.next() catch {
+            xml.Error.Malformed { at, .. } | xml.Error.Truncated { at } | xml.Error.TooLarge { at, .. }
+            | xml.Error.TooManyAttributes { at, .. } | xml.Error.WrongState { at } => {
+                let upto = std.num.min(at, bytes.len())
+                while counted < upto { if bytes[counted] == '\n' { line += 1 }; counted += 1 }
+                fail BadGrammar { file: file.clone(), line, why: "expected valid XML" }
+            }
+        }
+        let .Token { token } = step else { break }
+        while counted < token.start { if bytes[counted] == '\n' { line += 1 }; counted += 1 }
+        match token.kind {
+            .StartTag | .EmptyTag => {
+                let node = Node { tag: name_text(token.qualified(scan.buffer())), line, text: "", attrs: [], inner: [] }
+                let attrs = token.attrs(scan.buffer())
+                while attrs.next(scan.buffer()) is .Some(a) {
+                    node.attrs.push((name_text(a.qualified(scan.buffer())), a.value(scan.buffer())))
+                }
+                if token.kind is .EmptyTag {
+                    open[open.len() - 1].inner.push(move node)
+                } else {
+                    if open.len() > MAX_XML_DEPTH { fail BadGrammar { file: file.clone(), line, why: "elements are nested too deeply" } }
+                    open.push(move node)
+                }
+            }
+            .EndTag => {
+                let name = name_text(token.qualified(scan.buffer()))
+                if open.len() < 2 || open[open.len() - 1].tag != name {
+                    fail BadGrammar { file: file.clone(), line, why: "</$name> closes nothing" }
+                }
+                let done = open.pop() ?? Node { tag: "", line, text: "", attrs: [], inner: [] }
+                open[open.len() - 1].inner.push(move done)
+            }
+            .Text => { open[open.len() - 1].text.push(xml.decode(token.content(scan.buffer()))) }
+            .Cdata => { open[open.len() - 1].text.push(name_text(token.content(scan.buffer()))) }
+            .Comment | .Pi | .Declaration => (),
+        }
+    }
+    if open.len() != 1 {
+        fail BadGrammar { file: file.clone(), line: open[open.len() - 1].line, why: "<${open[open.len() - 1].tag}> is not closed" }
+    }
+    let top = open.pop() ?? Node { tag: "", line: 1, text: "", attrs: [], inner: [] }
+    for i in 0..top.inner.len() {
+        if top.inner[i].tag == "lexer" { return top.inner[i].clone() }
+    }
+    fail BadGrammar { file: file.clone(), line: 1, why: "expected a <lexer> element" }
+}
+
+priv fn name_text(b: [u8]) -> str { std.text.from_utf8_slice(b) ?? "" }
+
+priv fn read_kind(n: Node, name: str, file: str) -> Kind fails { BadGrammar } {
+    let value = need_attr(n, name, file)?
+    let .Some(kind) = Kind.named(value) else {
+        fail BadGrammar { file: file.clone(), line: n.line, why: "unknown token type '$value'" }
+    }
+    kind
+}
+
+priv fn read_number(n: Node, file: str) -> u64 fails { BadGrammar } {
+    std.num.parse_u64(n.text.trim()) catch {
+        _ => fail BadGrammar { file: file.clone(), line: n.line, why: "<${n.tag}> needs a number" }
+    }
+}
+
+/// The emitter that `n` describes, or `None` when `n` is something else.
+priv fn read_emit(n: Node, file: str) -> Option<Emit> fails { BadGrammar } {
+    match n.tag {
+        "token" => return .Some(Emit.One { kind: read_kind(n, "type", file)? }),
+        "bygroups" => return .Some(Emit.Groups { parts: read_emits(n, file)? }),
+        "usingself" => return .Some(Emit.Own { state: need_attr(n, "state", file)? }),
+        "using" => {
+            let swaps: Vec<Swap> = []
+            for i in 0..n.inner.len() {
+                let r: view Node = n.inner[i]
+                if r.tag != "remap" { fail BadGrammar { file: file.clone(), line: r.line, why: "unknown element <${r.tag}> in <using>" } }
+                swaps.push(Swap { from: read_kind(r, "from", file)?, to: read_kind(r, "to", file)? })
+            }
+            return .Some(Emit.Other { language: need_attr(n, "lexer", file)?, swaps })
+        }
+        "usingbygroup" => {
+            let name: u64 = 0
+            let code: u64 = 0
+            let parts: Vec<Emit> = []
+            for i in 0..n.inner.len() {
+                let c: view Node = n.inner[i]
+                match c.tag {
+                    "sublexer_name_group" => { name = read_number(c, file)? }
+                    "code_group" => { code = read_number(c, file)? }
+                    "emitters" => { parts = read_emits(c, file)? }
+                    _ => fail BadGrammar { file: file.clone(), line: c.line, why: "unknown element <${c.tag}> in <usingbygroup>" },
+                }
+            }
+            if name == 0 || code == 0 || name > parts.len() || code > parts.len() {
+                fail BadGrammar { file: file.clone(), line: n.line, why: "<usingbygroup> names a group that it has no emitter for" }
+            }
+            return .Some(Emit.Named { name, code, parts })
+        }
+        _ => return .None,
+    }
+}
+
+priv fn read_emits(n: Node, file: str) -> Vec<Emit> fails { BadGrammar } {
+    let out: Vec<Emit> = []
+    for i in 0..n.inner.len() {
+        let c: view Node = n.inner[i]
+        let .Some(e) = read_emit(c, file)? else {
+            fail BadGrammar { file: file.clone(), line: c.line, why: "unknown element <${c.tag}> in <${n.tag}>" }
+        }
+        out.push(move e)
+    }
+    out
+}
+
+/// Adds the changes of state that `n` describes. False when `n` is something else.
+priv fn read_moves(n: Node, file: str, mut out: Vec<Move>) -> bool fails { BadGrammar } {
+    match n.tag {
+        "push" => {
+            let states = attrs_named(n, "state")
+            if states.is_empty() { out.push(Move.Again) }
+            for s in states { out.push(if s == "#pop" { Move.Pop { count: 1 } } else { Move.Push { state: s.clone() } }) }
+        }
+        "pop" => {
+            let depth = attr_of(n, "depth") ?? "0"
+            let count = std.num.parse_u64(depth) catch {
+                _ => fail BadGrammar { file: file.clone(), line: n.line, why: "<pop> needs a number as 'depth'" }
+            }
+            out.push(Move.Pop { count })
+        }
+        "combined" => out.push(Move.Join { states: attrs_named(n, "state") }),
+        "mutators" => {
+            for i in 0..n.inner.len() {
+                let c: view Node = n.inner[i]
+                if !read_moves(c, file, mut out)? {
+                    fail BadGrammar { file: file.clone(), line: c.line, why: "unknown element <${c.tag}> in <mutators>" }
+                }
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+priv fn read_rule(n: Node, file: str) -> RawRule fails { BadGrammar } {
+    let pattern = attr_of(n, "pattern")
+    let words = attr_of(n, "words")
+    let prefix = attr_of(n, "prefix")
+    let suffix = attr_of(n, "suffix")
+    if pattern is .Some(_) && words is .Some(_) {
+        fail BadGrammar { file: file.clone(), line: n.line, why: "a rule has a 'pattern' or 'words', not both" }
+    }
+    if words is .None && (prefix is .Some(_) || suffix is .Some(_)) {
+        fail BadGrammar { file: file.clone(), line: n.line, why: "'prefix' and 'suffix' need 'words'" }
+    }
+    let when = Test.Pattern { text: pattern ?? "" }
+    if words is .Some(w) {
+        let list = std.text.split_whitespace(w)
+        if list.is_empty() { fail BadGrammar { file: file.clone(), line: n.line, why: "'words' is empty" } }
+        when = Test.Words { list, prefix: prefix ?? "", suffix: suffix ?? "" }
+    }
+    let rule = RawRule { file: file.clone(), line: n.line, when: move when, emit: .Nothing, moves: [] }
+    let moved = false
+    let emitted = false
+    for i in 0..n.inner.len() {
+        let c: view Node = n.inner[i]
+        if c.tag == "include" {
+            rule.when = Test.Include { state: need_attr(c, "state", file)? }
+            continue
+        }
+        if read_moves(c, file, mut rule.moves)? {
+            if moved { fail BadGrammar { file: file.clone(), line: c.line, why: "a rule changes the state in one element only" } }
+            moved = true
+            continue
+        }
+        let .Some(e) = read_emit(c, file)? else {
+            fail BadGrammar { file: file.clone(), line: c.line, why: "unknown element <${c.tag}> in <rule>" }
+        }
+        if emitted { fail BadGrammar { file: file.clone(), line: c.line, why: "a rule has one token element only" } }
+        emitted = true
+        rule.emit = move e
+    }
+    rule
+}
+
+priv fn read_grammar(source: Source) -> RawGrammar fails { BadGrammar } {
+    let file = source.file
+    let tree = read_tree(source)?
+    let g = RawGrammar {
+        file: file.clone(), name: "", aliases: [], files: [], priority: 1.0, ignore_case: false, dot_all: false,
+        one_line: false, end_line: false, delegate: "", imports: [], states: [],
+    }
+    for i in 0..tree.inner.len() {
+        let part: view Node = tree.inner[i]
+        if part.tag == "config" {
+            for j in 0..part.inner.len() {
+                let c: view Node = part.inner[j]
+                let value = c.text.trim()
+                let on = value == "true"
+                match c.tag {
+                    "name" => { g.name = value }
+                    "alias" => g.aliases.push(value),
+                    "filename" => g.files.push(value),
+                    "case_insensitive" => { g.ignore_case = on }
+                    "dot_all" => { g.dot_all = on }
+                    "not_multiline" => { g.one_line = on }
+                    "ensure_nl" => { g.end_line = on }
+                    "delegate" => { g.delegate = value }
+                    "priority" => {
+                        let p = std.num.parse_f64(value) catch {
+                            _ => fail BadGrammar { file: file.clone(), line: c.line, why: "<priority> needs a number" }
+                        }
+                        if p != 0.0 { g.priority = p }
+                    }
+                    // They serve to guess a language from a file or its text, which we do not do.
+                    "alias_filename" | "mime_type" | "analyse" => (),
+                    _ => fail BadGrammar { file: file.clone(), line: c.line, why: "unknown element <${c.tag}> in <config>" },
+                }
+            }
+        } else if part.tag == "rules" {
+            for j in 0..part.inner.len() {
+                let s: view Node = part.inner[j]
+                if s.tag == "import" {
+                    g.imports.push(need_attr(s, "lexer", file)?)
+                } else if s.tag == "state" {
+                    let state = RawState { name: need_attr(s, "name", file)?, rules: [] }
+                    for k in 0..s.inner.len() {
+                        let r: view Node = s.inner[k]
+                        if r.tag != "rule" { fail BadGrammar { file: file.clone(), line: r.line, why: "unknown element <${r.tag}> in <state>" } }
+                        state.rules.push(read_rule(r, file)?)
+                    }
+                    put_state(mut g.states, move state)
+                } else {
+                    fail BadGrammar { file: file.clone(), line: s.line, why: "unknown element <${s.tag}> in <rules>" }
+                }
+            }
+        } else {
+            fail BadGrammar { file: file.clone(), line: part.line, why: "unknown element <${part.tag}> in <lexer>" }
+        }
+    }
+    if g.name.is_empty() { fail BadGrammar { file: file.clone(), line: tree.line, why: "expected a <name> in <config>" } }
+    g
+}
+
+/// Adds a state, or replaces the one with the same name.
+priv fn put_state(mut states: Vec<RawState>, move state: RawState) {
+    for i in 0..states.len() {
+        if states[i].name == state.name {
+            states[i] = move state
+            return
+        }
+    }
+    states.push(move state)
+}

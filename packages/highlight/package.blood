@@ -2,4 +2,8 @@ Package {
     name: "highlight"
     version: "0.0.0"
     caps: []
+    deps: [
+        Dep { name: "regex", source: .Blood, caps: [] }
+        Dep { name: "xml", source: .Blood, caps: [] }
+    ]
 }
