@@ -1,0 +1,118 @@
+# Content
+
+A site is a folder. The place of a file in it decides what the file becomes and at which address it is found.
+
+> The command that builds a site does not exist yet. This page describes how the program reads a folder, which is finished and tested. The
+> example below is one of the tests.
+
+## An example
+
+This folder holds pages, a section, a page with its own picture, and other files:
+
+| In the folder | Becomes | Address |
+|---|---|---|
+| `index.md` | the home page | `/` |
+| `about.md` | a page | `/about/` |
+| `bloodbinder.toml` | the settings | not published |
+| `files/data.csv` | a copy | `/files/data.csv` |
+| `guide/_index.md` | the page of the section `guide` | `/guide/` |
+| `guide/Első Lépés.md` | a page in that section | `/guide/első-lépés/` |
+| `guide/install.md` | a page in that section, with an address part of its own | `/guide/setup/` |
+| `guide/plan.md` | a draft | not published |
+| `notes/` | a section without a file of its own | `/notes/` |
+| `notes/monday.md` | a page in that section | `/notes/monday/` |
+| `templates/footer.html` | a part of the look | not published |
+| `trip/index.md` | a page in a folder of its own | `/trip/` |
+| `trip/map.png` | a copy beside that page | `/trip/map.png` |
+
+Four of these files need more than plain text:
+
+```toml {file="bloodbinder.toml"}
+title = "Notes"
+```
+
+```markdown {file="guide/_index.md"}
+---
+title: The guide
+weight: 1
+---
+Start with the first page.
+```
+
+```markdown {file="guide/install.md"}
+---
+slug: setup
+---
+# Install it
+```
+
+```markdown {file="guide/plan.md"}
++++
+draft = true
++++
+```
+
+## Files and folders
+
+- **A Markdown file is a page.** Its name ends with `.md` or `.markdown`. Its address is its path without the extension and with a slash at the end.
+- **In an address**, letters are small and white space is a hyphen. Accents stay. Links to it are percent-encoded.
+- **The home page** is `index.md` or `_index.md` in the source folder. Without one, the program makes a home page.
+- **A folder with `index.md`** is one page that owns every file in the folder and below it. They are published beside the page under their
+  own names. A second Markdown file in it is an error.
+- **Any other folder that contains pages** is a section, also when the pages are deeper inside. `_index.md` gives its page a title and text.
+  Without it, the title comes from the folder's name.
+- **Any other file** is copied to the same path, byte for byte. Its name keeps its capitals and spaces.
+- **Not published:** names that start with a dot, the output folder, and in the source folder itself `bloodbinder.toml` and the folders
+  `templates`, `grammars` and `extensions`. The theme file that the settings name is not published either.
+- **Links in the file system** are followed when they lead to a file or folder inside the source folder. Any other link is an error. Folders can be 100 levels deep.
+- **Two sources with one address are an error.** This includes `guide.md` beside a folder `guide` with pages: move the text into
+  `guide/_index.md`. Markdown files whose names differ only in capitals, or in how the system stores accents, also give one address.
+
+If you build into another folder than before, an old output folder inside the source folder is no longer special: remove it, or its files are
+copied like any others.
+
+## Front matter
+
+A page can start with settings of its own: YAML between two lines `---`, or TOML between two lines `+++`.
+
+| Key | Value | Meaning |
+|---|---|---|
+| `title` | text | Without it, the first level-one heading that is not in a quote or a list is the title, or else the name of the file |
+| `description` | text | A summary |
+| `date` | date | When the page was written. Lists show the newest first |
+| `updated` | date | When it was last changed |
+| `draft` | `true` or `false` | A draft is left out unless you ask for drafts |
+| `weight` | whole number | Pages with a weight come first in lists, the smallest number at the top. 0 is a weight |
+| `slug` | text | Replaces the page's own part of the address |
+| `url` | text | Replaces the whole address, for example `/about/` or `/old/page.html`. It does not include the path of the base address |
+| `template` | text | The template for this page |
+| `params` | map | Your own keys, for your templates |
+
+- **An unknown key** gives a warning. Templates find it among the page's `params`.
+- **A date** is `2026-12-31`, `2026-12-31T18:30` or `2026-12-31T18:30:00+01:00`. Without an offset it is UTC on every machine. Parts of a second are
+  left out.
+- **Dates among your own keys** are dates in TOML and text in YAML, because YAML has no dates.
+- **`slug` and `url` of a section** also change the addresses of the pages in it. Its other files stay at their paths. The `url` of a
+  section cannot end with `.html`.
+- **A draft section** leaves out everything in its folder. The home page cannot be a draft.
+- **Lists** order pages by `weight`, then by `date`, then by title. Capitals and accents do not count in that order; the alphabet of a single
+  language is not followed.
+
+A page whose first line is `---` needs a second such line. For a horizontal line at the top of a page, write `***`.
+
+## Settings
+
+`bloodbinder.toml` in the source folder is optional. A key that is not in this table is an error.
+
+| Key | Value | Without it |
+|---|---|---|
+| `title` | text | the home page takes its title from its heading or the name of the folder |
+| `description` | text | empty |
+| `language` | code such as `"en"` or `"pt-BR"` | `"en"` |
+| `base_url` | address such as `"https://example.org/docs/"` | addresses start at `/` |
+| `output` | path of a folder, seen from the source folder | `"public"` |
+| `raw_html` | `true` or `false` | `false` |
+| `theme` | path of a theme file in the source folder | the built-in colours |
+| `params` | table with your own keys | empty |
+
+`raw_html` and `theme` are read and checked, but nothing uses them yet.

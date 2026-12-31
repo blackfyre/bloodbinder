@@ -1,0 +1,101 @@
+/// The data of a site: what templates receive, and later extensions. It holds text, numbers, lists, maps and dates only.
+namespace pages
+
+pub enum Value {
+    /// A key without a value.
+    Nothing,
+    Flag { on: bool },
+    Whole { n: i64 },
+    Decimal { n: f64 },
+    Text { text: str },
+    Moment { date: Date },
+    List { items: Vec<Value> },
+    Map { entries: Vec<Entry> },
+}
+
+/// One entry of a map. Entries keep the order of the file.
+pub struct Entry { pub name: str, pub value: Value }
+
+pub fn find_entry(entries: [Entry], name: str) -> Option<u64> {
+    for i in 0..entries.len() { if entries[i].name == name { return .Some(i) } }
+    .None
+}
+
+/// A date as its author wrote it. `offset` is the time zone in minutes east of UTC, 0 when none was written. `seconds` counts from the start
+/// of 1970 in UTC and is what dates are compared by.
+@derive(Eq, Show)
+pub struct Date {
+    pub year: i64, pub month: i64, pub day: i64,
+    pub has_time: bool, pub hour: i64, pub minute: i64, pub second: i64, pub offset: i64,
+    pub seconds: i64,
+}
+
+@derive(Copy, Eq, Show) pub enum Kind { Home, Section, Page }
+
+/// A file that is published unchanged. `file` is its path in the source folder.
+///
+/// `address` is where it is found below the base address, in plain text: `/guide/első-lépés/`. `url` is what a link to it says: with the
+/// path of the base address, percent-encoded.
+pub struct File { pub file: str, pub address: str, pub url: str }
+
+pub struct Page {
+    pub kind: Kind,
+    /// The path in the source folder; for a section or home page without a file of its own, the folder's path with a slash at the end.
+    pub file: str,
+    pub has_file: bool,
+    pub address: str,
+    pub url: str,
+    pub title: str,
+    /// Whether the title is the first level-one heading of `body`, so that a template does not show it twice.
+    pub title_in_body: bool,
+    pub description: str,
+    pub date: Option<Date>,
+    pub updated: Option<Date>,
+    pub weight: Option<i64>,
+    /// The template that the front matter names, or empty.
+    pub template: str,
+    pub params: Vec<Entry>,
+    /// The Markdown text without the front matter, and the line of the file at which it starts.
+    pub body: str,
+    pub body_line: u64,
+    /// The other files of a page folder.
+    pub files: Vec<File>,
+    /// Positions in `Site.pages`. `pages` and `sections` are in the order in which lists show them.
+    pub parent: Option<u64>,
+    pub pages: Vec<u64>,
+    pub sections: Vec<u64>,
+}
+
+pub struct Settings {
+    pub title: str = "",
+    pub description: str = "",
+    pub language: str = "en",
+    /// With a slash at the end, or empty.
+    pub base_url: str = "",
+    /// The path of the output folder.
+    pub output: str = "",
+    pub raw_html: bool = false,
+    /// The theme file's path in the source folder, or empty.
+    pub theme: str = "",
+    pub params: Vec<Entry> = [],
+}
+
+pub struct Site {
+    pub settings: Settings,
+    /// The path of the base address: `/`, or for example `/docs/`.
+    pub base_path: str,
+    /// The home page is the first. A section comes before what it holds.
+    pub pages: Vec<Page>,
+    /// The files that belong to no page folder.
+    pub files: Vec<File>,
+    /// Paths of the files in the folders `templates`, `grammars` and `extensions`, which are used and not published.
+    pub parts: Vec<str>,
+    pub drafts_left_out: u64,
+}
+
+/// The path in the output folder of what is published at `address`.
+pub fn output_path(address: str) -> str {
+    let path = address[1..].clone()
+    if address.ends_with("/") { path.push("index.html") }
+    path
+}
