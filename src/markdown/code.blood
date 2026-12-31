@@ -136,14 +136,14 @@ pub fn html_of(content: pages.Content) -> str {
     out
 }
 
-/// A marked line is a `<strong>`: a browser shows it in bold without a style sheet, and a copy holds only the code.
+/// The keyboard can reach the `<pre>`, so that it can scroll a long line. A marked line is a `<strong>`: a browser shows it in bold without a style sheet, and a copy holds only the code.
 pub fn code_html(b: pages.CodeBlock) -> str {
     let classes: Vec<str> = ["code"]
     for c in b.classes { classes.push(c.clone()) }
     let out = "<div${tag_attributes(b.id, classes, b.html_attributes)}>"
     for a in b.attributes { if a.name == "file" { out.push("<p class=\"code-file\">${escaped(a.value)}</p>") } }
     let language = if b.language.is_empty() { "" } else { " class=\"language-${escaped(b.language)}\"" }
-    out.push("<pre><code$language>")
+    out.push("<pre tabindex=\"0\"><code$language>")
     let next: u64 = 0
     for i in 0..b.lines.len() {
         let is_marked = next < b.marks.len() && b.marks[next] == i + 1

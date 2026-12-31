@@ -19,9 +19,9 @@ updates:
       openspec:
         patterns: ["*"]
 
-  # The digest of the base image in container/Containerfile. If the new image has newer packages than DEBIAN_SNAPSHOT, installing can fail:
+  # The digest of the base image in container/Containerfile and tools/look/browser/Containerfile. If the new image has newer packages than DEBIAN_SNAPSHOT, installing can fail:
   # move the snapshot to a later date in the same pull request.
   - package-ecosystem: docker
-    directory: /container
+    directories: [/container, /tools/look/browser]
     schedule:
       interval: monthly

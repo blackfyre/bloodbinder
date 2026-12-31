@@ -56,7 +56,7 @@ test "no language and text give no warning" {
 
 test "tokens have the classes of the theme, and are joined where the class is the same" {
     let html = notes_with("```recipe\nmix flour\n\nbake\n```\n", [("grammars/recipe.xml", words("recipe", "rcp", "Keyword"))])
-    assert html == "<div class=\"code\"><pre><code class=\"language-recipe\"><span class=\"line\"><span class=\"tok-keyword\">mix</span> <span class=\"tok-keyword\">flour</span>\n</span><span class=\"line\">\n</span><span class=\"line\"><span class=\"tok-keyword\">bake</span>\n</span></code></pre></div>\n"
+    assert html == "<div class=\"code\"><pre tabindex=\"0\"><code class=\"language-recipe\"><span class=\"line\"><span class=\"tok-keyword\">mix</span> <span class=\"tok-keyword\">flour</span>\n</span><span class=\"line\">\n</span><span class=\"line\"><span class=\"tok-keyword\">bake</span>\n</span></code></pre></div>\n"
     let library = highlight.Library.load([highlight.Source { file: "c.xml", text: with_rules("<rule pattern=\"#[^\\n]*\\n\"><token type=\"CommentSingle\"/></rule><rule pattern=\"a\"><token type=\"KeywordType\"/></rule><rule pattern=\"b\"><token type=\"NameClass\"/></rule>") }])
     let line = tokens_of(library.highlight("odd", "ab# c\n").lines[0])
     assert ["${t.class}:${t.text}" for t in line] == ["tok-type:ab", "tok-comment:# c", ":\n"]
@@ -206,7 +206,7 @@ test "the 25 least languages on one page have colours and give no warning" {
     assert blocks.len() == 26
     for i in 0..25 {
         let (language, code) = LEAST[i]
-        assert blocks[i + 1].starts_with("<pre><code class=\"language-$language\">") && blocks[i + 1].contains("<span class=\"tok-")
+        assert blocks[i + 1].starts_with("<pre tabindex=\"0\"><code class=\"language-$language\">") && blocks[i + 1].contains("<span class=\"tok-")
         assert words_in(blocks[i + 1].clone()).trim() == code.trim()
     }
 }

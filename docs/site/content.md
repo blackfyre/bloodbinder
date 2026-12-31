@@ -121,7 +121,7 @@ A page whose first line is `---` needs a second such line. For a horizontal line
 | `base_url` | address such as `"https://example.org/docs/"` | addresses start at `/` |
 | `output` | path of a folder, seen from the source folder | `"public"` |
 | `raw_html` | `true` or `false` | `false` |
-| `theme` | path of a theme file in the source folder | the built-in colours, which do not exist yet |
+| `theme` | path of a theme file in the source folder | the built-in colours |
 | `params` | table with your own keys | empty |
 
 What `raw_html` allows is described in [Markdown](markdown.md#html). `theme` is described [below](#theme).
@@ -170,7 +170,8 @@ keyword     #a0111f  #ff8a80
 
 - **`background` and `text`** are needed. The other classes are `comment`, `keyword`, `string`, `number`, `type`, `function`, `property`, `variable`,
   `operator`, `inserted` and `deleted`. Without a line they look like `text`.
+- **`marked`** is the background of marked lines. Without it, only the bar beside them shows that they are marked.
 - **A line that starts with `#`** is a remark.
-- **A colour that is hard to read is an error:** each needs a contrast of at least 4.5 to 1 against `background`, in both schemes.
+- **A colour that is hard to read is an error:** each needs a contrast of at least 4.5 to 1 against `background` and `marked`, in both schemes.
 
-The file is read and checked. The style sheet that uses it comes with the built-in look, which does not exist yet.
+The theme is for code. The colours of the page around it change only with a [style sheet of your own](templates.md#a-style-of-your-own).

@@ -1,0 +1,10 @@
+title = "Műhelynapló"
+language = "hu"
+theme = "colours.txt"
+
+[params.words]
+navigation = "Navigáció"
+contents = "Tartalom"
+skip = "Ugrás a szövegre"
+updated = "Frissítve"
+not_found = "Az oldal nem található"

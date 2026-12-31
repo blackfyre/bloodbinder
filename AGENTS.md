@@ -13,11 +13,12 @@ next step. Behaviour is specified in `openspec/`; the specification is authorita
 ./dev blood lint
 openspec validate --all --strict
 tools/built-in.pl       # after an edit in built-in/ or packages/grammars: makes src/built_in/, which is committed
-tools/check.sh          # all of these, and pins, imports, grammars, built-in files, the example, the files of a release and spikes; PART... for some
+tools/check.sh          # all of these, and pins, imports, grammars, built-in files, the example, the look, the files of a release and spikes; PART... for some
 ./dev sh tools/chroma.sh  # the table of languages; with a language, the first difference in each of its files
 ./dev sh tools/chroma.sh --random  # random text in all shipped languages; with a seed, the same texts again
 ./dev sh tools/commonmark.sh  # the CommonMark examples; with numbers, the difference in each
 tools/release.sh        # makes the files of a release in out/release; tools/check-release.sh checks them, see docs/releases.md
+tools/look.sh           # the example site in a browser, with an accessibility checker; --pictures FOLDER for pictures
 tools/test-tools.sh     # shows that the checks can fail; run it after an edit in tools/
 tools/try-blood.sh      # tries the newest Blood release on a copy
 ```
