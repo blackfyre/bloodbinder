@@ -13,7 +13,11 @@ Turn a folder of content into a folder of finished files with one command, so th
 
 #### Scenario: Nothing to build
 - **WHEN** the folder has no Markdown file
-- **THEN** the command writes no output, says that it found no content and where it looked, and the exit code is 1
+- **THEN** the command writes no output, says that it found no content, which folder it read and how to name another one, and the exit code is 1
+
+#### Scenario: Page that is not there
+- **WHEN** the user runs `bloodbinder explain` with a file that is no page of the source folder
+- **THEN** the message has the path of the folder that was read and says that `--source` names another one
 
 ### Requirement: Output folder
 The output SHALL go to `public` inside the source folder unless `--out` or the configuration names another folder.
@@ -153,12 +157,28 @@ The command SHALL read `bloodbinder.toml` from the source folder when it exists,
 - **WHEN** the file contains `titel = "Notes"`
 - **THEN** the build fails with the file, the line, the unknown key and the nearest known key
 
+#### Scenario: Setting below the author's own keys
+- **WHEN** the file has `title = "Notes"` below the line `[params]` and no `title` above it
+- **THEN** the build gives a warning with the file and the line, which says that this is a key of the author's own and where the setting belongs
+
+#### Scenario: Own key with the name of a setting
+- **WHEN** the setting `title` is there as well, or the own key is written as `params.title = "Notes"` or stands deeper, as below `[params.hero]`
+- **THEN** no warning is given
+
+#### Scenario: Text without quotation marks
+- **WHEN** the file has `title = Notes`
+- **THEN** the build fails with the file and the line, says that a text needs quotation marks and shows the line with them
+
 ### Requirement: Settings
 The configuration SHALL accept `title`, `description`, `language`, `base_url`, `output`, `raw_html`, `theme` and `params`. `theme` names a theme file inside the source folder. `--out` and `--base-url` SHALL take precedence over the file.
 
 #### Scenario: Own theme
 - **WHEN** the file has `theme = "colours.toml"` and that file defines both schemes
 - **THEN** all pages use its colours
+
+#### Scenario: Theme that cannot be used
+- **WHEN** `theme` names a file that does not exist, a folder, or a place outside the source folder
+- **THEN** the build fails with the file and the line, and the message says which of these it is
 
 ### Requirement: Base address
 With a base address that contains a path, every address that the build writes SHALL begin with that path. Without one, addresses SHALL begin at `/`.

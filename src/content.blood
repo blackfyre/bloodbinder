@@ -1,8 +1,9 @@
 /// Reads a source folder: files, front matter, settings and addresses. The rules are in the specification `content-tree`.
 namespace content
 
-/// What the command line says. Empty means that it says nothing; `output` is relative to the working folder.
-pub struct Options { pub drafts: bool = false, pub output: str = "", pub base_url: str = "" }
+/// What the command line says. Empty means that it says nothing; `output` is relative to the working folder. `other_folder` is how the command is written with
+/// another source folder, for messages that can mean that this one is the wrong one.
+pub struct Options { pub drafts: bool = false, pub output: str = "", pub base_url: str = "", pub other_folder: str = "" }
 
 /// `site` is there unless a message is an error.
 pub struct Reading { pub site: Option<pages.Site>, pub messages: Vec<bloodbinder.Message> }
@@ -16,16 +17,19 @@ priv struct Work {
     priv base_path: str,
     priv files: Vec<pages.File>,
     priv left_out: u64,
+    priv hidden: Vec<pages.LeftOut>,
+    /// `Options.other_folder`, as long as a message can still need it.
+    priv other_folder: str,
     /// The line of the `slug` or `url` that gives a file its address.
     priv address_lines: Map<str, u64>,
     priv messages: Vec<bloodbinder.Message>,
 }
 
-/// Where a page stands: the address of what holds it, and whether that is a draft that is left out.
-priv struct Place { priv base: str, priv hidden: bool }
+/// Where a page stands: the address of what holds it, and the draft that this belongs to when it is left out, or "".
+priv struct Place { priv base: str, priv draft: str }
 
 pub fn read(folder: str, options: Options) -> Reading needs { std.sys.Fs } {
-    let work = Work { drafts: options.drafts, base_path: "/", files: [], left_out: 0, address_lines: Map.new<str, u64>(), messages: [] }
+    let work = Work { drafts: options.drafts, base_path: "/", files: [], left_out: 0, hidden: [], other_folder: options.other_folder.clone(), address_lines: Map.new<str, u64>(), messages: [] }
     let site = read_site(folder, options, mut work)
     let messages = std.mem.take(mut work.messages)
     bloodbinder.sort_messages(mut messages)
@@ -121,7 +125,7 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
     root.folders = move kept
     if count_markdown(root) == 0 {
         if !bloodbinder.has_errors(work.messages) {
-            work.messages.push(error("", 0, "found no content in ${bloodbinder.shown(folder)}; expected at least one Markdown file, with a name that ends with .md"))
+            work.messages.push(error("", 0, "found no content in ${bloodbinder.shown(source.real)}; expected at least one Markdown file, with a name that ends with .md${if options.other_folder.is_empty() { "" } else { ". To read another folder, use `${options.other_folder}`" }}"))
         }
         return .None
     }
@@ -141,6 +145,7 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
     measure(source, mut work.files)
     .Some(pages.Site {
         settings: c.settings.clone(), base_path: work.base_path.clone(), pages: move list, files: std.mem.take(mut work.files), parts, drafts_left_out: work.left_out,
+        left_out: std.mem.take(mut work.hidden),
     })
 }
 
@@ -171,12 +176,16 @@ priv fn check_settings_link(source: Source, mut messages: Vec<bloodbinder.Messag
 priv fn check_theme(mut source: Source, mut c: Configured, mut messages: Vec<bloodbinder.Message>) needs { std.sys.Fs } {
     let written = c.settings.theme.clone()
     let path = std.path.normalize(written)
-    let ok = !std.path.is_abs(path) && path != ".." && !path.starts_with("../")
-    if ok {
-        let real = std.sys.Fs.resolve(on_disk(source, path)) ?? ""
-        let is_file = try { std.sys.Fs.stat(real)?.kind is .File } catch { std.sys.IoError { .. } => false }
-        ok = is_file && is_inside(real, source.real)
-        if ok {
+    let why = if std.path.is_abs(path) { "but this path starts with `/`" } else if path == ".." || path.starts_with("../") { "but this path leads out of the source folder" } else { "" }
+    if why.is_empty() {
+        let (real, is_file) = ("", false)
+        try { real = std.sys.Fs.resolve(on_disk(source, path))?; is_file = std.sys.Fs.stat(real)?.kind is .File } catch {
+            std.sys.IoError { kind: .NotFound, .. } => why = "but this file does not exist",
+            std.sys.IoError { kind, .. } => why = "but this file cannot be read: ${reason(kind)}",
+        }
+        if why.is_empty() && !is_inside(real, source.real) { why = "but this is a link that leads out of the source folder" }
+        if why.is_empty() && !is_file { why = "but this is not a file" }
+        if why.is_empty() {
             let name = std.path.file_name(path) ?? ""
             let holder = std.sys.Fs.resolve(on_disk(source, std.path.parent(path) ?? "")) ?? source.real.clone()
             source.theme_real = real
@@ -188,7 +197,7 @@ priv fn check_theme(mut source: Source, mut c: Configured, mut messages: Vec<blo
             }
         }
     }
-    if !ok { messages.push(error(SETTINGS_FILE, c.theme_line, "`theme` is ${std.text.fmt_quoted(written)}; expected the path of a file inside the source folder")) }
+    if !why.is_empty() { messages.push(error(SETTINGS_FILE, c.theme_line, "`theme` is ${std.text.fmt_quoted(written)}, $why; expected the path of a file inside the source folder")) }
     c.settings.theme = path
 }
 
@@ -201,6 +210,8 @@ priv fn home(source: Source, root: Folder, site_title: str, mut work: Work) -> O
             work.messages.push(error(path, 0, "${bloodbinder.shown(first)} and this file are both the home page, at the address /; expected one of them"))
         } else { file = .Some(path.clone()) }
     }
+    // With a home page, this is the folder that its author means.
+    if file is .Some(_) { work.other_folder = "" }
     let name = if site_title.is_empty() { title_from_name(root.name) } else { site_title.clone() }
     let front = Front { }
     if file is .Some(path) { front = front_of(source, path, mut work) }
@@ -209,7 +220,7 @@ priv fn home(source: Source, root: Folder, site_title: str, mut work: Work) -> O
     if front.url is .Some(_) { work.messages.push(error(file ?? "", front.url_line, "the home page is always at /; expected no `url`")) }
     let page = page_of(.Home, file, "", "/", name, move front, work.base_path)
     let node = Node { page, nodes: [] }
-    fill(source, root, Place { base: "/", hidden: false }, mut node, mut work)
+    fill(source, root, Place { base: "/", draft: "" }, mut node, mut work)
     .Some(move node)
 }
 
@@ -221,15 +232,23 @@ priv fn fill(source: Source, folder: Folder, place: Place, mut node: Node, mut w
         if small == "_index" || (small == "index" && folder.path.is_empty()) { continue }
         let front = front_of(source, path, mut work)
         let address = address_of(place.base, name, front, path, mut work.messages)
-        if place.hidden || (front.draft && !work.drafts) { work.left_out += 1; continue }
+        let draft = if front.draft && !work.drafts { path.clone() } else { place.draft.clone() }
+        if !draft.is_empty() {
+            work.left_out += 1
+            work.hidden.push(pages.LeftOut { file: path.clone(), address, draft, is_page: true, template: front.template.clone() })
+            continue
+        }
         node.nodes.push(Node { page: page_of(.Page, .Some(path.clone()), "", address, title_from_name(name), move front, work.base_path), nodes: [] })
     }
-    if !place.hidden {
-        for path in folder.others { work.files.push(file_at(path, "/$path", work.base_path)) }
-    }
+    for path in folder.others { add_file(path, "/$path", place.draft, mut work) }
     for inner in folder.folders {
         if folder_node(source, inner, place, mut work) is .Some(found) { node.nodes.push(found.clone()) }
     }
+}
+
+/// A file that is published by itself, unless it belongs to a draft.
+priv fn add_file(path: str, address: str, draft: str, mut work: Work) {
+    if draft.is_empty() { work.files.push(file_at(path, address, work.base_path)) } else { work.hidden.push(pages.LeftOut { file: path.clone(), address: address.clone(), draft: draft.clone(), is_page: false }) }
 }
 
 /// A folder is a page, a section, or only holds files.
@@ -237,7 +256,7 @@ priv fn folder_node(source: Source, folder: Folder, place: Place, mut work: Work
     if count_markdown(folder) == 0 {
         let (markdown, others): (Vec<str>, Vec<str>) = ([], [])
         push_all(folder, mut markdown, mut others)
-        if !place.hidden { for path in others { work.files.push(file_at(path, "/$path", work.base_path)) } }
+        for path in others { add_file(path, "/$path", place.draft, mut work) }
         return .None
     }
     let own: Option<str> = .None
@@ -255,7 +274,10 @@ priv fn folder_node(source: Source, folder: Folder, place: Place, mut work: Work
     if is_section && address.ends_with(".html") {
         work.messages.push(error(own ?? "", front.url_line, "`url` is ${std.text.fmt_quoted(address)}, but other pages are below a section; expected an address that does not end with .html"))
     }
-    let hidden = place.hidden || (front.draft && !work.drafts)
+    let file = if own is .Some(path) { path.clone() } else { "${folder.path}/" }
+    let draft = if front.draft && !work.drafts { file.clone() } else { place.draft.clone() }
+    let hidden = !draft.is_empty()
+    if hidden { work.hidden.push(pages.LeftOut { file: file.clone(), address: address.clone(), draft: draft.clone(), is_page: true, template: front.template.clone() }) }
     // A page in a folder of its own is below that folder; the files beside it are below its address.
     let base = address[0..(std.text.rfind(address, "/") ?? 0) + 1].clone()
     let kind = if is_section { pages.Kind.Section } else { pages.Kind.Page }
@@ -263,17 +285,29 @@ priv fn folder_node(source: Source, folder: Folder, place: Place, mut work: Work
     let node = Node { page: page_of(kind, own, folder.path, address, title_from_name(folder.name), move front, work.base_path), nodes: [] }
     if is_section {
         if hidden && has_own { work.left_out += 1 }
-        fill(source, folder, Place { base, hidden }, mut node, mut work)
+        let before = work.hidden.len()
+        fill(source, folder, Place { base, draft }, mut node, mut work)
+        if !hidden && !has_own && node.nodes.is_empty() && work.hidden.len() > before {
+            work.hidden.push(pages.LeftOut { file, address, draft: work.hidden[before].draft.clone(), is_page: true })
+        }
         if hidden || (!has_own && node.nodes.is_empty()) { return .None }
         return .Some(move node)
     }
     let (markdown, others): (Vec<str>, Vec<str>) = ([], [])
     push_all(folder, mut markdown, mut others)
+    // The first message in the order of their paths can say more.
+    markdown.sort()
     for path in markdown {
         if path == node.page.file { continue }
-        work.messages.push(error(path, 0, "${bloodbinder.shown(node.page.file)} makes this folder one page, which holds no other Markdown file; expected `_index.md` in its place, which makes a folder with several pages"))
+        let hint = if work.other_folder.is_empty() { "" } else { ". The source folder is ${bloodbinder.shown(source.real)}; if you mean ${bloodbinder.shown(folder.path)}, use `${work.other_folder}`" }
+        work.other_folder = ""
+        work.messages.push(error(path, 0, "${bloodbinder.shown(node.page.file)} makes this folder one page, which holds no other Markdown file; expected `_index.md` in its place, which makes a folder with several pages$hint"))
     }
-    if hidden { work.left_out += 1; return .None }
+    if hidden {
+        work.left_out += 1
+        for path in others { work.hidden.push(pages.LeftOut { address: "$base${path[folder.path.len() + 1..]}", file: path.clone(), draft: draft.clone(), is_page: false }) }
+        return .None
+    }
     for path in others { node.page.files.push(file_at(path, "$base${path[folder.path.len() + 1..]}", work.base_path)) }
     .Some(move node)
 }

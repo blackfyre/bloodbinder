@@ -25,7 +25,7 @@ test "the reason for a template is visible" {
         }
         assert explained([("only/x.md", "---\ndraft: true\n---\n")], "only")?.contains("or holds only drafts")
         assert explained(files, "wip.md")? == "error: wip.md is a draft, lies in a section that is one, or holds only drafts, so it has no address and no template\n"
-        assert explained(files, "guide/strat.md")? == "error: guide/strat.md is no page of the folder /s; expected the path of a Markdown file in it. The nearest is guide/start.md\n"
+        assert explained(files, "guide/strat.md")? == "error: guide/strat.md is no page of the folder /s; expected the path of a Markdown file in it. The nearest is guide/start.md. To read another folder, use `bloodbinder explain FILE --source FOLDER`\n"
     }
 }
 

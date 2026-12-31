@@ -30,6 +30,61 @@ pub fn choose(page: pages.Page, own: [str]) -> Choice {
     if is_there { return Choice { name, places, error: .None } }
     let known = [k.clone() for k in own]
     for s in built_in_templates() { known.push(s.name.clone()) }
-    let text = "`template` is ${std.text.fmt_quoted(name)}, but there is no file ${bloodbinder.shown("$FOLDER$name")} and no built-in template of this name${nearest_hint(name, known)}"
+    let text = if !name.ends_with(".html") { without_ending(name, known) } else { "`template` is ${std.text.fmt_quoted(name)}, but there is no file ${bloodbinder.shown("$FOLDER$name")} and no built-in template of this name${nearest_hint(name, known)}" }
     Choice { name, places, error: .Some(error(page.file, page.template_line, text)) }
+}
+
+/// What is wrong with a name such as `wide` or `wide.htm`.
+priv fn without_ending(name: str, known: [str]) -> str {
+    let start = "`template` is ${std.text.fmt_quoted(name)}, but the name of a template ends with `.html`"
+    let whole = "$name.html"
+    if !contains_name(known, whole) { whole = "${name[0..std.text.rfind(name, ".") ?? name.len()]}.html" }
+    if contains_name(known, whole) { return "$start; expected `${bloodbinder.shown(whole)}`" }
+    let hint = if close_name(whole, known) is .Some(like) { ". Is it `${bloodbinder.shown(like)}`?" } else { "" }
+    "$start, and there is no file ${bloodbinder.shown("$FOLDER$whole")} and no built-in template of this name; expected the whole name of a template that exists$hint"
+}
+
+/// The known name that differs from `name` only in capitals, or in one letter that is missing, added, another one, or exchanged with the next.
+priv fn close_name(name: str, known: [str]) -> Option<str> {
+    for k in known { if (std.text.damerau_levenshtein(std.text.lower(name), k, 1000) ?? continue) <= 1 { return .Some(k.clone()) } }
+    .None
+}
+
+/// Files in the folder for templates that seem to have a misspelt name: nothing uses them, and a built-in template that the site does not replace has nearly this name.
+/// Templates of a site's own can have any name, so nothing is said when one is included whose name only shows when a page is written.
+priv fn misspelt_files(site: pages.Site, own: [str], used: [str], t: Templates) -> Vec<bloodbinder.Message> {
+    let out: Vec<bloodbinder.Message> = []
+    let names = used.to_vec()
+    for template in t.list {
+        if includes_by_value(template.nodes) { return out }
+        for b in template.blocks { if includes_by_value(b.nodes) { return out } }
+        for u in template.uses { names.push(u.name.clone()) }
+    }
+    let built_in = [s.name.clone() for s in built_in_templates()]
+    for part in site.parts {
+        if !part.starts_with(FOLDER) { continue }
+        let name = part[FOLDER.len()..].clone()
+        if contains_name(built_in, name) || contains_name(names, name) { continue }
+        let .Some(like) = close_name(name, built_in) else { continue }
+        if contains_name(own, like) { continue }
+        out.push(bloodbinder.Message { level: .Warning, file: part.clone(), line: 0, text: "nothing uses this file; expected the name `$like`, if it is there to replace that built-in template. Rename it, or remove it" })
+    }
+    out
+}
+
+priv fn includes_by_value(nodes: [Node]) -> bool {
+    for n in nodes {
+        let found = match n {
+            .Include { file, .. } => !(file is .Fixed { .. }),
+            .If { arms, other } => {
+                let inner = includes_by_value(other)
+                for a in arms { if includes_by_value(a.body) { inner = true } }
+                inner
+            },
+            .For { body, other, .. } => includes_by_value(body) || includes_by_value(other),
+            _ => false,
+        }
+        if found { return true }
+    }
+    false
 }

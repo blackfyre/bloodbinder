@@ -11,6 +11,14 @@ A template in the site's `templates` folder SHALL be used in place of the built-
 - **WHEN** a site has only `templates/footer.html`
 - **THEN** every page shows that footer and all other parts keep the built-in look
 
+#### Scenario: Misspelt name of a file
+- **WHEN** a site has `templates/foter.html`, which nothing uses, and no `templates/footer.html`
+- **THEN** the build gives a warning that names the file and `footer.html`
+
+#### Scenario: Template of a site's own
+- **WHEN** a page, also a draft, or another template uses that file, a template includes one whose name only shows when a page is written, or the name of an unused file is not nearly that of a built-in template
+- **THEN** no warning is given
+
 ### Requirement: Language of templates
 Templates SHALL support values, filters with arguments, conditions, comparisons, loops, local names, includes with arguments, and base templates with blocks.
 
@@ -110,8 +118,12 @@ A page SHALL use the template that its front matter names, or else `home.html`, 
 - **THEN** the command prints the page's address, its template and every place it looked for one, in order
 
 #### Scenario: Template that does not exist
-- **WHEN** line 3 of `guide/start.md` names a template that is neither in the site's `templates` folder nor built in
+- **WHEN** line 3 of `guide/start.md` names a template with the ending `.html` that is neither in the site's `templates` folder nor built in
 - **THEN** the build fails and the message has `guide/start.md:3` and the nearest known name
+
+#### Scenario: Name without its ending
+- **WHEN** a page has `template: wide`
+- **THEN** the build fails, and the message says that the name of a template ends with `.html`. It names `wide.html` when that template exists
 
 ### Requirement: Empty pages are named
 A template of the site's own that gives a page without any text SHALL give a warning that names the template.

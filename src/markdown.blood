@@ -35,7 +35,7 @@ pub struct Texts { pub contents: Vec<pages.Content>, pub messages: Vec<bloodbind
 pub fn render_site(site: pages.Site, move library: highlight.Library) -> Texts {
     let options = Options { raw_html: site.settings.raw_html }
     let drafts = [draft(p.body, p.file, p.body_line, options) for p in site.pages]
-    let index = index_of(site)
+    let (index, left_out) = (index_of(site), index_of_left_out(site))
     let contents: Vec<pages.Content> = []
     let messages: Vec<bloodbinder.Message> = []
     let broken = Set.new<str>()
@@ -44,7 +44,7 @@ pub fn render_site(site: pages.Site, move library: highlight.Library) -> Texts {
         let content = drafts[i].content.clone()
         fill_links(mut content) { kind, k =>
             let link = drafts[i].links[k]
-            if kind == 'S' { size_attributes(index, folder_of(site.pages[i].file), link, mut broken, mut messages) } else { escaped(url_of(site, index, drafts, i, link, mut messages)) }
+            if kind == 'S' { size_attributes(index, folder_of(site.pages[i].file), link, mut broken, mut messages) } else { escaped(url_of(site, index, left_out, drafts, i, link, mut messages)) }
         }
         colour(mut content, site.pages[i].file, mut library, mut messages)
         contents.push(move content)

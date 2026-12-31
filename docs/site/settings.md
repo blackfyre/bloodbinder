@@ -32,7 +32,8 @@ The form is [TOML](https://toml.io): a text always stands in quotation marks.
 | `params` | table with your own keys, for your [templates](templates.md) | empty |
 
 - **A key that is not in this table is an error.** Keys of your own go below `[params]`, which has to be the last part of the
-  file: every key below it counts as yours. A `title` there is not the title of the site, and there is no message about it.
+  file: every key below it counts as yours. A `title` there is not the title of the site, and a warning says so when the title is missing above. If you mean a key of
+  your own, give it another name.
 - **`raw_html`** allows [HTML in pages](markdown.md#html).
 - **`theme`** changes the [colours of code](highlighting.md#other-colours-for-code).
 

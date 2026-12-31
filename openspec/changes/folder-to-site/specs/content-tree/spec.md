@@ -26,6 +26,10 @@ A folder with `index.md`, other than the source folder itself, SHALL be one page
 - **WHEN** `trip/` holds `index.md` and `notes.md`
 - **THEN** the build fails, names `trip/notes.md` and says that `_index.md` makes a folder with several pages
 
+#### Scenario: Command in the folder above the site
+- **WHEN** the source folder has no home page of its own, and `notes/` in it holds `index.md` and other Markdown files
+- **THEN** the first of these messages also names the source folder and says how the command is written for another one
+
 #### Scenario: Source folder
 - **WHEN** the source folder holds `index.md`, `about.md` and `guide/start.md`
 - **THEN** `index.md` is the home page and the other two are pages of their own
@@ -48,6 +52,58 @@ A page SHALL accept YAML front matter between `---` lines or TOML front matter b
 - **WHEN** the front matter cannot be parsed
 - **THEN** the build fails with the file and the line inside that file
 
+#### Scenario: Text that needs quotation marks
+- **WHEN** the front matter has the line `title: Saws: a guide` in YAML, or `title = Saws` in TOML
+- **THEN** the message also says that the text needs quotation marks, and shows the line with them
+
+#### Scenario: Mistake that quotation marks do not solve
+- **WHEN** a line cannot be read, and it still cannot with its value in quotation marks, or the value is a list, a map or already in quotation marks, or the key takes no text
+- **THEN** the message says nothing about quotation marks
+
+### Requirement: Front matter is never taken for text in silence
+White space and empty lines before the front matter SHALL be skipped, also after a byte order mark. Front matter in a form that is not read SHALL be an error with file and line that names the forms
+that are read. A line that makes a page a draft SHALL be such an error whatever stands around it in what the page begins with, because the draft would otherwise be published.
+
+#### Scenario: Empty line before the front matter
+- **WHEN** `plan.md` begins with an empty line or a space, and then has `draft: true` between two lines `---`
+- **THEN** the page is a draft, and messages about it have the lines of the file
+
+#### Scenario: Front matter in JSON
+- **WHEN** a file begins with a brace and then a name in quotation marks with a colon
+- **THEN** the build fails and the message says to write it in YAML or TOML
+
+#### Scenario: Other lines around the keys
+- **WHEN** a file begins with `draft: true` between two lines `----`, behind a line `---yaml`, or with no line `---` before it
+- **THEN** the build fails and the message has the line of the first known key and says which lines are expected
+
+#### Scenario: Draft among other data
+- **WHEN** a file begins with a line `----` or with keys in any letters, and `draft: true` follows behind lists, comments, empty lines or keys that are not known
+- **THEN** the build fails and the message has the line of `draft: true`
+
+#### Scenario: Missing second line
+- **WHEN** a file begins with `---` and has no second line `---`
+- **THEN** the build fails and the message says how to write a horizontal line at the start of a page
+
+#### Scenario: Line ends of old systems
+- **WHEN** the lines of a file end with a carriage return alone
+- **THEN** its front matter is read as with other line ends
+
+#### Scenario: Key below the author's own keys
+- **WHEN** front matter in TOML has `draft = true` below the line `[params]` and no `draft` above it
+- **THEN** the build gives a warning with the file and the line
+
+### Requirement: Text that resembles front matter
+Known keys other than a line that makes a draft SHALL be taken for front matter only between two lines such as `----`, or when at least two keys stand directly before a line `---`. A page SHALL be able to begin
+with a horizontal line, written as `***`, and with any other text.
+
+#### Scenario: Text with a colon
+- **WHEN** a page without `draft: true` begins with one line such as `Date: 3 May 2026`, and a line `---` follows directly or later
+- **THEN** it is text, and no message is given
+
+#### Scenario: Text that begins with a brace
+- **WHEN** a page begins with `{` and no name in quotation marks with a colon follows
+- **THEN** it is text, and no message is given
+
 ### Requirement: Title without front matter
 A page without `title` SHALL take its title from its first level-one heading, or else from its file name.
 
@@ -61,6 +117,10 @@ A page with `draft: true` SHALL be left out unless the user passes `--drafts`, a
 #### Scenario: Draft left out
 - **WHEN** a site has one draft and is built without `--drafts`
 - **THEN** no output file, list or navigation entry mentions the draft
+
+#### Scenario: Link to a draft
+- **WHEN** a page links to `plan.md`, which is a draft, or to a page or file that is left out together with a draft, and the site is built without `--drafts`
+- **THEN** the build fails, and the message says that the target is a draft or names the draft that it belongs to, and that `--drafts` builds drafts
 
 ### Requirement: Order
 Lists SHALL order pages by `weight` when it is set, then by date with the newest first, then by title.
