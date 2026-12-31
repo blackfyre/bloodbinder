@@ -14,14 +14,14 @@ priv fn lines_of_code(source: str) -> Vec<Vec<pages.Token>> {
 }
 
 /// Gives the code of a page its colours. Whatever the grammar does, the text and the lines stay the same.
-priv fn colour(mut content: pages.Content, file: str, library: highlight.Library, mut messages: Vec<bloodbinder.Message>) {
+priv fn colour(mut content: pages.Content, file: str, mut library: highlight.Library, mut messages: Vec<bloodbinder.Message>) {
     let parts: Vec<pages.Part> = []
     let before = std.mem.take(mut content.parts)
     for part in move before {
         match move part {
             .Html { html } => parts.push(.Html { html }),
             .Code { block } => {
-                let found = library.highlight(block.language, block.source)
+                let found = library.load_and_highlight(block.language, block.source)
                 if found.warning is .Some(w) { messages.push(bloodbinder.Message { level: .Warning, file: file.clone(), line: block.line, text: colour_warning(library, w) }) }
                 block.lines = [tokens_of(line) for line in found.lines]
                 parts.push(.Code { block })

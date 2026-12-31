@@ -5,10 +5,18 @@ test "the built-in grammars are the files, and all can be used" {
     let all = grammars()
     assert all.len() == 241
     let returns: u64 = 0
-    provide { std.sys.Host } { for g in all { assert g.text == std.sys.Fs.read_text("packages/grammars/${g.file}")?; returns += g.text.count("\r") } }
+    let files: Vec<highlight.Source> = []
+    provide { std.sys.Host } { for g in all { files.push(highlight.Source { file: g.file.clone(), text: std.sys.Fs.read_text("packages/grammars/${g.file}")? }) } }
+    for i in 0..all.len() {
+        let is: view highlight.Listed = all[i]
+        let should = highlight.listing(files[i])?
+        assert is.text == should.text && is.name == should.name && is.aliases == should.aliases && is.files == should.files && is.priority == should.priority
+        assert is.imports == should.imports && is.uses == should.uses
+        returns += is.text.count("\r")
+    }
     // One of Chroma's files has them, and a text in the source of a program could lose them.
     assert returns > 0
-    let library = highlight.Library.load(all)
+    let library = highlight.Library.load(files)
     assert library.faults.is_empty() && library.languages().len() == 241
 }
 
@@ -29,6 +37,20 @@ test "each language has its notices, which are the files" {
     }
     for row in rows[1..] { for name in row.split("\t")[3].split(" ") { let _ = needed.insert(name.clone()) } }
     assert needed.len() == all.len()
+}
+
+test "the licences are the files" {
+    provide { std.sys.Host } {
+        let rows = std.sys.Fs.read_text("licences/list.tsv")?.trim().split("\n")
+        let all = licences()
+        assert all.len() == 5 && rows.len() == 6
+        for i in 0..all.len() {
+            let cells = rows[i + 1].split("\t")
+            assert all[i].0 == cells[1] && all[i].1 == std.sys.Fs.read_text(cells[0])? && !all[i].1.trim().is_empty()
+        }
+        // Each file in the folder is on the list.
+        assert std.sys.Fs.list("licences")?.len() == all.len()
+    }
 }
 
 test "the files of the look are the files" {

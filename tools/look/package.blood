@@ -1,9 +1,0 @@
-Package {
-    name: "look_site"
-    version: "0.0.0"
-    entry: "look_site.main"
-    deps: [
-        Dep { name: "bloodbinder", source: .Path { path: "../.." }, caps: [] }
-        Dep { name: "highlight", source: .Path { path: "../../packages/highlight" }, caps: [] }
-    ]
-}

@@ -42,53 +42,158 @@ priv struct Grammar {
     priv end_line: bool,
     priv delegate: str,
     priv delegate_line: u64,
+    /// See `Listed`.
+    priv imports: Vec<str>,
+    priv uses: Vec<str>,
+    priv text: str,
+    /// Whether `delegate`, `rules` and `states` are filled. Until then the grammar can only be found.
+    priv ready: bool,
     priv rules: Vec<Rule>,
     priv states: Vec<Vec<u64>>,
     priv state_ids: Map<str, u64>,
 }
 
+/// A grammar that waits until a text needs it: what it is called, and which others it needs. `imports` are the grammars whose states it takes, and `uses`
+/// those that it names in its file to colour a part of the text. `listing` gives this for a file; a program can keep it, so that it need not read the file.
+pub struct Listed { pub file: str, pub name: str, pub aliases: Vec<str>, pub files: Vec<str>, pub priority: f64, pub imports: Vec<str>, pub uses: Vec<str>, pub text: str }
+
+pub fn listing(source: Source) -> Listed fails { BadGrammar } { listed(read_grammar(source)?, source.text) }
+
+priv fn listed(g: RawGrammar, text: str) -> Listed {
+    let uses: Set<str> = Set.new<str>()
+    if !g.delegate.is_empty() { let _ = uses.insert(g.delegate.clone()) }
+    for s in g.states { for r in s.rules { push_uses(r.emit, mut uses) } }
+    let sorted = uses.items()
+    sorted.sort()
+    Listed {
+        file: g.file.clone(), name: g.name.clone(), aliases: g.aliases.clone(), files: g.files.clone(), priority: g.priority,
+        imports: [i.0.clone() for i in g.imports], uses: sorted, text: text.clone(),
+    }
+}
+
+priv fn push_uses(e: Emit, mut out: Set<str>) {
+    match e {
+        .Other { language, .. } => { let _ = out.insert(language.clone()) }
+        .Groups { parts } | .Named { parts, .. } => { for p in parts { push_uses(p, mut out) } }
+        _ => (),
+    }
+}
+
+priv fn waiting(l: Listed) -> Grammar {
+    Grammar {
+        file: l.file.clone(), name: l.name.clone(), aliases: l.aliases.clone(), files: l.files.clone(), priority: l.priority,
+        ignore_case: false, end_line: false, delegate: "", delegate_line: 0,
+        imports: l.imports.clone(), uses: l.uses.clone(), text: l.text.clone(), ready: false, rules: [], states: [], state_ids: Map.new(),
+    }
+}
+
 /// Loads grammars together, because one can take states from another. A later one replaces an earlier one with the same name, in capitals or not.
-pub fn Library.load(sources: [Source]) -> Library {
+pub fn Library.load(sources: [Source]) -> Library { Library.open([], sources) }
+
+/// Loads `sources` as `load` does, on top of the grammars in `shelf`, which must have no fault of their own. Those wait until `load_and_highlight` needs
+/// them, except the ones that `sources` can break: they are loaded now, so that `faults` is complete.
+pub fn Library.open(shelf: [Listed], sources: [Source]) -> Library {
     let faults: Vec<BadGrammar> = []
-    let raw: Vec<RawGrammar> = []
-    for i in 0..sources.len() {
-        let read: Result<RawGrammar, BadGrammar> = try read_grammar(sources[i])
+    let grammars = [waiting(l) for l in shelf]
+    let raws: Vec<Option<RawGrammar>> = [Option.None for _ in shelf]
+    let is_due: Vec<bool> = [false for _ in shelf]
+    let before = index(grammars.clone())
+    for source in sources {
+        let read: Result<RawGrammar, BadGrammar> = try read_grammar(source)
         match move read {
             .Err(e) => faults.push(move e),
             .Ok(g) => {
                 let place: Option<u64> = .None
-                for j in 0..raw.len() { if std.text.lower(raw[j].name) == std.text.lower(g.name) { place = .Some(j) } }
-                if place is .Some(j) { raw[j] = move g } else { raw.push(move g) }
+                for j in 0..grammars.len() { if std.text.lower(grammars[j].name) == std.text.lower(g.name) { place = .Some(j) } }
+                let new = waiting(listed(g, source.text))
+                if place is .Some(j) { grammars[j] = move new; raws[j] = .Some(move g); is_due[j] = true } else { grammars.push(move new); raws.push(.Some(move g)); is_due.push(true) }
             }
         }
     }
-    let grammars: Vec<Grammar> = []
-    for i in 0..raw.len() {
-        let built: Result<Grammar, BadGrammar> = try build(raw, i)
+    let lib = index(move grammars)
+    if sources.is_empty() { return lib }
+    mark_due(before, lib, mut is_due)
+    let failed: Vec<bool> = [false for _ in is_due]
+    for i in 0..is_due.len() {
+        if !is_due[i] { continue }
+        let built: Result<Grammar, BadGrammar> = try built_at(lib, i, mut raws)
         match move built {
-            .Err(e) => faults.push(with_importer(e, raw[i].name, raw[i].file)),
-            .Ok(g) => grammars.push(move g),
+            .Err(e) => { faults.push(with_importer(e, lib.grammars[i].name, lib.grammars[i].file)); failed[i] = true },
+            .Ok(g) => { lib.grammars[i] = move g },
         }
     }
     // A grammar that names one that is missing or refused cannot be used either.
     loop {
-        let lib = index(move grammars)
-        let kept: Vec<Grammar> = []
-        let dropped = false
+        if failed.contains(true) {
+            let kept: Vec<Grammar> = []
+            for i in 0..failed.len() { if !failed[i] { kept.push(lib.grammars[i].clone()) } }
+            lib = index(move kept)
+        }
+        failed = [false for _ in lib.grammars]
         for i in 0..lib.grammars.len() {
+            if !lib.grammars[i].ready { continue }
             if missing(lib, lib.grammars[i]) is .Some(bad) {
                 faults.push(with_importer(bad, lib.grammars[i].name, lib.grammars[i].file))
-                dropped = true
-            } else {
-                kept.push(lib.grammars[i].clone())
+                failed[i] = true
             }
         }
-        if !dropped {
-            lib.faults = move faults
-            return lib
-        }
-        grammars = move kept
+        if !failed.contains(true) { break }
     }
+    lib.faults = move faults
+    lib
+}
+
+/// Marks the grammars that need one that is marked, or for which a name leads to another grammar than `before`.
+priv fn mark_due(before: Library, lib: Library, mut is_due: Vec<bool>) {
+    let changed = true
+    while changed {
+        changed = false
+        for i in 0..is_due.len() {
+            if is_due[i] { continue }
+            let g: view Grammar = lib.grammars[i]
+            for name in g.imports { if is_touched(imported(before.grammars, name), imported(lib.grammars, name), is_due) { is_due[i] = true } }
+            for name in g.uses { if is_touched(find_grammar(before, name), find_grammar(lib, name), is_due) { is_due[i] = true } }
+            if is_due[i] { changed = true }
+        }
+    }
+}
+
+/// Grammars keep their positions, so equal numbers are the same grammar or one that replaces it, which is marked.
+priv fn is_touched(before: Option<u64>, now: Option<u64>, is_due: [bool]) -> bool {
+    let .Some(i) = now else { return true }
+    is_due[i] || before != now
+}
+
+/// The grammar at `at` with its rules. `raws` has what was read already, in the order of the library, and gets what is read now.
+priv fn built_at(lib: Library, at: u64, mut raws: Vec<Option<RawGrammar>>) -> Grammar fails { BadGrammar } {
+    let todo: Vec<u64> = [at]
+    let seen: Set<u64> = Set.new<u64>()
+    while !todo.is_empty() {
+        let i = todo.pop() ?? at
+        if !seen.insert(i) { continue }
+        let g: view Grammar = lib.grammars[i]
+        if raws[i] is .None { raws[i] = .Some(read_grammar(Source { file: g.file.clone(), text: g.text.clone() })?) }
+        for name in g.imports { if imported(lib.grammars, name) is .Some(j) { todo.push(j) } }
+    }
+    build(lib.grammars, raws, at)?
+}
+
+/// Loads a grammar that waits. False when it cannot be used, which means that its `Listed` was wrong.
+priv fn load_at(mut lib: Library, at: u64) -> bool {
+    let raws: Vec<Option<RawGrammar>> = [Option.None for _ in lib.grammars]
+    let built: Result<Grammar, BadGrammar> = try built_at(lib, at, mut raws)
+    match move built {
+        .Err(_) => false,
+        .Ok(g) => { lib.grammars[at] = move g; true },
+    }
+}
+
+/// The grammar that `name` means in an <import>. A name comes before an alias, as in `find_grammar`.
+priv fn imported(all: [Grammar], name: str) -> Option<u64> {
+    let from: Option<u64> = .None
+    for j in 0..all.len() { if all[j].aliases.contains(name) { from = .Some(j) } }
+    for j in 0..all.len() { if std.text.lower(all[j].name) == std.text.lower(name) { from = .Some(j) } }
+    from
 }
 
 /// A fault in an imported part has the place of that part, so its reason names the grammar that cannot be used.
@@ -179,8 +284,8 @@ priv fn missing_in(lib: Library, e: Emit) -> Option<str> {
 priv const MAX_IMPORTS: u64 = 100
 
 /// The states of a grammar, on top of those of the grammars that it imports.
-priv fn merge(all: [RawGrammar], at: u64, mut count: u64, mut out: Vec<RawState>) fails { BadGrammar } {
-    let g: view RawGrammar = all[at]
+priv fn merge(all: [Grammar], raws: [Option<RawGrammar>], at: u64, mut count: u64, mut out: Vec<RawState>) fails { BadGrammar } {
+    let .Some(g) = raws[at] else { return }
     for i in 0..g.imports.len() {
         let name = g.imports[i].0
         let line = g.imports[i].1
@@ -188,25 +293,23 @@ priv fn merge(all: [RawGrammar], at: u64, mut count: u64, mut out: Vec<RawState>
         if count > MAX_IMPORTS {
             fail BadGrammar { file: g.file.clone(), line, why: "grammars import each other in a circle, or more than $MAX_IMPORTS times" }
         }
-        let from: Option<u64> = .None
-        // A name comes before an alias, as in `find_grammar`.
-        for j in 0..all.len() { if all[j].aliases.contains(name) { from = .Some(j) } }
-        for j in 0..all.len() { if std.text.lower(all[j].name) == std.text.lower(name) { from = .Some(j) } }
-        let .Some(j) = from else { fail BadGrammar { file: g.file.clone(), line, why: "imports the grammar '$name', which is not there" } }
-        merge(all, j, mut count, mut out)?
+        let .Some(j) = imported(all, name) else { fail BadGrammar { file: g.file.clone(), line, why: "imports the grammar '$name', which is not there" } }
+        merge(all, raws, j, mut count, mut out)?
     }
     for s in g.states { put_state(mut out, s.clone()) }
 }
 
-priv fn build(all: [RawGrammar], at: u64) -> Grammar fails { BadGrammar } {
-    let raw: view RawGrammar = all[at]
+/// `raws` has the grammar at `at` and all that it imports.
+priv fn build(all: [Grammar], raws: [Option<RawGrammar>], at: u64) -> Grammar fails { BadGrammar } {
+    let waiting: view Grammar = all[at]
+    let .Some(raw) = raws[at] else { return all[at].clone() }
     let states: Vec<RawState> = []
     let count: u64 = 0
-    merge(all, at, mut count, mut states)?
+    merge(all, raws, at, mut count, mut states)?
     let g = Grammar {
         file: raw.file.clone(), name: raw.name.clone(), aliases: raw.aliases.clone(), files: raw.files.clone(), priority: raw.priority,
         ignore_case: raw.ignore_case, end_line: raw.end_line, delegate: raw.delegate.clone(),
-        delegate_line: raw.delegate_line, rules: [], states: [], state_ids: Map.new(),
+        delegate_line: raw.delegate_line, imports: waiting.imports.clone(), uses: waiting.uses.clone(), text: waiting.text.clone(), ready: true, rules: [], states: [], state_ids: Map.new(),
     }
     for i in 0..states.len() { g.state_ids.insert(states[i].name.clone(), i) }
     if !g.state_ids.contains("root") { fail BadGrammar { file: raw.file.clone(), line: 1, why: "expected a state with the name 'root'" } }

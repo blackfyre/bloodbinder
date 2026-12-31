@@ -1,0 +1,19 @@
+/// The command `licences`: the licences of all code and data that the program contains.
+namespace bloodbinder
+
+/// The start files of GCC have no file of their own with a short text: Debian delivers one text for all of GCC.
+priv const START_FILES: str = "The released program begins and ends with a few instructions from the files crtbegin and crtend of GCC. They are under the GNU General Public License,
+version 3 or later, with the GCC Runtime Library Exception, version 3.1: https://www.gnu.org/licenses/gcc-exception-3.1.html
+"
+
+pub fn licences_text() -> str {
+    let out = "${version_line()} contains the works below. Each heading is followed by the licence or the notice of the work.\n"
+    for (title, text) in built_in.licences() { push_licence(mut out, title, text) }
+    push_licence(mut out, "GCC: the start files of the released program", START_FILES)
+    for n in built_in.notices() { push_licence(mut out, "Grammars for highlighting, ${n.name}: ${n.languages}", n.text) }
+    out
+}
+
+priv fn push_licence(mut out: str, title: str, text: str) {
+    out.push("\n${"=".repeat(80)}\n$title\n${"=".repeat(80)}\n\n${text.trim_end()}\n")
+}

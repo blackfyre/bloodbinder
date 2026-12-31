@@ -21,6 +21,8 @@ pub enum Trouble {
     Text,
     /// A rule matched nothing and changed nothing, or states took turns without moving forward. The block keeps its tokens.
     Idle,
+    /// The grammar waits to be loaded, see `Library.open`.
+    Unloaded,
 }
 
 /// `grammar` is the language's name, or the name that was asked for when there is no grammar. `file` and `line` are the place of the rule;
@@ -37,6 +39,7 @@ pub fn Warning.message(w: Warning) -> str {
         .Nesting => "the grammar '${w.grammar}' is nested too deeply in this text",
         .Text => "the grammar '${w.grammar}'$place does not keep the text",
         .Idle => "the grammar '${w.grammar}'$place does not move forward in this text",
+        .Unloaded => "the grammar '${w.grammar}' is not loaded",
     }
 }
 
@@ -46,6 +49,22 @@ pub struct Highlighted { pub lines: Vec<Vec<Token>>, pub warning: Option<Warning
 /// Highlights `text`. An empty `language` and `text`, in capitals or not, ask for plain text. Whatever a grammar does, no text is lost: when a limit is
 /// reached or the text would change, the result is plain text with a warning.
 pub fn Library.highlight(lib: Library, language: str, text: str) -> Highlighted {
+    let wanted: Option<u64> = .None
+    attempt(lib, language, text, mut wanted)
+}
+
+/// Highlights `text`, and first loads the grammars of the shelf that it needs, see `open`. The result is the same as if all had been loaded.
+pub fn Library.load_and_highlight(mut lib: Library, language: str, text: str) -> Highlighted {
+    loop {
+        let wanted: Option<u64> = .None
+        let result = attempt(lib, language, text, mut wanted)
+        // Each turn loads one more grammar. The text itself can name one, as Markdown does, so they are not known before.
+        let .Some(at) = wanted else { return result }
+        if !load_at(mut lib, at) { return result }
+    }
+}
+
+priv fn attempt(lib: Library, language: str, text: str, mut wanted: Option<u64>) -> Highlighted {
     let ks = Kinds { text: kind("Text"), error: kind("Error"), other: kind("Other"), ignore: kind("Ignore") }
     if language.is_empty() || std.text.eq_ignore_ascii_case(language, "text") { return Highlighted { lines: lines_of(text, [], ks.text), warning: .None } }
     let .Some(at) = find_grammar(lib, language) else {
@@ -58,10 +77,11 @@ pub fn Library.highlight(lib: Library, language: str, text: str) -> Highlighted 
     }
     // Grammars know "\n" only. The result has the line breaks of the source.
     let plain = with_simple_breaks(text)
-    let run = Run { steps: 0, max: STEPS_PER_BLOCK + STEPS_PER_BYTE * plain.len(), scratch: seed.scratch(), idle: .None }
+    let run = Run { steps: 0, max: STEPS_PER_BLOCK + STEPS_PER_BYTE * plain.len(), scratch: seed.scratch(), idle: .None, wanted: .None }
     let pieces: Vec<Piece> = []
     let stop: Option<Warning> = .None
     run_whole(lib, at, "root", plain.view_of(), true, 0, ks, mut run, mut pieces) catch { e => { stop = .Some(move e) } }
+    wanted = run.wanted
     if stop is .None && !fits(plain.view_of(), pieces) { stop = .Some(about(.Text, lib.grammars[at])) }
     if stop is .Some(_) { return Highlighted { lines: lines_of(text, [], ks.text), warning: move stop } }
     Highlighted { lines: lines_of(text, pieces, ks.text), warning: run.idle.clone() }

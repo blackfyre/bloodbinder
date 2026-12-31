@@ -5,8 +5,7 @@ differs from CommonMark on purpose, [this list](https://github.com/blackfyre/blo
 reason.
 
 > [!NOTE]
-> The command that builds a site does not exist yet. This page describes how the program reads a page's text, which is finished and tested. Each
-> example below is rendered by a test and has to give the HTML that is shown.
+> Each example below is rendered by a test and has to give the HTML that is shown.
 
 ## Tables, strikethrough, tasks and addresses
 

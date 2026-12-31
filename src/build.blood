@@ -1,0 +1,80 @@
+/// The command `build`: makes the site of a folder.
+namespace bloodbinder
+
+/// `ok` is false when the output is not the result of this build. `messages` are in the order of their paths, and `summary` is the last line for the user.
+pub struct Built { pub ok: bool, pub messages: Vec<Message>, pub summary: str }
+
+/// `shipped` are the grammars that come with the program. With `strict`, a warning stops the build before it changes the output folder, as an error does.
+pub fn build(folder: str, options: content.Options, strict: bool, shipped: [highlight.Listed]) -> Built needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+    let messages: Vec<Message> = []
+    let made = make(folder, options, shipped, mut messages)
+    if has_errors(messages) || (strict && !messages.is_empty()) { return stopped(messages, strict) }
+    let .Some(site) = made else { return stopped(messages, strict) }
+    let report = output.write(folder, site.to, site.files, strict)
+    let stops = has_errors(report.messages)
+    let counts = strict && !stops && !report.messages.is_empty()
+    for m in report.messages { messages.push(m.clone()) }
+    sort_messages(mut messages)
+    if counts {
+        if report.written + report.removed == 0 { return stopped(messages, strict) }
+        // What is left over from another build shows only after the files are in their places.
+        return Built { ok: false, summary: "the site was written, but with ${counted(messages.len(), "warning")}, and --strict takes each as an error", messages }
+    }
+    // What an error of the output means for the folder is in its message.
+    if stops { return Built { ok: false, messages, summary: "" } }
+    let drafts = if site.drafts == 0 { "" } else { "; left out ${counted(site.drafts, "draft")}, which --drafts builds too" }
+    let summary = "${counted(site.pages, "page")} in ${shown(site.to)}: ${counted(report.written, "file")} written, ${report.unchanged} unchanged, ${report.removed} removed$drafts"
+    Built { ok: true, messages, summary }
+}
+
+priv struct Made { priv to: str, priv files: Vec<output.File>, priv pages: u64, priv drafts: u64 }
+
+/// All files of the site. Each step runs only when those before it gave what it needs, and reports everything that it finds.
+priv fn make(folder: str, options: content.Options, shipped: [highlight.Listed], mut messages: Vec<Message>) -> Option<Made> needs { std.sys.Fs } {
+    let reading = content.read(folder, options)
+    for m in reading.messages { messages.push(m.clone()) }
+    let site = reading.site?
+    let colours = colours.load(folder, site, shipped)
+    let own = own_templates(folder, site)
+    for m in colours.messages { messages.push(m.clone()) }
+    for m in own.messages { messages.push(m.clone()) }
+    sort_messages(mut messages)
+    if has_errors(colours.messages) { return .None }
+    let texts = markdown.render_site(site, move colours.library)
+    let style = look.style(colours.theme)
+    let pages: Vec<str> = []
+    let not_found = ""
+    for m in texts.messages { messages.push(m.clone()) }
+    if !has_errors(own.messages) {
+        let written = template.write_site(site, texts.contents, own.sources, style.address)
+        for m in written.messages { messages.push(m.clone()) }
+        if written.pages is .Some(all) { pages = all.clone() }
+        not_found = written.not_found.clone()
+    }
+    sort_messages(mut messages)
+    if has_errors(messages) { return .None }
+
+    let files: Vec<output.File> = []
+    for i in 0..site.pages.len() {
+        files.push(output.File { address: site.pages[i].address.clone(), body: .Bytes(std.bytes.of_str(pages[i])) })
+        for f in site.pages[i].files { files.push(copy_of(f)) }
+    }
+    for f in site.files { files.push(copy_of(f)) }
+    if !not_found.is_empty() { files.push(output.File { address: template.NOT_FOUND.clone(), body: .Bytes(std.bytes.of_str(not_found)) }) }
+    files.push(output.File { address: style.address.clone(), body: .Bytes(std.bytes.of_str(style.text)) })
+    .Some(Made { to: site.settings.output.clone(), files, pages: site.pages.len(), drafts: site.drafts_left_out })
+}
+
+priv fn copy_of(f: pages.File) -> output.File { output.File { address: f.address.clone(), body: .Copy { file: f.file.clone() } } }
+
+priv fn stopped(messages: [Message], strict: bool) -> Built {
+    let errors: u64 = 0
+    for m in messages { if m.level is .Error { errors += 1 } }
+    let warnings = messages.len() - errors
+    let what = if errors == 0 { counted(warnings, "warning") } else if warnings == 0 { counted(errors, "error") } else { "${counted(errors, "error")} and ${counted(warnings, "warning")}" }
+    let why = if errors == 0 && strict { ", and --strict takes each as an error" } else { "" }
+    Built { ok: false, messages: messages.to_vec(), summary: "nothing was written: $what$why" }
+}
+
+/// `1 page`, `2 pages`.
+priv fn counted(n: u64, name: str) -> str { if n == 1 { "1 $name" } else { "$n ${name}s" } }

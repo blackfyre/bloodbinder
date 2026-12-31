@@ -8,9 +8,9 @@ gets its own OpenSpec change when it begins.
 
 | | |
 |---|---|
-| Done | Inventory, five feasibility trials, build environment, specification of phase 1, workspace, checks, trial of Blood releases, highlighting engine measured against Chroma's test files, reading a content folder, Markdown to HTML with checked links, code blocks with grammars and theme of the site, template language, the data and choice of templates, the built-in templates and style |
-| Next | Tasks 6.2 to 6.4 in [`openspec/changes/folder-to-site/tasks.md`](../openspec/changes/folder-to-site/tasks.md) |
-| Not yet built | The generator |
+| Done | Inventory, five feasibility trials, build environment, specification of phase 1, workspace, checks, trial of Blood releases, highlighting engine measured against Chroma's test files, reading a content folder, Markdown to HTML with checked links, code blocks with grammars and theme of the site, template language, the data and choice of templates, the built-in templates and style, and the commands `build`, `explain`, `licences` and `version` |
+| Next | Part 7, the documentation site and measurements, in [`openspec/changes/folder-to-site/tasks.md`](../openspec/changes/folder-to-site/tasks.md) |
+| Not yet there | A release, the quick start and the documentation site |
 | Automatic | The workflow `check` for every push. The workflow `blood-newest` for a daily trial of Blood releases. Its first run, started by hand on 31 December 2026, passed with Blood 0.0.28 |
 
 Somebody who takes over reads `README.md`, this page, then `proposal.md` and `design.md` of the change. The maintainer has confirmed
@@ -137,8 +137,8 @@ macOS and ARM. The inventory marks these as *later*. Extensions may make some of
 
 The project is announced when all of these are true, not before:
 
-1. **Install:** one program file for Linux x86-64 and a container image, both with checksums, on the repository's release page. That a static
-   program of this kind runs in a bare Debian image is tested; the generator itself does not exist yet.
+1. **Install:** one program file for Linux x86-64 and a container image, both with checksums, on the repository's release page. That the program
+   builds a site in bare Debian 13 and Alpine images is tested; nothing is released yet.
 2. **Platforms are stated honestly:** Linux x86-64 at first. macOS and Windows users can use the container; this must be tried on both before
    we say so. Building from source needs Podman.
 3. **Quick start from nothing:** no more than five commands from an empty system to a site in the browser. A check runs exactly these

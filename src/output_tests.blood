@@ -119,6 +119,24 @@ test "in strict mode, a foreign file stops the build" {
     }
 }
 
+test "a repository in the output folder is left alone without a warning" {
+    let files = [("/", "home"), ("/guide/", "guide")]
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put_file("/s/public/.git/config", "theirs")?
+        let r = write("/s", "/s/public", site(files), true)
+        assert told(r) == "" && r.written == 2 && tree("/s/public") == ".git/config: theirs\nguide/index.html: guide\nindex.html: home\n"
+        // Only there, and only this name.
+        put_file("/s/public/guide/.git", "deeper")?
+        put_file("/s/public/.gitignore", "x")?
+        assert told(build(files)?) == "public/.gitignore: warning: no build of this source folder wrote this file, so it stays as it is\npublic/guide/.git: warning: no build of this source folder wrote this file, so it stays as it is\n"
+    }
+    // In a second working copy of a repository it is a file.
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put_file("/s/public/.git", "gitdir: /r")?
+        assert told(build(files)?) == "" && told(build([("/", "new")])?) == "" && tree("/s/public") == ".git: gitdir: /r\nindex.html: new\n"
+    }
+}
+
 test "our file that somebody changed is theirs" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
         let _ = build([("/", "home"), ("/a/", "a"), ("/b/", "b")])?

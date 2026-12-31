@@ -118,7 +118,9 @@ step rewrite "$root/dev" env BLOOD_TOOLCHAIN=local sh -c '
     # The update needs the network, which can fail for a moment.
     if [ -f package.lock ]; then blood pkg update || { sleep 20; blood pkg update; } || { sleep 60; blood pkg update; } || exit 1; fi
     blood rewrite --to "$1" --apply --allow-dirty || exit 1
-  done' sh "$version"
+  done
+  # The licences of the release are part of the program. A difference is in the patch.
+  cd /work && sh tools/licences.sh && perl tools/built-in.pl' sh "$version"
 (cd "$work" && diff -ruN --no-dereference -x .blood -x out a b > migration.patch) || [ $? -eq 1 ] || stop "cannot compare the copies"
 for part in $("$root/tools/check.sh" --list); do step "$part" "$root/tools/check.sh" "$part"; done
 finish passed '' ''

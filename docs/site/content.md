@@ -2,8 +2,7 @@
 
 A site is a folder. The place of a file in it decides what the file becomes and at which address it is found.
 
-> The command that builds a site does not exist yet. This page describes how the program reads a folder, which is finished and tested. The
-> example below is one of the tests.
+`bloodbinder build FOLDER` makes the site of a folder. The example below is one of the program's tests.
 
 ## An example
 
@@ -70,6 +69,31 @@ draft = true
 - **Folders** can be 100 levels deep.
 - **Two sources with one address are an error.** This includes `guide.md` beside a folder `guide` with pages: move the text into
   `guide/_index.md`. Markdown files whose names differ only in capitals, or in how the system stores accents, also give one address.
+
+## Building
+
+```sh
+bloodbinder build FOLDER
+```
+
+The site is then in the folder `public` inside `FOLDER`. Without `FOLDER`, the present folder is built.
+
+| Option | Meaning |
+|---|---|
+| `--out FOLDER` | Writes the site into this folder, seen from the present one. It takes precedence over the setting `output` |
+| `--base-url URL` | The address at which the site will be. It takes precedence over the setting `base_url` |
+| `--drafts` | Builds drafts too |
+| `--strict` | Takes each warning as an error, and then writes nothing |
+| `--clock TIME` | Builds as if it were this time, a date as in front matter. Nothing in a site depends on the time yet, so it changes nothing |
+
+When a page, a template, a grammar or a setting has an error, the output folder stays as it was. The exit code is 0 when all is well, 1 when something is
+wrong with the site, and 2 when the command itself is.
+
+- **Only the files of earlier builds are changed or removed.** Every other file in the output folder stays as it is, and a warning names it. A file that has to be
+  published with the site, such as `CNAME`, belongs in the source folder: from there it is copied.
+- **`.git` in the output folder** stays as it is too, without a warning, so that the folder can be a copy of the branch that you publish.
+- **The folder `.bloodbinder`** in the source folder has the list of the files that were written. Keep it, and do not publish it: without it, the next build takes
+  the files of the last one for yours. If you use Git, `.bloodbinder` belongs in `.gitignore` together with the output folder.
 
 The output folder is never read, even when it holds pages of yours. A warning names the folder when there are Markdown files in it.
 
