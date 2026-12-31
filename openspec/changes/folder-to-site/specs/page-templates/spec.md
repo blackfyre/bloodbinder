@@ -26,7 +26,8 @@ A value SHALL be escaped for HTML unless the template marks it as raw. Rendered 
 - **THEN** `{{ page.title }}` writes `Tom &amp; &lt;Jerry&gt;`
 
 ### Requirement: Places where HTML escaping is not enough
-A value in an attribute without quotes, or inside a script or style element without the filter `json` or `raw`, SHALL fail the build. The filter `url` SHALL make a value safe as an address.
+A value in an attribute without quotes, or inside a script or style element without the filter `json` or `raw`, SHALL fail the build. So SHALL a value elsewhere inside a tag, in an attribute for events without `json` or `raw`, and in `srcdoc` without `raw`.
+The filter `url` SHALL make a value safe as an address. In an attribute that holds an address, such as `href` or `src`, a value that would run a script SHALL have no effect also without that filter.
 
 #### Scenario: Value in a script
 - **WHEN** a template has `<script>const t = {{ page.title }}</script>`
@@ -35,6 +36,10 @@ A value in an attribute without quotes, or inside a script or style element with
 #### Scenario: Address with a script
 - **WHEN** a value `javascript:alert(1)` passes through the filter `url`
 - **THEN** the result is an address without effect and a warning is given
+
+#### Scenario: Attribute for events
+- **WHEN** a template has `<button onclick="show('{{ page.title }}')">`
+- **THEN** the build fails with file and line and suggests the filter `json`
 
 ### Requirement: Mistakes stop the build
 An unknown name, filter, block or template SHALL fail the build with the template's file and line. A template SHALL be able to give a default for a missing value.
@@ -55,8 +60,12 @@ A page SHALL use the template that its front matter names, or else `home.html`, 
 - **THEN** the command prints the page's address, its template and every place it looked for one, in order
 
 ### Requirement: Templates always end
-A template that includes itself without end SHALL fail the build with the chain of files.
+A template that includes or extends itself without end SHALL fail the build with the chain of files. Templates that are nested too deeply, take too many steps or make too large a value or page SHALL fail the build with file and line.
 
 #### Scenario: Loop of includes
 - **WHEN** `a.html` includes `b.html` and `b.html` includes `a.html` without a condition
+- **THEN** the build fails and names both files
+
+#### Scenario: Loop of base templates
+- **WHEN** `a.html` extends `b.html` and `b.html` extends `a.html`
 - **THEN** the build fails and names both files

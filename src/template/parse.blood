@@ -1,0 +1,582 @@
+/// Reads a template into a tree.
+namespace template
+
+priv struct Template {
+    priv name: str,
+    priv file: str,
+    priv base: Option<Use>,
+    priv nodes: Vec<Node>,
+    /// Every block of the file, also one inside another. The tree has only their names.
+    priv blocks: Vec<Block>,
+    /// The templates that it names in quotation marks.
+    priv uses: Vec<Use>,
+}
+
+priv struct Use { priv name: str, priv line: u64 }
+
+/// `is_outer` when no other block is around it.
+priv struct Block { priv name: str, priv line: u64, priv is_outer: bool, priv nodes: Vec<Node> }
+
+priv enum Node {
+    Text { text: str, line: u64 },
+    Show { value: Expr, line: u64 },
+    /// `{{ super() }}`
+    Super { line: u64 },
+    If { arms: Vec<Arm>, other: Vec<Node> },
+    /// `key` is empty when the loop has one name.
+    For { key: str, name: str, list: Expr, body: Vec<Node>, other: Vec<Node>, line: u64 },
+    Set { name: str, value: Expr, line: u64 },
+    Include { file: Expr, given: Vec<Given>, line: u64 },
+    Block { name: str, line: u64 },
+}
+
+priv struct Arm { priv line: u64, priv when: Expr, priv body: Vec<Node> }
+priv struct Given { priv name: str, priv value: Expr }
+
+/// Operators of one kind in a row are one list, so that a long row does not make a deep tree.
+priv enum Expr {
+    Fixed { value: Value },
+    Name { name: str, line: u64 },
+    List { items: Vec<Expr>, line: u64 },
+    Map { items: Vec<Given>, line: u64 },
+    Chain { start: Expr, steps: Vec<Step> },
+    Join { parts: Vec<Expr>, line: u64 },
+    Compare { how: Compare, left: Expr, right: Expr, line: u64 },
+    Defined { value: Expr },
+    Not { value: Expr },
+    And { parts: Vec<Expr> },
+    Or { parts: Vec<Expr> },
+}
+
+priv enum Step {
+    Key { name: str, line: u64 },
+    At { index: Expr, line: u64 },
+    Filter { name: str, args: Vec<Expr>, line: u64 },
+}
+
+@derive(Copy, Eq) priv enum Compare { Same, Other, Less, LessOrSame, More, MoreOrSame, In }
+
+priv enum Tok { Name { name: str }, Str { text: str }, Whole { n: i64 }, Decimal { n: f64 }, Sign { sign: str }, End }
+priv struct Token { priv tok: Tok, priv line: u64 }
+
+/// A stretch of the file. The tokens of `{{ }}` and `{% %}` end with `End`.
+priv enum Piece {
+    Text { text: str, line: u64 },
+    Show { tokens: Vec<Token>, line: u64 },
+    Tag { tokens: Vec<Token>, line: u64 },
+}
+
+/// Tags inside tags, and expressions inside expressions, at most this deep.
+priv const MAX_NESTING: u64 = 50
+
+priv const RESERVED: [str; 9] = ["true", "false", "none", "and", "or", "not", "in", "is", "loop"]
+/// Longer signs come first.
+priv const SIGNS: [str; 20] = ["==", "!=", "<=", ">=", "<", ">", "(", ")", "[", "]", "{", "}", ",", ":", ".", "|", "~", "=", "-", "+"]
+
+priv fn parse(s: Source) -> Template fails { Fault } {
+    let p = Parser { pieces: pieces_of(s.text)?, at: 0, blocks: [], uses: [], base: .None, depth: 0, in_block: false }
+    let (nodes, _) = p.nodes([], "", 0)?
+    if p.base is .Some(_) {
+        // Only blocks and names have a meaning beside a base template.
+        for n in nodes {
+            match n {
+                .Text { text: t, line } => if !t.trim().is_empty() {
+                    fail Fault { line: line + breaks_before_content(t), text: "this text is outside every block of a template with `extends`, so it would never be shown; expected it inside a block" }
+                },
+                .Set { .. } | .Block { .. } => {},
+                .Show { line, .. } | .Super { line } | .For { line, .. } | .Include { line, .. } => fail outside_blocks(line),
+                .If { arms, .. } => fail outside_blocks(arms[0].line),
+            }
+        }
+    }
+    let Parser { base, blocks, uses, .. } = move p
+    Template { name: s.name.clone(), file: s.file.clone(), base, nodes, blocks, uses }
+}
+
+priv fn outside_blocks(line: u64) -> Fault { Fault { line, text: "this is outside every block of a template with `extends`; expected it inside a block. Only `set` and `block` may stand here" } }
+
+priv fn breaks_before_content(t: str) -> u64 { breaks_in(t, 0, t.len() - std.text.trim_start(t).len()) }
+
+priv fn breaks_in(t: str, from: u64, to: u64) -> u64 {
+    let n: u64 = 0
+    for i in from..to { if t.byte(i) == '\n' { n += 1 } }
+    n
+}
+
+/// Divides the file into text and tags. A minus sign inside a tag, as in `{%- if a -%}`, removes the white space on that side.
+priv fn pieces_of(whole: str) -> Vec<Piece> fails { Fault } {
+    let out: Vec<Piece> = []
+    let s = if whole.starts_with("\u{feff}") { whole[3..].clone() } else { whole.clone() }
+    let n = s.len()
+    let at: u64 = 0
+    let line: u64 = 1
+    let trim_next = false
+    while at < n {
+        let open = at
+        while open < n && !(s.byte(open) == '{' && open + 1 < n && (s.byte(open + 1) == '{' || s.byte(open + 1) == '%' || s.byte(open + 1) == '#')) { open += 1 }
+        let from = at
+        let to = open
+        if trim_next { while from < to && std.text.is_ascii_space(s.byte(from)) { from += 1 } }
+        if open + 2 < n && s.byte(open + 2) == '-' { while to > from && std.text.is_ascii_space(s.byte(to - 1)) { to -= 1 } }
+        if to > from { out.push(.Text { text: s[from..to].clone(), line: line + breaks_in(s, at, from) }) }
+        line += breaks_in(s, at, open)
+        if open == n { break }
+        if s.byte(open + 1) == '#' {
+            let end = s.find_from("#}", open + 2) ?? n
+            if end == n { fail Fault { line, text: "this `{#` is never closed; expected `#}`" } }
+            trim_next = end > open + 2 && s.byte(end - 1) == '-'
+            line += breaks_in(s, open, end)
+            at = end + 2
+            continue
+        }
+        let is_show = s.byte(open + 1) == '{'
+        let start = open + 2
+        if start < n && s.byte(start) == '-' { start += 1 }
+        let (tokens, end, trims) = tokens_of(s, start, line, is_show)?
+        trim_next = trims
+        if is_show { out.push(.Show { tokens, line }) } else { out.push(.Tag { tokens, line }) }
+        line += breaks_in(s, open, end)
+        at = end
+    }
+    out
+}
+
+/// The tokens up to the end of the tag, the place after it, and whether a minus sign stands before that end.
+priv fn tokens_of(s: str, start: u64, first_line: u64, is_show: bool) -> (Vec<Token>, u64, bool) fails { Fault } {
+    let out: Vec<Token> = []
+    let n = s.len()
+    let at = start
+    let line = first_line
+    let braces: u64 = 0
+    let close: str = if is_show { "}}" } else { "%}" }
+    while at < n {
+        let c = s.byte(at)
+        if c == '\n' { line += 1 }
+        if std.text.is_ascii_space(c) { at += 1; continue }
+        if braces == 0 || !is_show {
+            let trims = c == '-' && std.text.matches_at(s, at + 1, close)
+            if trims || std.text.matches_at(s, at, close) {
+                out.push(Token { tok: .End, line })
+                return (out, at + (if trims { 3 } else { 2 }), trims)
+            }
+        }
+        if is_name_start(c) {
+            let end = at
+            while end < n && (is_name_start(s.byte(end)) || std.text.is_ascii_digit(s.byte(end))) { end += 1 }
+            out.push(Token { tok: .Name(s[at..end].clone()), line })
+            at = end
+            continue
+        }
+        if std.text.is_ascii_digit(c) {
+            let (tok, end) = number_at(s, at, line)?
+            out.push(Token { tok, line })
+            at = end
+            continue
+        }
+        if c == '"' || c == '\'' {
+            let (t, end) = quoted_at(s, at, line)?
+            out.push(Token { tok: .Str(t), line })
+            line += breaks_in(s, at, end)
+            at = end
+            continue
+        }
+        let sign = ""
+        for known in SIGNS { if std.text.matches_at(s, at, known) { sign = known.clone(); break } }
+        if sign.is_empty() { fail Fault { line, text: "`${bloodbinder.shown(s[at..at + 1].clone())}` has no meaning in a tag; expected a name, a value, an operator or `$close`" } }
+        if sign == "{" { braces += 1 }
+        if sign == "}" && braces > 0 { braces -= 1 }
+        at += sign.len()
+        out.push(Token { tok: .Sign(sign), line })
+    }
+    fail Fault { line: first_line, text: "this `${if is_show { "{{" } else { "{%" }}` is never closed; expected `$close`" }
+}
+
+/// Letters of other scripts are allowed, because front matter may have such keys.
+priv fn is_name_start(c: u8) -> bool { std.text.is_ascii_alpha(c) || c == '_' || c >= 128 }
+
+priv fn number_at(s: str, start: u64, line: u64) -> (Tok, u64) fails { Fault } {
+    let n = s.len()
+    let end = start
+    while end < n && std.text.is_ascii_digit(s.byte(end)) { end += 1 }
+    let whole = end + 1 >= n || s.byte(end) != '.' || !std.text.is_ascii_digit(s.byte(end + 1))
+    if !whole {
+        end += 1
+        while end < n && std.text.is_ascii_digit(s.byte(end)) { end += 1 }
+    }
+    let written = s[start..end].clone()
+    if whole {
+        let v = std.num.parse_i64(written) catch { _ => fail Fault { line, text: "the number `$written` is too large; expected at most ${std.i64.MAX}" } }
+        return (.Whole(v), end)
+    }
+    let v = std.num.parse_f64(written) catch { _ => fail Fault { line, text: "`$written` is no number; expected one such as 1.5" } }
+    (.Decimal(v), end)
+}
+
+priv fn quoted_at(s: str, start: u64, line: u64) -> (str, u64) fails { Fault } {
+    let quote = s.byte(start)
+    let out = ""
+    let from = start + 1
+    let at = from
+    while at < s.len() {
+        let c = s.byte(at)
+        if c == quote { out.push(s[from..at].clone()); return (out, at + 1) }
+        if c != '\\' { at += 1; continue }
+        out.push(s[from..at].clone())
+        let next: u8 = if at + 1 < s.len() { s.byte(at + 1) } else { 0 }
+        match next {
+            'n' => out.push("\n"),
+            't' => out.push("\t"),
+            '\\' => out.push("\\"),
+            '"' => out.push("\""),
+            '\'' => out.push("'"),
+            _ => fail Fault { line: line + breaks_in(s, start, at), text: "a backslash in a text stands before `n`, `t`, a quotation mark or another backslash; expected one of them" },
+        }
+        at += 2
+        from = at
+    }
+    fail Fault { line, text: "this text has no end; expected the same quotation mark at its end" }
+}
+
+priv struct Parser {
+    priv pieces: Vec<Piece>,
+    priv at: u64,
+    priv blocks: Vec<Block>,
+    priv uses: Vec<Use>,
+    priv base: Option<Use>,
+    priv depth: u64,
+    priv in_block: bool,
+}
+
+/// Reads nodes until a tag whose name is in `ends`, and returns that name with the tag's tokens after it. `opener` and `line` say what is open.
+priv fn Parser.nodes(mut p: Parser, ends: [str], opener: str, opener_line: u64) -> (Vec<Node>, Tokens) fails { Fault } {
+    if p.depth > MAX_NESTING { fail Fault { line: opener_line, text: "tags are nested more than $MAX_NESTING deep; expected less, for example with a part of it in a template of its own" } }
+    p.depth += 1
+    let out: Vec<Node> = []
+    while p.at < p.pieces.len() {
+        let i = p.at
+        p.at += 1
+        let (tokens, line, is_show) = match p.pieces[i] {
+            .Text { text: t, line } => { out.push(.Text { text: t.clone(), line }); continue },
+            .Show { tokens, line } => (tokens.clone(), line, true),
+            .Tag { tokens, line } => (tokens.clone(), line, false),
+        }
+        let t = Tokens { list: tokens, at: 0, depth: 0, close: if is_show { "}}" } else { "%}" } }
+        if is_show {
+            if t.is_super() { out.push(.Super { line }); continue }
+            let value = t.expression()?
+            t.end()?
+            out.push(.Show { value, line })
+            continue
+        }
+        let word = t.name("a tag such as `if`, `for` or `include`")?
+        if contains_name(ends, word) { p.depth -= 1; return (out, move t) }
+        match word {
+            "if" => out.push(p.if_node(mut t, line)?),
+            "for" => out.push(p.for_node(mut t, line)?),
+            "set" => {
+                let name = t.new_name()?
+                t.expect("=")?
+                let value = t.expression()?
+                t.end()?
+                out.push(.Set { name, value, line })
+            },
+            "include" => {
+                let file = t.expression()?
+                if file is .Fixed { value: .Text(name) } { p.uses.push(Use { name: name.clone(), line }) }
+                let given: Vec<Given> = []
+                if t.takes_word("with") {
+                    t.expect("{")?
+                    given = t.pairs(true)?
+                }
+                t.end()?
+                out.push(.Include { file, given, line })
+            },
+            "block" => out.push(p.block_node(mut t, line)?),
+            "extends" => {
+                let is_first = p.base is .None && p.depth == 1
+                for n in out { if n is .Text { text: before, .. } { if !before.trim().is_empty() { is_first = false } } else { is_first = false } }
+                if !is_first { fail Fault { line, text: "`extends` is not at the start; expected it once, before everything else in the file" } }
+                let .Str(name) = t.next() else { fail Fault { line, text: "expected the name of the base template in quotation marks, such as `{% extends \"base.html\" %}`" } }
+                t.end()?
+                p.uses.push(Use { name: name.clone(), line })
+                p.base = .Some(Use { name: name.clone(), line })
+                out.clear()
+            },
+            _ => {
+                if ends.len() > 0 && (word.starts_with("end") || word.starts_with("el")) {
+                    fail Fault { line, text: "`$word` does not fit here: `$opener` from line $opener_line is open; expected ${either(ends)}" }
+                }
+                if word.starts_with("end") || word.starts_with("el") { fail Fault { line, text: "`$word` has no tag before it that it could belong to; expected `if`, `for` or `block` before it" } }
+                fail Fault { line, text: "there is no tag `$word`${nearest_hint(word, ["if", "for", "set", "include", "extends", "block"])}" }
+            },
+        }
+    }
+    if ends.len() > 0 { fail Fault { line: opener_line, text: "`$opener` is never ended; expected ${either(ends)}" } }
+    p.depth -= 1
+    (out, Tokens { list: [], at: 0, depth: 0, close: "" })
+}
+
+priv fn either(ends: [str]) -> str {
+    std.text.join(["`{% $e %}`" for e in ends], " or ")
+}
+
+priv fn Parser.if_node(mut p: Parser, mut first: Tokens, line: u64) -> Node fails { Fault } {
+    let arms: Vec<Arm> = []
+    let when = first.expression()?
+    first.end()?
+    let arm_line = line
+    loop {
+        let (body, t) = p.nodes(["elif", "else", "endif"], "if", line)?
+        arms.push(Arm { line: arm_line, when, body })
+        let word = t.word_before()
+        if word == "elif" { arm_line = t.line(); when = t.expression()?; t.end()?; continue }
+        t.end()?
+        if word == "endif" { return .If { arms, other: [] } }
+        let (other, last) = p.nodes(["endif"], "if", line)?
+        last.end()?
+        return .If { arms, other }
+    }
+}
+
+priv fn Parser.for_node(mut p: Parser, mut t: Tokens, line: u64) -> Node fails { Fault } {
+    let key = ""
+    let name = t.new_name()?
+    if t.takes(",") { key = name.clone(); name = t.new_name()? }
+    if !t.takes_word("in") { fail t.wrong("`in`, as in `{% for page in pages %}`") }
+    let list = t.expression()?
+    t.end()?
+    let (body, after) = p.nodes(["else", "endfor"], "for", line)?
+    let word = after.word_before()
+    after.end()?
+    if word == "endfor" { return .For { key, name, list, body, other: [], line } }
+    let (other, last) = p.nodes(["endfor"], "for", line)?
+    last.end()?
+    .For { key, name, list, body, other, line }
+}
+
+priv fn Parser.block_node(mut p: Parser, mut t: Tokens, line: u64) -> Node fails { Fault } {
+    let name = t.new_name()?
+    t.end()?
+    for b in p.blocks { if b.name == name { fail Fault { line, text: "the block `$name` is in line ${b.line} already; expected one block of each name" } } }
+    let is_outer = !p.in_block
+    let position = p.blocks.len()
+    // It takes its place before its content is read, so that a block of the same name inside it is noticed.
+    p.blocks.push(Block { name: name.clone(), line, is_outer, nodes: [] })
+    p.in_block = true
+    let (nodes, last) = p.nodes(["endblock"], "block", line)?
+    p.in_block = !is_outer
+    if !last.at_end() {
+        let named = last.name("the name of the block, or `%}`")?
+        if named != name { fail Fault { line: last.line(), text: "`endblock $named` ends the block `$name` from line $line; expected `endblock $name`" } }
+    }
+    last.end()?
+    p.blocks[position].nodes = move nodes
+    .Block { name, line }
+}
+
+/// The tokens of one tag, read from left to right.
+priv struct Tokens { priv list: Vec<Token>, priv at: u64, priv depth: u64, priv close: str }
+
+priv fn Tokens.line(t: Tokens) -> u64 { t.list[t.at].line }
+priv fn Tokens.at_end(t: Tokens) -> bool { t.list[t.at].tok is .End }
+
+/// Takes a token. The end stays, so that there is always one more.
+priv fn Tokens.next(mut t: Tokens) -> Tok {
+    let tok = t.list[t.at].tok.clone()
+    if !(tok is .End) { t.at += 1 }
+    tok
+}
+
+priv fn Tokens.sees(t: Tokens, sign: str) -> bool { t.list[t.at].tok is .Sign(s) && s == sign }
+priv fn Tokens.takes(mut t: Tokens, sign: str) -> bool {
+    let found = t.sees(sign)
+    if found { t.at += 1 }
+    found
+}
+priv fn Tokens.takes_word(mut t: Tokens, word: str) -> bool {
+    let found = t.list[t.at].tok is .Name(s) && s == word
+    if found { t.at += 1 }
+    found
+}
+
+/// The word that was taken last, which is the name of the tag.
+priv fn Tokens.word_before(t: Tokens) -> str {
+    if t.at > 0 && t.list[t.at - 1].tok is .Name(s) { s.clone() } else { "" }
+}
+
+/// `super()` and nothing else.
+priv fn Tokens.is_super(t: Tokens) -> bool {
+    t.list.len() == 4 && t.list[0].tok is .Name(s) && s == "super" && t.list[1].tok is .Sign(a) && a == "(" && t.list[2].tok is .Sign(b) && b == ")"
+}
+
+priv fn Tokens.wrong(t: Tokens, expected: str) -> Fault {
+    let found = match t.list[t.at].tok {
+        .Name(s) => "`$s`",
+        .Str(s) => described_text(s),
+        .Whole(n) => "the number `$n`",
+        .Decimal(n) => "the number `$n`",
+        .Sign(s) => "`$s`",
+        .End => "the end of the tag",
+    }
+    Fault { line: t.line(), text: "found $found; expected $expected" }
+}
+
+priv fn Tokens.end(t: Tokens) fails { Fault } {
+    if !t.at_end() { fail t.wrong("`${t.close}`, or an operator such as `|`, `==` or `and`") }
+}
+priv fn Tokens.expect(mut t: Tokens, sign: str) fails { Fault } { if !t.takes(sign) { fail t.wrong("`$sign`") } }
+
+priv fn Tokens.name(mut t: Tokens, expected: str) -> str fails { Fault } {
+    if t.list[t.at].tok is .Name(s) { let name = s.clone(); t.at += 1; return name }
+    fail t.wrong(expected)
+}
+
+/// A name that the template gives to something of its own.
+priv fn Tokens.new_name(mut t: Tokens) -> str fails { Fault } {
+    let line = t.line()
+    let name = t.name("a name")?
+    for r in RESERVED { if r == name { fail Fault { line, text: "`$name` has a meaning in the language; expected another name" } } }
+    name
+}
+
+/// `or` binds least, then `and`, `not`, comparisons, `~`, and filters bind most.
+priv fn Tokens.expression(mut t: Tokens) -> Expr fails { Fault } {
+    if t.depth > MAX_NESTING { fail Fault { line: t.line(), text: "this expression is nested more than $MAX_NESTING deep; expected less, for example with `set` for a part of it" } }
+    t.depth += 1
+    let parts: Vec<Expr> = []
+    loop {
+        let inner: Vec<Expr> = []
+        loop {
+            inner.push(t.negation()?)
+            if !t.takes_word("and") { break }
+        }
+        parts.push(if inner.len() == 1 { inner.pop() ?? Expr.And { parts: [] } } else { .And { parts: inner } })
+        if !t.takes_word("or") { break }
+    }
+    t.depth -= 1
+    if parts.len() == 1 { parts.pop() ?? Expr.Or { parts: [] } } else { .Or { parts } }
+}
+
+priv fn Tokens.negation(mut t: Tokens) -> Expr fails { Fault } {
+    let is_not = false
+    while t.takes_word("not") { is_not = !is_not }
+    let e = t.comparison()?
+    if is_not { .Not { value: e } } else { e }
+}
+
+priv fn Tokens.comparison(mut t: Tokens) -> Expr fails { Fault } {
+    let left = t.joined()?
+    let line = t.line()
+    if t.takes_word("is") {
+        let is_not = t.takes_word("not")
+        if !t.takes_word("defined") { fail t.wrong("`defined`; other values are compared with `==`") }
+        let e = Expr.Defined { value: left }
+        return if is_not { .Not { value: e } } else { e }
+    }
+    let is_not = t.takes_word("not")
+    if is_not && !(t.list[t.at].tok is .Name(s) && s == "in") { fail t.wrong("`in` after `not`") }
+    let how: Compare = if t.takes_word("in") { .In } else if t.takes("==") { .Same } else if t.takes("!=") { .Other } else if t.takes("<=") { .LessOrSame }
+        else if t.takes(">=") { .MoreOrSame } else if t.takes("<") { .Less } else if t.takes(">") { .More } else { return left }
+    let right = t.joined()?
+    for sign in ["==", "!=", "<=", ">=", "<", ">"] { if t.sees(sign) { fail t.wrong("one comparison; join two with `and`") } }
+    let e = Expr.Compare { how, left, right, line }
+    if is_not { .Not { value: e } } else { e }
+}
+
+priv fn Tokens.joined(mut t: Tokens) -> Expr fails { Fault } {
+    let line = t.line()
+    let first = t.chain()?
+    if !t.sees("~") { return first }
+    let parts: Vec<Expr> = [first]
+    while t.takes("~") { parts.push(t.chain()?) }
+    .Join { parts, line }
+}
+
+/// A value with what follows it: `.name`, `[index]` and `| filter(arguments)`.
+priv fn Tokens.chain(mut t: Tokens) -> Expr fails { Fault } {
+    let start = t.value()?
+    let steps: Vec<Step> = []
+    loop {
+        let line = t.line()
+        if t.takes(".") {
+            steps.push(.Key { name: t.name("the name of an entry; a position is written as `[0]`")?, line })
+        } else if t.takes("[") {
+            let index = t.expression()?
+            t.expect("]")?
+            steps.push(.At { index, line })
+        } else if t.takes("|") {
+            let name = t.name("the name of a filter")?
+            let args: Vec<Expr> = if t.takes("(") { t.items(")")? } else { [] }
+            check_filter(name, args.len(), line)?
+            steps.push(.Filter { name, args, line })
+        } else { break }
+    }
+    if steps.is_empty() { start } else { .Chain { start, steps } }
+}
+
+/// Expressions with commas between them, up to `close`.
+priv fn Tokens.items(mut t: Tokens, close: str) -> Vec<Expr> fails { Fault } {
+    let out: Vec<Expr> = []
+    while !t.takes(close) {
+        out.push(t.expression()?)
+        if !t.takes(",") { t.expect(close)?; break }
+    }
+    out
+}
+
+/// `name: value` with commas between them, after the opening brace. For an include, the names must be ones that a template can say.
+priv fn Tokens.pairs(mut t: Tokens, as_names: bool) -> Vec<Given> fails { Fault } {
+    let out: Vec<Given> = []
+    while !t.takes("}") {
+        let line = t.line()
+        let name = if as_names { t.new_name()? } else if t.list[t.at].tok is .Str(s) { let key = s.clone(); t.at += 1; key } else { t.name("a name, or a text in quotation marks")? }
+        for g in out { if g.name == name { fail Fault { line, text: "`${bloodbinder.shown(name)}` is there twice; expected each name once" } } }
+        t.expect(":")?
+        out.push(Given { name, value: t.expression()? })
+        if !t.takes(",") { t.expect("}")?; break }
+    }
+    out
+}
+
+priv fn Tokens.value(mut t: Tokens) -> Expr fails { Fault } {
+    let line = t.line()
+    let expected: str = "a value, such as a name, a number or a text in quotation marks"
+    match t.list[t.at].tok.clone() {
+        .Str(s) => { t.at += 1; .Fixed { value: .Text(s) } },
+        .Whole(n) => { t.at += 1; .Fixed { value: .Whole(n) } },
+        .Decimal(n) => { t.at += 1; .Fixed { value: .Decimal(n) } },
+        .Name(s) => {
+            t.at += 1
+            match s {
+                "true" => return .Fixed { value: .Flag(true) },
+                "false" => return .Fixed { value: .Flag(false) },
+                "none" => return .Fixed { value: .Nothing },
+                "and" | "or" | "not" | "in" | "is" => { t.at -= 1; fail t.wrong(expected) },
+                _ => {},
+            }
+            // Functions from outside the program are to get their place here.
+            if t.sees("(") {
+                if s == "super" { fail Fault { line, text: "`super()` stands alone in a tag; expected `{{ super() }}`" } }
+                fail Fault { line, text: "there is no function `$s`; expected a name without `(`, or a filter such as `value | join(\", \")`" }
+            }
+            .Name { name: s, line }
+        },
+        .Sign(s) => {
+            match s {
+                "(" => { t.at += 1; let e = t.expression()?; t.expect(")")?; e },
+                "[" => { t.at += 1; .List { items: t.items("]")?, line } },
+                "{" => { t.at += 1; .Map { items: t.pairs(false)?, line } },
+                "-" => {
+                    t.at += 1
+                    match t.next() {
+                        .Whole(n) => .Fixed { value: .Whole(0 - n) },
+                        .Decimal(n) => .Fixed { value: .Decimal(0.0 - n) },
+                        _ => fail Fault { line, text: "a minus sign stands before a number only; expected one such as -1. Templates do not calculate" },
+                    }
+                },
+                _ => fail t.wrong(expected),
+            }
+        },
+        .End => fail t.wrong(expected),
+    }
+}

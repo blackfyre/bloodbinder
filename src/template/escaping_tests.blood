@@ -1,0 +1,181 @@
+/// The scenarios of the specification `page-templates` about escaping, and hostile values in every kind of place.
+namespace template
+
+/// Values that try to leave the place they are written in.
+priv const HOSTILE: [str; 22] = [
+    "<script>alert(1)</script>", "</script><script>alert(1)</script>", "</SCRIPT ><img src=x onerror=alert(1)>", "\"><img src=x onerror=alert(1)>", "' onmouseover='alert(1)",
+    "\" autofocus onfocus=\"alert(1)", "x onload=alert(1)", "--><script>alert(1)</script>", "--!><script>alert(1)</script>", "<!--<script>", "</title><script>alert(1)</script>",
+    "</style><script>alert(1)</script>", "\";alert(1);//", "';alert(1);//", "\\\";alert(1);//", "+alert(1)+", "`;alert(1);//", "$${alert(1)}", "*/alert(1);/*", "\u{2028}alert(1)//", "\nalert(1)\n",
+    "&#34;><script>alert(1)</script>",
+]
+
+/// What the template `written` gives when `v` is the value.
+priv fn with_value(written: str, v: Value) -> str { shown_page([("page.html", written.clone())], [Entry { name: "v", value: v.clone() }]) }
+
+/// The output without what `before` and `after` say, which are the parts of the template around the value.
+priv fn middle(out: str, before: str, after: str) -> str {
+    if out.len() < before.len() + after.len() || !out.starts_with(before) || !out.ends_with(after) { return "?$out" }
+    out[before.len()..out.len() - after.len()].clone()
+}
+
+test "title with markup" { assert with_value("{{ v }}", text("Tom & <Jerry>")) == "Tom &amp; &lt;Jerry&gt;" }
+
+test "hostile values as text" {
+    for (before, after) in [("<p>", "</p>"), ("<p title=\"", "\">"), ("<p title='", "'>"), ("<title>", "</title>"), ("<textarea>", "</textarea>"), ("<!-- ", " -->"), ("<!--", "-->"),
+        ("<!doctype ", ">"), ("<a href=\"/x?q=", "\">"), ("<p data-x=\"", "\">"), ("<p\nTitle = \"a", "b\" id=c>"), ("<script></script>", ""), ("<p title=a>", ""), ("<br/>", ""),
+        ("<script src=\"/a.js\"></script >", ""), ("<style>a > b {}</style>", ""), ("a < b ", ""), ("<!-->", ""), ("<!--->", ""), ("<!-- -- --!>", ""), ("<? a ?>", "")] {
+        for v in HOSTILE {
+            // The same rule everywhere: none of the five characters is left, and the text can be read back.
+            let got = middle(with_value("$before{{ v }}$after", text(v)), before, after)
+            for bad in ["<", ">", "\"", "'"] { expect(!got.contains(bad), "$before{{ v }}$after gave $got") }
+            assert got.replace("&#39;", "'").replace("&#34;", "\"").replace("&gt;", ">").replace("&lt;", "<").replace("&amp;", "&") == v
+        }
+    }
+}
+
+test "finished HTML stays only where HTML can stand" {
+    assert with_value("<div>{{ v }}</div>", html("<b>\"</b>")) == "<div><b>\"</b></div>"
+    for (before, after) in [("<p title=\"", "\">"), ("<title>", "</title>"), ("<!--", "-->")] {
+        assert middle(with_value("$before{{ v }}$after", html("<b>\"</b>")), before, after) == "&lt;b&gt;&#34;&lt;/b&gt;"
+    }
+    assert with_value("<script>{{ v }}</script>", html("1")).contains("expected the filter `json`")
+    // What finished HTML leaves open counts for what follows.
+    assert with_value("{{ v }}\n{{ v }}", html("<script>")).starts_with("page.html:2: error: this value is inside `<script>` (which began in line 1)")
+}
+
+test "value in a script" {
+    assert with_value("<script>const t = {{ v }}</script>", text("a")) ==
+        "page.html:1: error: this value is inside `<script>`, where escaping for HTML does not protect; expected the filter `json`, as in `{{ value | json }}`\n"
+}
+
+test "places that refuse a value" {
+    // The mistake is in line 2 of each.
+    for (written, part) in [
+        ("<p title={{ v }}>", "attribute `title` without quotation marks"),
+        ("<p title=a{{ v }}>", "attribute `title` without quotation marks"),
+        ("<p title= {{ v | json }}>", "attribute `title` without quotation marks"),
+        ("<a href={{ v | url }}>", "attribute `href` without quotation marks"),
+        ("<p width={{ 1 }}>", "attribute `width` without quotation marks"),
+        ("<p {{ v }}>", "inside a tag"),
+        ("<p {{ v }}=\"a\">", "inside a tag"),
+        ("<p a{{ v }}=\"a\">", "inside a tag"),
+        ("<p title=\"a\"{{ v }}>", "inside a tag"),
+        ("<{{ v }}>", "inside a tag"),
+        ("</{{ v }}>", "inside a tag"),
+        ("<!{{ v }}>", "inside a tag"),
+        ("<p{{ v }}>", "in the name of a tag"),
+        ("<h{{ -1 }}>", "in the name of a tag"),
+        ("<SCRIPT type=\"module\">{{ v }}", "inside `<script>`"),
+        ("<script\n>{{ v }}", "inside `<script>` (which began in line 2)"),
+        ("<script>{{ 1 }}", "expected the filter `json`"),
+        ("<script>{{ v | url }}", "expected the filter `json`"),
+        ("<script/>{{ v }}", "inside `<script>`"),
+        ("<script>a</scripty>{{ v }}", "inside `<script>`"),
+        ("<script><!-- <script> </script>{{ v }}", "inside `<script>`"),
+        ("<script><!-- <script> --></script><style>{{ v }}", "inside `<style>`"),
+        ("<style>a { color: {{ v }} }</style>", "inside `<style>`"),
+        ("<svg><title>a<script>{{ v }}", "after something that looks like a tag"),
+        ("<p onclick=\"f({{ v }})\">", "in the attribute `onclick`, which is a script; expected the filter `json`"),
+        ("<p ONCLICK='f({{ v | url }})'>", "in the attribute `onclick`"),
+        ("<iframe srcdoc=\"{{ v }}\">", "in the attribute `srcdoc`, which holds a whole page"),
+        ("<iframe srcdoc=\"{{ v | json }}\">", "in the attribute `srcdoc`"),
+        ("<a href=\"javascript:f({{ v | json }})\">", "in an address that starts with `javascript:`"),
+        ("<a href=\" JAVA\tscript:f('{{ v }}')\">", "in an address that starts with `javascript:`"),
+        ("<a href=\"&#106;avascript{{ v }}\">", "after an entity"),
+        ("<p style=\"color: {{ v }}\">", "in the attribute `style`"),
+        ("<p style=\"{{ v | url }}\">", "in the attribute `style`"),
+    ] {
+        let got = with_value("\n$written", text("a;b"))
+        let line = if written.contains("\n") && got.starts_with("page.html:3: ") { 3u64 } else { 2u64 }
+        expect(got.starts_with("page.html:$line: error: ") && got.contains(part), "$written\n gave $got\n expected $part")
+    }
+}
+
+test "the filter json in scripts, styles and attributes for events" {
+    for (before, after) in [("<script>f(", ")</script>"), ("<script type=\"application/ld+json\">{\"a\": ", "}</script>"), ("<script>// ", "\n</script>"), ("<script>/* ", " */</script>"),
+        ("<script>a = 1 / 2 / ", "</script>"), ("<script>x = \"\\\"\" + 'it\\'s' + `\n\"` + ", "</script>"), ("<script>if (/[/\"]\"/.test(a)) b = ", "</script>"), ("<script>return /'/, ", "</script>"),
+        ("<script>a = b / c; d = \"/\" + ", "</script>"), ("<script>// it's\n a = ", "</script>"), ("<script>if (a && b) c = ", "</script>"), ("<style>a::after { content: ", " }</style>"),
+        ("<script><!-- <script>a</script> --> ", "</script>")] {
+        for v in HOSTILE {
+            let got = middle(with_value("$before{{ v | json }}$after", text(v)), before, after)
+            // Between its quotation marks there is nothing that can end a text, a comment, a line or the element.
+            for bad in ["<", ">", "'", "&", "`", "$", "*/", "\n", "\u{2028}"] { expect(!got.contains(bad), "$before{{ v | json }}$after gave $got") }
+            assert got.starts_with("\"") && got.ends_with("\"") && !got[1..got.len() - 1].clone().replace("\\\\", "").replace("\\\"", "").contains("\"")
+        }
+    }
+    assert with_value("<p onclick=\"f({{ v | json }}, {{ v | json }})\">", text("\"'<a>")) == "<p onclick=\"f(&#34;\\&#34;\\u0027\\u003ca\\u003e&#34;, &#34;\\&#34;\\u0027\\u003ca\\u003e&#34;)\">"
+    assert with_value("<p onclick=\"a && f({{ v | json }})\" title='{{ v }}'>", text("x")) == "<p onclick=\"a && f(&#34;x&#34;)\" title='x'>"
+    assert with_value("<p style=\"--a: {{ v | json }}\">", text("x;y")) == "<p style=\"--a: &#34;x;y&#34;\">"
+    assert with_value("{{ v | json }}", text("<")) == "&#34;\\u003c&#34;"
+    // Keys of a map are values too.
+    assert with_value("<script>f({{ v | json }})</script>", map([("</script>", whole(1))])) == "<script>f({\"\\u003c\\/script\\u003e\":1})</script>"
+}
+
+test "the filter json inside quotation marks and regular expressions is refused" {
+    for before in ["<script>a = \"", "<script>a = '", "<script>a = `", "<script>a = `\n$${b} ", "<script>a = \"\\\"", "<script>a = \"b\" + 'c", "<script>a = /", "<script>a = /[/]", "<script>return /a",
+        "<script>a = 1 / 2; b = \"", "<script>// '\n a = \"", "<script>/* ' */ a = \"", "<style>a { content: \"", "<p onclick=\"f('", "<p onclick='f(\"", "<p onclick=\"f(&quot;", "<p onclick=\"f(&#34;", "<p onclick=\"f(&#x22;",
+        "<p style=\"content: '"] {
+        let got = with_value("$before{{ v | json }}", text("a"))
+        expect(got.starts_with("page.html:") && got.contains("error: this value is in"), "$before gave $got")
+    }
+}
+
+test "address with a script" {
+    let warning = "page.html:1: warning: the address is the text \"javascript:alert(1)\" and was replaced by `#`, because `javascript:` is not one of "
+    let got = with_value("<a href=\"{{ v | url }}\">", text("javascript:alert(1)"))
+    assert got.starts_with(warning) && got.ends_with("\n<a href=\"#\">")
+    // The same without the filter, in every attribute that opens or loads something.
+    for name in ADDRESSES {
+        let r = with_value("<a $name='{{ v }}'>", text("javascript:alert(1)"))
+        assert r.starts_with(warning) && r.ends_with("\n<a $name='#'>")
+    }
+}
+
+test "addresses that run something, written in unusual ways" {
+    for v in ["JavaScript:alert(1)", " javascript:alert(1)", "\u{1}javascript:alert(1)", "java\nscript:alert(1)", "java\tscript:alert(1)", "javascript\r:alert(1)", "vbscript:x", "data:text/html,<script>alert(1)</script>",
+        "javascript://a.example/%0aalert(1)", "blob:x", "file:///etc", "view-source:x", "feed:javascript:alert(1)"] {
+        for written in ["<a href=\"{{ v }}\">", "<a href=\"{{ v | url }}\">", "<a href=\"  {{ v }}\">"] {
+            let got = with_value(written, text(v))
+            expect(got.contains(": warning: ") && got.ends_with("#\">"), "$written with $v gave $got")
+        }
+    }
+    // Put together from two values.
+    let two = with_value("{% set a = v[0] %}{% set b = v[1] %}<a href=\"{{ a }}{{ b }}\">", .List([text("java"), text("script:alert(1)")]))
+    assert two.contains(": warning: ") && two.ends_with("<a href=\"java#\">")
+    assert with_value("<a href=\"{{ v }}:x{{ v }}\">", text("javascript")).contains("in an address that starts with `javascript:`")
+    assert with_value("<a href=\"java{{ v }}\">", text("script:x")).ends_with("<a href=\"java#\">")
+}
+
+test "addresses that are used every day" {
+    for v in ["/guide/els%C5%91/", "https://example.org/a?b=1#c", "mailto:a@example.org", "tel:+3612345678", "../a:b", "?a=b:c", "#a:b", "//example.org/", "a/b:c", ""] {
+        assert with_value("<a href=\"{{ v }}\">", text(v)) == "<a href=\"$v\">" && with_value("<a href=\"{{ v | url }}\">", text(v)) == "<a href=\"$v\">"
+    }
+    assert with_value("<a href=\"https://example.org/{{ v }}\">", text("a:b")) == "<a href=\"https://example.org/a:b\">"
+    assert with_value("<a href=\"{{ v | raw }}\">", text("javascript:f()")) == "<a href=\"javascript:f()\">"
+}
+
+test "an address in a style" {
+    assert with_value("<p style=\"background: url('{{ v | url }}')\">", text("/a'b(c).png")) == "<p style=\"background: url('/a%27b%28c%29.png')\">"
+    assert with_value("<p style=\"background: url({{ v | url }})\">", text("a;b\"\\")) == "<p style=\"background: url(a;b%22%5C)\">"
+    assert with_value("<p style=\"width: {{ v }}%; color: {{ \"#fff\" }}\">", whole(20)) == "<p style=\"width: 20%; color: #fff\">"
+    assert with_value("<p style=\"background: url({{ v }})\">", text("a)b")).contains("in the attribute `style`")
+}
+
+test "raw writes anything anywhere, and what it writes is followed" {
+    assert with_value("<script>{{ v | raw }}</script>{{ v }}", text("<")) == "<script><</script>&lt;"
+    assert with_value("<p {{ v | raw }}>{{ v }}", text("a=\"<\"")) == "<p a=\"<\">a=&#34;&lt;&#34;"
+    assert with_value("<p title={{ v | raw }}>", text("a")) == "<p title=a>"
+    assert with_value("{{ v | raw }}{{ v }}", text("<p title=")).contains("without quotation marks")
+}
+
+test "numbers in the names of tags" {
+    assert with_value("<h{{ v }} id=\"a\">x</h{{ v }}>", whole(2)) == "<h2 id=\"a\">x</h2>"
+}
+
+test "the place is known across conditions, includes and blocks" {
+    let files = [("page.html", "{% extends \"base.html\" %}{% block a %}{% include \"value.html\" %}{% endblock %}"), ("base.html", "\n<script>\n{% block a %}{% endblock %}</script>"), ("value.html", "\n\n{{ v }}")]
+    assert shown_page(files, [Entry { name: "v", value: text("a") }]).starts_with("value.html:3: error: this value is inside `<script>` (which began at base.html:2), where")
+    let tag = "<a{% if v %} href=\"{% endif %}{{ v }}{% if v %}\"{% endif %}>"
+    assert with_value(tag, text("javascript:a")).ends_with("<a href=\"#\">")
+    assert with_value(tag, text("")).contains("in the name of a tag")
+}

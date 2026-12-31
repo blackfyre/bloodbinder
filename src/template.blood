@@ -1,0 +1,161 @@
+/// The template language: reads templates and turns data into HTML. The rules are in the specification `page-templates`.
+///
+/// Templates and data come from the caller. Nothing here reads a file, the network or the environment.
+namespace template
+
+/// What a template works with. It has the kinds of `pages.Value`, and `Marked` for text that is more than plain text. Front matter cannot
+/// give a `Marked`, so it cannot pass for finished HTML.
+pub enum Value {
+    Nothing,
+    Flag { on: bool },
+    Whole { n: i64 },
+    Decimal { n: f64 },
+    Text { text: str },
+    Marked { text: str, form: Form },
+    Moment { date: pages.Date },
+    List { items: Vec<Value> },
+    Map { entries: Vec<Entry> },
+}
+
+/// `Html` is finished HTML from the program, such as the content of a page. The others are results of the filters `raw`, `json` and `url`.
+@derive(Copy, Eq) pub enum Form { Html, Raw, Json, Address }
+
+pub struct Entry { pub name: str, pub value: Value }
+
+/// `name` is what other templates call it, such as `footer.html`. `file` is what messages call it, such as `templates/footer.html`.
+pub struct Source { pub name: str, pub file: str, pub text: str }
+
+pub struct Templates { priv list: Vec<Template>, priv names: Map<str, u64> }
+
+/// `templates` is there unless a message is an error.
+pub struct Loading { pub templates: Option<Templates>, pub messages: Vec<bloodbinder.Message> }
+
+/// `html` is there unless a message is an error.
+pub struct Rendering { pub html: Option<str>, pub messages: Vec<bloodbinder.Message> }
+
+/// Something wrong in a template. What finds it knows the line; the file is added where it is reported.
+priv struct Fault { priv line: u64, priv text: str }
+
+/// Lists and maps in a value may be nested this deep. Front matter allows 64.
+priv const MAX_VALUE_DEPTH: u64 = 100
+/// Bytes of text and number of parts that one value may have.
+priv const MAX_VALUE_SIZE: u64 = 16_000_000
+
+pub fn text(t: str) -> Value { .Text(t.clone()) }
+/// Marks a text that is HTML already.
+pub fn html(t: str) -> Value { .Marked { text: t.clone(), form: .Html } }
+
+pub fn from_page_value(v: pages.Value) -> Value {
+    match v {
+        .Nothing => .Nothing,
+        .Flag(on) => .Flag(on),
+        .Whole(n) => .Whole(n),
+        .Decimal(n) => .Decimal(n),
+        .Text(t) => .Text(t.clone()),
+        .Moment(date) => .Moment(date),
+        .List(items) => .List([from_page_value(item) for item in items]),
+        .Map(entries) => .Map([Entry { name: e.name.clone(), value: from_page_value(e.value) } for e in entries]),
+    }
+}
+
+/// Reads all templates and reports what is wrong in each. Of two with the same name, the later one counts.
+pub fn load(sources: [Source]) -> Loading {
+    let messages: Vec<bloodbinder.Message> = []
+    let names: Map<str, u64> = Map.new<str, u64>()
+    let list: Vec<Template> = []
+    for i in 0..sources.len() { names.insert(sources[i].name.clone(), i) }
+    for i in 0..sources.len() {
+        let s = sources[i]
+        if names.lookup(s.name) != Option<u64>.Some(i) { continue }
+        let t = parse(s) catch { Fault { line, text } => { messages.push(error(s.file, line, text)); continue } }
+        list.push(move t)
+    }
+    // A template with a fault is missing in the list, and what uses it would seem to use an unknown one.
+    if messages.is_empty() {
+        names = Map.new<str, u64>()
+        for i in 0..list.len() { names.insert(list[i].name.clone(), i) }
+        check_uses(list, names, mut messages)
+    }
+    bloodbinder.sort_messages(mut messages)
+    Loading { templates: if messages.is_empty() { .Some(Templates { list, names }) } else { .None }, messages }
+}
+
+priv fn error(file: str, line: u64, text: str) -> bloodbinder.Message {
+    bloodbinder.Message { level: .Error, file: file.clone(), line, text: text.clone() }
+}
+
+/// Checks the templates that are named in others, and that a block which is filled exists.
+priv fn check_uses(list: [Template], names: Map<str, u64>, mut messages: Vec<bloodbinder.Message>) {
+    let known = [t.name.clone() for t in list]
+    for t in list {
+        let bad = false
+        for use in t.uses {
+            if names.contains(use.name) { continue }
+            bad = true
+            messages.push(error(t.file, use.line, no_template(use.name, known)))
+        }
+        if bad || t.base is .None { continue }
+        let line = if t.base is .Some(b) { b.line } else { 0 }
+        let chain = base_chain(list, names, t.name)
+        let last = chain[chain.len() - 1]
+        if list[last].base is .Some(b) {
+            // The chain ends at a template that is not there, which is reported for that template, or comes back to itself.
+            if names.lookup(b.name) is .Some(again) && chain.contains(again) {
+                let files = [bloodbinder.shown(list[i].file) for i in chain]
+                files.push(bloodbinder.shown(list[again].file))
+                messages.push(error(t.file, line, "`extends` never ends: ${std.text.join(files, " → ")}; expected a base template that extends no other one of these"))
+            }
+            continue
+        }
+        let blocks: Vec<str> = []
+        for i in 1..chain.len() { for b in list[chain[i]].blocks { blocks.push(b.name.clone()) } }
+        for b in t.blocks {
+            if !b.is_outer || blocks.contains(b.name) { continue }
+            messages.push(error(t.file, b.line, "no base template has a block `${b.name}`${nearest_hint(b.name, blocks)}"))
+        }
+    }
+}
+
+/// The template and its base templates, each once.
+priv fn base_chain(list: [Template], names: Map<str, u64>, name: str) -> Vec<u64> {
+    let chain: Vec<u64> = []
+    let next = names.lookup(name)
+    while next is .Some(i) {
+        if chain.contains(i) { break }
+        chain.push(i)
+        next = if list[i].base is .Some(b) { names.lookup(b.name) } else { .None }
+    }
+    chain
+}
+
+priv fn no_template(name: str, known: [str]) -> str {
+    "there is no template ${std.text.fmt_quoted(name)}${nearest_hint(name, known)}"
+}
+
+/// `; the nearest known name is ...`, or that there is none.
+priv fn nearest_hint(name: str, known: [str]) -> str {
+    let best: Option<str> = .None
+    let distance = std.u64.MAX
+    for k in known {
+        let d = std.text.damerau_levenshtein(name, k, 1000) ?? continue
+        if d < distance { best = .Some(k.clone()); distance = d }
+    }
+    if best is .Some(b) { "; the nearest known name is `${bloodbinder.shown(b)}`" } else { "; there are no names here" }
+}
+
+/// What a value is, for messages.
+priv fn described(v: Value) -> str {
+    match v {
+        .Nothing => "empty",
+        .Flag(on) => "`$on`",
+        .Whole(n) => "the number `$n`",
+        .Decimal(n) => "the number `$n`",
+        .Text(t) => described_text(t),
+        .Marked { text: t, form } => if form is .Html { "finished HTML" } else { described_text(t) },
+        .Moment(_) => "a date",
+        .List(_) => "a list",
+        .Map(_) => "a map",
+    }
+}
+
+priv fn described_text(t: str) -> str { if t.len() > 60 { "a longer text" } else { "the text ${std.text.fmt_quoted(t)}" } }

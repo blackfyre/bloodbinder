@@ -1,0 +1,478 @@
+/// Runs templates over data.
+namespace template
+
+/// Templates inside templates, by `include`. A template may include itself under a condition, as for a tree of sections.
+priv const MAX_INCLUDES: u64 = 50
+/// Tags, blocks and includes inside each other, over all templates together. It keeps the program's stack from running out:
+/// the deepest templates of the tests ran in a stack of 2 MB, built without optimisation. A thread of its own needs as much.
+priv const MAX_DEPTH: u64 = 300
+/// Tags that one page may run, and bytes that it may have. They stop loops inside loops that would take hours.
+priv const MAX_STEPS: u64 = 10_000_000
+priv const MAX_OUTPUT: u64 = 100_000_000
+
+/// A name that a template gave to a value.
+priv struct Local { priv name: str, priv value: Value }
+
+/// A block that is being written: its name, and the place in the chain that the present version comes from.
+priv struct Open { priv name: str, priv level: u64 }
+
+priv struct Run {
+    priv page: Page,
+    priv locals: Vec<Local>,
+    /// Where the names of the present loop turn, block or include start. `set` changes only names after it.
+    priv frame: u64,
+    /// The template that is being read now. After an error it is still the one with the error.
+    priv file: u64,
+    /// The templates that are open through `include`, the outermost first.
+    priv open: Vec<u64>,
+    /// The present template and its base templates.
+    priv chain: Vec<u64>,
+    priv block: Option<Open>,
+    priv depth: u64,
+    priv steps: u64,
+    priv messages: Vec<bloodbinder.Message>,
+}
+
+/// A value that is there or, with the reason, is not.
+priv enum Found { Here { value: Value }, Missing { fault: Fault } }
+
+/// Whether there is a template of this name.
+pub fn Templates.has(t: Templates, name: str) -> bool { t.names.contains(name) }
+
+/// Writes the page that the template `name` makes of `data`. The entries of `data` are the names that templates can use.
+pub fn Templates.render(t: Templates, name: str, data: [Entry]) -> Rendering {
+    let run = Run { page: new_page(), locals: [], frame: 0, file: 0, open: [], chain: [], block: .None, depth: 0, steps: 0, messages: [] }
+    let .Some(first) = t.names.lookup(name) else {
+        return Rendering { html: .None, messages: [error(name, 0, no_template(name, [x.name.clone() for x in t.list]))] }
+    }
+    let done = try { run_template(t, data, mut run, first, 0)?; true } catch {
+        Fault { line, text } => { run.messages.push(error(t.list[run.file].file, line, text)); false },
+    }
+    let Run { page, messages, .. } = move run
+    let Page { out, .. } = move page
+    Rendering { html: if done { .Some(out) } else { .None }, messages }
+}
+
+/// `line` is where the present template names this one.
+priv fn run_template(t: Templates, data: [Entry], mut run: Run, which: u64, line: u64) fails { Fault } {
+    run.open.push(which)
+    if run.open.len() > MAX_INCLUDES { fail Fault { line, text: "`include` never ends: ${loop_of_files(t, run.open)}; expected a condition that ends it, and at most $MAX_INCLUDES templates inside each other" } }
+    let (file, frame, block) = (run.file, run.frame, std.mem.take(mut run.block))
+    let chain = std.mem.replace(mut run.chain, base_chain(t.list, t.names, t.list[which].name))
+    run.frame = run.locals.len()
+    // Names that a template sets beside its blocks come first, so that its base template and all blocks see them. The base template can
+    // change them; `{% set a = a | default(1) %}` keeps what is there.
+    let last = run.chain.len() - 1
+    for i in 0..last {
+        let k = run.chain[i]
+        run.file = k
+        for node in t.list[k].nodes {
+            if node is .Set { name, value, line: at } {
+                let v = value_of(t, data, mut run, value, at)?
+                set_local(mut run, name, move v)
+            }
+        }
+    }
+    let base = run.chain[last]
+    run.file = base
+    run_nodes(t, data, mut run, t.list[base].nodes, line)?
+    let start = run.frame
+    run.locals.truncate(start)
+    run.file = file
+    run.frame = frame
+    run.block = move block
+    run.chain = move chain
+    let _ = run.open.pop() ?? 0
+}
+
+/// The files from the last time that the same template was open up to now, or the first few when none was.
+priv fn loop_of_files(t: Templates, open: [u64]) -> str {
+    let last = open.len() - 1
+    let from = last
+    while from > 0 { from -= 1; if open[from] == open[last] { break } }
+    let shown: Vec<str> = []
+    for i in from..open.len() {
+        if shown.len() == 10 { shown.push("…"); break }
+        shown.push(bloodbinder.shown(t.list[open[i]].file))
+    }
+    std.text.join(shown, " → ")
+}
+
+priv fn set_local(mut run: Run, name: str, move v: Value) {
+    let i = run.locals.len()
+    while i > run.frame {
+        i -= 1
+        if run.locals[i].name == name { run.locals[i].value = move v; return }
+    }
+    run.locals.push(Local { name: name.clone(), value: move v })
+}
+
+priv fn run_nodes(t: Templates, data: [Entry], mut run: Run, nodes: [Node], line: u64) fails { Fault } {
+    if run.depth >= MAX_DEPTH { fail Fault { line, text: "tags, blocks and templates are more than $MAX_DEPTH deep inside each other here; expected less. A block that brings itself back through `super()` never ends" } }
+    run.depth += 1
+    for node in nodes { run_node(t, data, mut run, node)? }
+    run.depth -= 1
+}
+
+priv fn run_node(t: Templates, data: [Entry], mut run: Run, node: Node) fails { Fault } {
+    let line = match node {
+        .Text { line, .. } | .Show { line, .. } | .Super { line } | .For { line, .. } | .Set { line, .. } | .Include { line, .. } | .Block { line, .. } => line,
+        .If { arms, .. } => arms[0].line,
+    }
+    step(mut run, line)?
+    match node {
+        .Text { text: s, .. } => put(mut run.page, s, Spot { file: run.file, line }),
+        .Show { value, .. } => {
+            let v = value_of(t, data, mut run, value, line)?
+            if write(mut run.page, v, Spot { file: run.file, line }, t.list)? is .Some(warning) { warn(t, mut run, line, warning) }
+        },
+        .If { arms, other } => {
+            for arm in arms {
+                if is_true(value_of(t, data, mut run, arm.when, arm.line)?) { return run_nodes(t, data, mut run, arm.body, arm.line)? }
+            }
+            run_nodes(t, data, mut run, other, line)?
+        },
+        .For { key, name, list, body, other, .. } => run_loop(t, data, mut run, key, name, list, body, other, line)?,
+        .Set { name, value, .. } => {
+            let v = value_of(t, data, mut run, value, line)?
+            set_local(mut run, name, move v)
+        },
+        .Include { file, given, .. } => {
+            let v = value_of(t, data, mut run, file, line)?
+            let .Text(name) = v else { fail Fault { line, text: "the name of a template is ${described(v)}; expected text such as \"footer.html\"" } }
+            let .Some(which) = t.names.lookup(name) else { fail Fault { line, text: no_template(name, [x.name.clone() for x in t.list]) } }
+            let values: Vec<Local> = []
+            for g in given { values.push(Local { name: g.name.clone(), value: value_of(t, data, mut run, g.value, line)? }) }
+            let mark = run.locals.len()
+            for v in move values { run.locals.push(move v) }
+            run_template(t, data, mut run, which, line)?
+            run.locals.truncate(mark)
+        },
+        .Block { name, .. } => run_block(t, data, mut run, name, 0, line)?,
+        .Super { .. } => {
+            let .Some(open) = run.block else { fail Fault { line, text: "`super()` is outside every block; expected it inside a block of a template with `extends`" } }
+            let (name, level) = (open.name.clone(), open.level + 1)
+            run_block(t, data, mut run, name, level, line)?
+        },
+    }
+}
+
+priv fn step(mut run: Run, line: u64) fails { Fault } {
+    run.steps += 1
+    if run.steps > MAX_STEPS { fail Fault { line, text: "this page takes more than $MAX_STEPS steps; expected fewer loops inside loops, or fewer includes" } }
+    if run.page.out.len() > MAX_OUTPUT { fail Fault { line, text: "this page is larger than $MAX_OUTPUT bytes; expected a smaller one" } }
+}
+
+priv fn warn(t: Templates, mut run: Run, line: u64, warning: str) {
+    run.messages.push(bloodbinder.Message { level: .Warning, file: t.list[run.file].file.clone(), line, text: warning.clone() })
+}
+
+/// The block from the first template of the chain, at or after `level`, that has it.
+priv fn run_block(t: Templates, data: [Entry], mut run: Run, name: str, level: u64, line: u64) fails { Fault } {
+    for at in level..run.chain.len() {
+        let which = run.chain[at]
+        for b in t.list[which].blocks {
+            if b.name != name { continue }
+            let (file, frame) = (run.file, run.frame)
+            let block = std.mem.replace(mut run.block, .Some(Open { name: name.clone(), level: at }))
+            run.file = which
+            run.frame = run.locals.len()
+            run_nodes(t, data, mut run, b.nodes, b.line)?
+            let start = run.frame
+            run.locals.truncate(start)
+            run.file = file
+            run.frame = frame
+            run.block = move block
+            return
+        }
+    }
+    fail Fault { line, text: "no base template has a block `$name` that `super()` could show; expected one, or no `super()`" }
+}
+
+priv fn run_loop(t: Templates, data: [Entry], mut run: Run, key: str, name: str, list: Expr, body: [Node], other: [Node], line: u64) fails { Fault } {
+    let turns: Vec<(str, Value)> = []
+    match value_of(t, data, mut run, list, line)? {
+        .List(items) => {
+            if !key.is_empty() { fail Fault { line, text: "`for $key, $name` is over a list, whose items have no names; expected `for $name`. `loop.index` counts" } }
+            for item in items { turns.push(("", item.clone())) }
+        },
+        .Map(entries) => {
+            if key.is_empty() { fail Fault { line, text: "`for $name` is over a map; expected two names, as in `for key, value in map`" } }
+            for e in entries { turns.push((e.name.clone(), e.value.clone())) }
+        },
+        v => fail Fault { line, text: "`for` is over ${described(v)}; expected a list or a map" },
+    }
+    if turns.is_empty() { return run_nodes(t, data, mut run, other, line)? }
+    let frame = run.frame
+    let mark = run.locals.len()
+    let count = turns.len()
+    let i: u64 = 0
+    for (k, v) in move turns {
+        step(mut run, line)?
+        run.frame = mark
+        run.locals.push(Local { name: "loop", value: loop_state(i, count) })
+        if !key.is_empty() { run.locals.push(Local { name: key.clone(), value: .Text(k) }) }
+        run.locals.push(Local { name: name.clone(), value: move v })
+        run_nodes(t, data, mut run, body, line)?
+        run.locals.truncate(mark)
+        i += 1
+    }
+    run.frame = frame
+}
+
+priv fn loop_state(i: u64, count: u64) -> Value {
+    .Map([
+        Entry { name: "index", value: .Whole((i + 1).to_i64()) },
+        Entry { name: "index0", value: .Whole(i.to_i64()) },
+        Entry { name: "first", value: .Flag(i == 0) },
+        Entry { name: "last", value: .Flag(i + 1 == count) },
+        Entry { name: "length", value: .Whole(count.to_i64()) },
+    ])
+}
+
+/// The value of an expression that has to be there. `line` is used where the expression knows none.
+priv fn value_of(t: Templates, data: [Entry], mut run: Run, e: Expr, line: u64) -> Value fails { Fault } {
+    match find(t, data, mut run, e, line)? {
+        .Here(value) => value,
+        .Missing(fault) => fail Fault { line: fault.line, text: fault.text.clone() },
+    }
+}
+
+priv fn find(t: Templates, data: [Entry], mut run: Run, e: Expr, line: u64) -> Found fails { Fault } {
+    match e {
+        .Fixed { value } => .Here(value.clone()),
+        .Name { name, line: at } => find_name(data, run, name, at),
+        .Chain { start, steps } => find_chain(t, data, mut run, start, steps, line)?,
+        .List { items, line: at } => {
+            let out: Vec<Value> = []
+            let size: u64 = 0
+            for item in items {
+                let v = value_of(t, data, mut run, item, at)?
+                measure(v, 1, mut size, at)?
+                out.push(move v)
+            }
+            .Here(.List(out))
+        },
+        .Map { items, line: at } => {
+            let out: Vec<Entry> = []
+            let size: u64 = 0
+            for item in items {
+                let v = value_of(t, data, mut run, item.value, at)?
+                measure(v, 1, mut size, at)?
+                out.push(Entry { name: item.name.clone(), value: move v })
+            }
+            .Here(.Map(out))
+        },
+        .Join { parts, line: at } => {
+            let out = ""
+            for part in parts {
+                let v = value_of(t, data, mut run, part, at)?
+                if v is .Marked { form: .Html, .. } | .Marked { form: .Raw, .. } {
+                    fail Fault { line: at, text: "`~` got ${if v is .Marked { form: .Raw, .. } { "a value of the filter `raw`" } else { "finished HTML" }}, which would be escaped as text; expected each value in a tag of its own" }
+                }
+                out.push(text_of(v, at)?)
+                check_size(out.len(), 0, 0, at)?
+            }
+            .Here(.Text(out))
+        },
+        .Compare { how, left, right, line: at } => {
+            let a = value_of(t, data, mut run, left, at)?
+            let b = value_of(t, data, mut run, right, at)?
+            .Here(.Flag(compared(how, a, b, at)?))
+        },
+        .Defined { value } => match find(t, data, mut run, value, line)? {
+            .Here(v) => .Here(.Flag(!(v is .Nothing))),
+            .Missing(_) => .Here(.Flag(false)),
+        },
+        .Not { value } => .Here(.Flag(!is_true(value_of(t, data, mut run, value, line)?))),
+        // The result is the value that decided, so that `a or "x"` gives a text.
+        .And { parts } => {
+            let v = Value.Nothing
+            for part in parts { v = value_of(t, data, mut run, part, line)?; if !is_true(v) { break } }
+            .Here(v)
+        },
+        .Or { parts } => {
+            let v = Value.Nothing
+            for part in parts { v = value_of(t, data, mut run, part, line)?; if is_true(v) { break } }
+            .Here(v)
+        },
+    }
+}
+
+priv fn find_name(data: [Entry], run: Run, name: str, line: u64) -> Found {
+    let i = run.locals.len()
+    while i > 0 {
+        i -= 1
+        if run.locals[i].name == name { return .Here(run.locals[i].value.clone()) }
+    }
+    for e in data { if e.name == name { return .Here(e.value.clone()) } }
+    let known = [l.name.clone() for l in run.locals]
+    for e in data { known.push(e.name.clone()) }
+    .Missing(Fault { line, text: "unknown name `$name`${nearest_hint(name, known)}" })
+}
+
+/// A value with its steps. The first keys after a name are walked without a copy of what lies around the value.
+priv fn find_chain(t: Templates, data: [Entry], mut run: Run, start: Expr, steps: [Step], line: u64) -> Found fails { Fault } {
+    let taken: u64 = 0
+    let found = Found.Here(.Nothing)
+    if start is .Name { name, line: at } {
+        while taken < steps.len() && steps[taken] is .Key { .. } { taken += 1 }
+        found = walk(data, run, name, steps[0..taken], at)?
+    } else { found = find(t, data, mut run, start, line)? }
+    for step in steps[taken..] {
+        match step {
+            .Key { name, line: at } => { if found is .Here(v) { found = entry_of(v, name, at)? } },
+            .At { index, line: at } => {
+                let i = value_of(t, data, mut run, index, at)?
+                if found is .Here(v) { found = item_of(v, i, at)? }
+            },
+            .Filter { name, args, line: at } => {
+                if name == "default" {
+                    let also_empty = args.len() > 1 && is_true(value_of(t, data, mut run, args[1], at)?)
+                    let is_there = match found { .Here(v) => !(v is .Nothing) && (!also_empty || is_true(v)), .Missing(_) => false }
+                    if !is_there { found = .Here(value_of(t, data, mut run, args[0], at)?) }
+                    continue
+                }
+                if found is .Missing(fault) { fail Fault { line: fault.line, text: fault.text.clone() } }
+                let values: Vec<Value> = []
+                for a in args { values.push(value_of(t, data, mut run, a, at)?) }
+                let warnings: Vec<str> = []
+                if found is .Here(v) {
+                    let result = filtered(name, v.clone(), values, at, mut warnings)?
+                    check_value(result, at)?
+                    found = .Here(result)
+                }
+                for w in warnings { warn(t, mut run, at, w) }
+            },
+        }
+    }
+    found
+}
+
+/// `page.params.author`: the entry of an entry of a name.
+priv fn walk(data: [Entry], run: Run, name: str, keys: [Step], line: u64) -> Found fails { Fault } {
+    let i = run.locals.len()
+    while i > 0 {
+        i -= 1
+        if run.locals[i].name == name { return walk_from(run.locals[i].value, keys)? }
+    }
+    for e in data { if e.name == name { return walk_from(e.value, keys)? } }
+    find_name(data, run, name, line)
+}
+
+priv fn walk_from(v: Value, keys: [Step]) -> Found fails { Fault } {
+    if keys.is_empty() { return .Here(v.clone()) }
+    let .Key { name, line } = keys[0] else { return .Here(v.clone()) }
+    if v is .Map(entries) {
+        for e in entries { if e.name == name { return walk_from(e.value, keys[1..])? } }
+    }
+    entry_of(v, name, line)?
+}
+
+priv fn entry_of(v: Value, name: str, line: u64) -> Found fails { Fault } {
+    match v {
+        .Map(entries) => {
+            for e in entries { if e.name == name { return .Here(e.value.clone()) } }
+            .Missing(Fault { line, text: "unknown name `${bloodbinder.shown(name)}`${nearest_hint(name, [e.name.clone() for e in entries])}" })
+        },
+        .Nothing => .Missing(Fault { line, text: "`${bloodbinder.shown(name)}` is looked for in an empty value; expected a map, or a default as in `value | default(\"\")`" }),
+        _ => fail Fault { line, text: "`${bloodbinder.shown(name)}` is looked for in ${described(v)}; expected a map" },
+    }
+}
+
+priv fn item_of(v: Value, index: Value, line: u64) -> Found fails { Fault } {
+    match (v, index) {
+        (.List(items), .Whole(n)) => {
+            if n >= 0 && n.to_u64() < items.len() { return .Here(items[n.to_u64()].clone()) }
+            .Missing(Fault { line, text: "there is no item `$n`; expected a number from 0 and below ${items.len()}, the length of the list" })
+        },
+        (.List(_), _) => fail Fault { line, text: "the position in a list is ${described(index)}; expected a whole number" },
+        (_, .Text(name)) => entry_of(v, name, line)?,
+        (.Nothing, _) => .Missing(Fault { line, text: "an item is looked for in an empty value; expected a list, or a default as in `value | default([])`" }),
+        _ => fail Fault { line, text: "${described(index)} is looked for in ${described(v)}; expected a list with a position, or a map with a name" },
+    }
+}
+
+/// Empty values, `false` and 0 count as no.
+priv fn is_true(v: Value) -> bool {
+    match v {
+        .Nothing => false,
+        .Flag(on) => on,
+        .Whole(n) => n != 0,
+        .Decimal(n) => n != 0.0,
+        .Text(t) => !t.is_empty(),
+        .Marked { text: t, .. } => !t.is_empty(),
+        .Moment(_) => true,
+        .List(items) => !items.is_empty(),
+        .Map(entries) => !entries.is_empty(),
+    }
+}
+
+priv fn compared(how: Compare, a: Value, b: Value, line: u64) -> bool fails { Fault } {
+    match how {
+        .Same => return is_same(a, b),
+        .Other => return !is_same(a, b),
+        .In => return match b {
+            .List(items) => { for item in items { if is_same(item, a) { return true } }; false },
+            .Map(entries) => { if words_of(a) is .Some(name) { for e in entries { if e.name == name { return true } } }; false },
+            _ => {
+                if words_of(a) is .Some(part) && words_of(b) is .Some(whole) { return whole.contains(part) }
+                fail Fault { line, text: "`in` looks for ${described(a)} in ${described(b)}; expected a list, a map, or a text in a text" }
+            },
+        },
+        _ => {},
+    }
+    let .Some(order) = order_of(a, b) else { fail Fault { line, text: "${described(a)} and ${described(b)} have no order; expected two numbers, two texts or two dates" } }
+    match how {
+        .Less => order is .Less,
+        .LessOrSame => !(order is .Greater),
+        .More => order is .Greater,
+        _ => !(order is .Less),
+    }
+}
+
+priv fn words_of(v: Value) -> Option<str> {
+    match v { .Text(t) => .Some(t.clone()), .Marked { text: t, .. } => .Some(t.clone()), _ => .None }
+}
+
+/// Values of different kinds are not the same, except whole and other numbers.
+priv fn is_same(a: Value, b: Value) -> bool {
+    match (a, b) {
+        (.Nothing, .Nothing) => true,
+        (.Flag(x), .Flag(y)) => x == y,
+        (.List(x), .List(y)) => {
+            if x.len() != y.len() { return false }
+            for i in 0..x.len() { if !is_same(x[i], y[i]) { return false } }
+            true
+        },
+        (.Map(x), .Map(y)) => {
+            if x.len() != y.len() { return false }
+            for e in x {
+                let found = false
+                for f in y { if f.name == e.name { found = is_same(e.value, f.value) } }
+                if !found { return false }
+            }
+            true
+        },
+        _ => if order_of(a, b) is .Some(o) { o is .Equal } else { false },
+    }
+}
+
+priv fn order_of(a: Value, b: Value) -> Option<Ordering> {
+    match (a, b) {
+        (.Whole(x), .Whole(y)) => .Some(x.cmp(y)),
+        (.Whole(x), .Decimal(y)) => order_of_decimals(x.to_f64(), y),
+        (.Decimal(x), .Whole(y)) => order_of_decimals(x, y.to_f64()),
+        (.Decimal(x), .Decimal(y)) => order_of_decimals(x, y),
+        (.Moment(x), .Moment(y)) => .Some(x.seconds.cmp(y.seconds)),
+        _ => {
+            let x = words_of(a)?
+            let y = words_of(b)?
+            .Some(x.cmp(y))
+        },
+    }
+}
+
+priv fn order_of_decimals(x: f64, y: f64) -> Option<Ordering> {
+    if x < y { .Some(.Less) } else if x > y { .Some(.Greater) } else if x == y { .Some(.Equal) } else { .None }
+}
