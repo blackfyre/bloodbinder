@@ -57,6 +57,7 @@ Highlighting SHALL stop at a fixed limit of work for each block, including the w
 
 ### Requirement: Shipped languages are proven
 A grammar SHALL be shipped only when it gives the expected tokens for at least one test file. For a grammar from another project these SHALL be that project's test files where it has them, and otherwise files of our own.
+A file that expects an error of that project's engine SHALL be named as an exception with its reason, and does not count.
 
 #### Scenario: Test files of a language
 - **WHEN** the checks run

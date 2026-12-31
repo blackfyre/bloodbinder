@@ -1,0 +1,6 @@
+HTTP/1.1 404 Not Found
+content-type: text/html; charset=utf-8
+Warning: first,
+	second
+
+<p>a &amp; b</p>

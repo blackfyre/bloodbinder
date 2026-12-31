@@ -1,0 +1,131 @@
+<lexer>
+  <!-- HTTP messages. The kinds and most expressions follow lexers/http.go of Chroma 3.1.1, see ../origins.tsv.
+       Chroma chooses the grammar of the body in Go. Here the header "Content-Type" chooses the state that waits for the empty line. -->
+  <config>
+    <name>HTTP</name>
+    <alias>http</alias>
+    <not_multiline>true</not_multiline>
+    <dot_all>true</dot_all>
+  </config>
+  <rules>
+    <state name="root">
+      <!-- A request line. Its version may be missing, as examples in documents often leave it out. -->
+      <rule pattern="([A-Z]+)( +)([^ \n]+)(?:( +)(HTTP)(/)([123](?:\.[01])?))?( *(?:\n|\Z))">
+        <bygroups>
+          <token type="NameFunction"/>
+          <token type="Text"/>
+          <token type="NameNamespace"/>
+          <token type="Text"/>
+          <token type="KeywordReserved"/>
+          <token type="Operator"/>
+          <token type="LiteralNumber"/>
+          <token type="Text"/>
+        </bygroups>
+        <push state="headers"/>
+      </rule>
+      <!-- A status line. The reason after the number may be missing. -->
+      <rule pattern="(HTTP)(/)([123](?:\.[01])?)( +)(\d{3})( *)([^\n]*)(\n|\Z)">
+        <bygroups>
+          <token type="KeywordReserved"/>
+          <token type="Operator"/>
+          <token type="LiteralNumber"/>
+          <token type="Text"/>
+          <token type="LiteralNumber"/>
+          <token type="Text"/>
+          <token type="NameException"/>
+          <token type="Text"/>
+        </bygroups>
+        <push state="headers"/>
+      </rule>
+      <!-- Headers alone. -->
+      <rule pattern="(?=[^\s:]+ *:)">
+        <push state="headers"/>
+      </rule>
+    </state>
+    <state name="header">
+      <rule pattern="([^\s:]+)( *)(:)([\t ]*)([^\n]*)(\n|\Z)">
+        <bygroups>
+          <token type="Name"/>
+          <token type="Text"/>
+          <token type="Operator"/>
+          <token type="Text"/>
+          <token type="Literal"/>
+          <token type="Text"/>
+        </bygroups>
+      </rule>
+      <!-- A header can go on in a line that starts with a blank. -->
+      <rule pattern="([\t ]+)([^\n]+)(\n|\Z)">
+        <bygroups>
+          <token type="Text"/>
+          <token type="Literal"/>
+          <token type="Text"/>
+        </bygroups>
+      </rule>
+    </state>
+    <state name="headers">
+      <rule pattern="(?=(?i:content-type) *:[^\n;]*[/+](?i:json)\s*(?:;|\n|\Z))">
+        <push state="json"/>
+      </rule>
+      <rule pattern="(?=(?i:content-type) *:[^\n;]*[/+](?i:xml)\s*(?:;|\n|\Z))">
+        <push state="xml"/>
+      </rule>
+      <rule pattern="(?=(?i:content-type) *:[^\n;]*/(?i:html)\s*(?:;|\n|\Z))">
+        <push state="html"/>
+      </rule>
+      <rule>
+        <include state="header"/>
+      </rule>
+      <rule pattern="\n">
+        <token type="Text"/>
+        <push state="body"/>
+      </rule>
+    </state>
+    <state name="json">
+      <rule>
+        <include state="header"/>
+      </rule>
+      <rule pattern="\n">
+        <token type="Text"/>
+        <push state="json-body"/>
+      </rule>
+    </state>
+    <state name="xml">
+      <rule>
+        <include state="header"/>
+      </rule>
+      <rule pattern="\n">
+        <token type="Text"/>
+        <push state="xml-body"/>
+      </rule>
+    </state>
+    <state name="html">
+      <rule>
+        <include state="header"/>
+      </rule>
+      <rule pattern="\n">
+        <token type="Text"/>
+        <push state="html-body"/>
+      </rule>
+    </state>
+    <state name="body">
+      <rule pattern=".+">
+        <token type="Generic"/>
+      </rule>
+    </state>
+    <state name="json-body">
+      <rule pattern=".+">
+        <using lexer="JSON"/>
+      </rule>
+    </state>
+    <state name="xml-body">
+      <rule pattern=".+">
+        <using lexer="XML"/>
+      </rule>
+    </state>
+    <state name="html-body">
+      <rule pattern=".+">
+        <using lexer="HTML"/>
+      </rule>
+    </state>
+  </rules>
+</lexer>

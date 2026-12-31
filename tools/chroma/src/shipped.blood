@@ -1,0 +1,47 @@
+/// Runs the test files of the grammars that we ship: Chroma's, and ours in `packages/grammars/tests`.
+namespace chroma_table
+
+/// Files of Chroma that cannot give the same tokens, with the reason.
+const EXCEPTIONS: [(str, str); 1] = [
+    ("go-text-template", "Chroma's engine reads '[^\\W\\d]' as if it allowed digits, so it calls the number 2 a name"),
+]
+
+fn exception(name: str) -> Option<str> {
+    for (file, why) in EXCEPTIONS { if file == name { return .Some(why.clone()) } }
+    .None
+}
+
+fn has_colour(lib: highlight.Library, s: Sample) -> bool {
+    for line in lib.highlight(s.language, s.source).lines { for t in line { if !t.kind.class().is_empty() { return true } } }
+    false
+}
+
+/// Every shipped language needs a test file, all its files have to give the expected tokens, and one of them has to show a colour.
+fn check_shipped(lib: highlight.Library, samples: Vec<Sample>) -> u8 needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let passed: Map<str, u64> = Map.new()
+    let coloured: Map<str, bool> = Map.new()
+    let bad: u64 = 0
+    let files: u64 = 0
+    let outcomes: Vec<Outcome> = []
+    outcomes = std.tasks.par_map_dynamic(samples, 1) { s => compare(lib, s) }
+    for i in 0..samples.len() {
+        let .Some(language) = lib.find(samples[i].language) else { continue }
+        if exception(samples[i].name) is .Some(why) {
+            if outcomes[i].same { bad += 1; std.sys.Stdio.eprintln("error: ${samples[i].name}: gives the expected tokens now, so it is no exception any more") }
+            else { std.sys.Stdio.write_out("not counted: ${samples[i].name}: $why\n")? }
+            continue
+        }
+        files += 1
+        if outcomes[i].same {
+            passed.insert(language.clone(), (passed.lookup(language) ?? 0) + 1)
+            if !coloured.contains(language) && has_colour(lib, samples[i]) { coloured.insert(language.clone(), true) }
+        } else { bad += 1; std.sys.Stdio.eprintln("error: $language: ${outcomes[i].note}") }
+    }
+    let languages = lib.languages()
+    for l in languages {
+        if !passed.contains(l) { bad += 1; std.sys.Stdio.eprintln("error: $l: expected at least one test file with the expected tokens") }
+        else if !coloured.contains(l) { bad += 1; std.sys.Stdio.eprintln("error: $l: expected a colour in at least one of its test files") }
+    }
+    std.sys.Stdio.write_out("${languages.len()} shipped languages, $files test files, $bad errors\n")?
+    if bad == 0 { 0 } else { 1 }
+}

@@ -58,7 +58,22 @@ expect() {
   mistake openspec 'FAIL  openspec' "sed -i 's/SHALL/will/g' openspec/changes/folder-to-site/specs/blood-tracking/spec.md"
   mistake chroma 'expected the table above' "sed -i 's/ n -= 1/ n = 0/' packages/highlight/src/engine.blood"
   mistake chroma 'expected this line with the languages to ship' "sed -i 's/^1C Enterprise, //' packages/grammars/README.md"
+  mistake chroma 'http.short:1: Chroma has NameTag' "sed -i 's/NameFunction/NameTag/' packages/grammars/tests/http.short.expected"
+  mistake chroma 'HTTPX: expected at least one test file' "sed -i 's/alias>http</alias>httpx</; s/>HTTP</>HTTPX</' packages/grammars/own/http.xml && sed -i 's/\tHTTP\t/\tHTTPX\t/' packages/grammars/origins.tsv"
+  mistake chroma 'expected the unchanged file' "sed -i 's/Keyword/Name/' packages/grammars/chroma/go.xml"
 } > "$work/3.out" &
+{
+  # A rule that takes text and gives no token for it, and an engine that ends lines in other places.
+  mistake random 'does not keep the text' "perl -0pi -e 's/(<rule pattern=\"\\\\n\">)\\s*<token type=\"Text\"\\/>/\\1/g' packages/grammars/own/http.xml"
+  mistake random 'lines, got' "sed -i \"s/ || (bytes\\[i\\] == '.r' \&\& !half)//\" packages/highlight/src/highlight.blood"
+  mistake random 'the HTML has another text' "sed -i 's/.replace(\"<\", \"&lt;\")//' packages/highlight/src/html.blood"
+} > "$work/6.out" &
+{
+  mistake grammars 'its origin and licence are unknown' "cp packages/grammars/chroma/go.xml packages/grammars/chroma/new.xml"
+  mistake grammars 'expected the notice' "rm packages/grammars/notices/pygments.txt"
+  mistake grammars "needs the notice 'pygments'" "sed -i 's/chroma pygments/chroma/' packages/grammars/origins.tsv"
+  mistake grammars 'there is no file' "rm packages/grammars/chroma/go.xml"
+} > "$work/7.out" &
 {
   mistake spikes 'FAIL  theme does not build' "echo 'nonsense' >> spikes/theme/main.blood"
   mistake spikes 'FAIL  a table goes through its hook' "sed -i 's/scroll/other/' spikes/markdown/hooks/table.html"
@@ -115,9 +130,9 @@ END
   expect 'a closed issue is opened again' 0 'gh issue reopen 7' post "$failed" 7
 } > "$work/5.out" &
 wait
-cat "$work"/[1-5].out
-count=$(cat "$work"/[1-5].out | grep -c '^ok ')
+cat "$work"/[1-7].out
+count=$(cat "$work"/[1-7].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=42
+expected=52
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]

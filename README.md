@@ -58,4 +58,5 @@ tested.
 
 ## Licence
 
-[MIT](LICENSE).
+[MIT](LICENSE). The grammars in `packages/grammars` come from other projects and keep their licences, see
+[origin and licence](packages/grammars/README.md#origin-and-licence).

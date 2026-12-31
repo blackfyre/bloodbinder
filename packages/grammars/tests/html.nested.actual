@@ -1,0 +1,4 @@
+<style>p { color: red; }</style>
+<p id="a">after the style</p>
+<script>const n = 1;</script>
+<p id="b">after the script</p>

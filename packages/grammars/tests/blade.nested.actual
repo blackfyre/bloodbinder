@@ -1,0 +1,1 @@
+<p>{{ $name }}<b class="x">text</b></p>

@@ -1,0 +1,17 @@
+[
+  {"type":"LiteralString","value":"p{color:"},
+  {"type":"LiteralStringSymbol","value":"{"},
+  {"type":"Operator","value":"$"},
+  {"type":"NameConstant","value":"styles.colour"},
+  {"type":"LiteralStringSymbol","value":"}"},
+  {"type":"LiteralString","value":"}"},
+  {"type":"Text","value":"\n"},
+  {"type":"Comment","value":"/* a note */"},
+  {"type":"Text","value":"\n"},
+  {"type":"LiteralString","value":"b{width:"},
+  {"type":"NameConstant","value":"###WIDTH###"},
+  {"type":"LiteralString","value":";}"},
+  {"type":"Text","value":"\n"},
+  {"type":"Comment","value":"// the rest"},
+  {"type":"Text","value":"\n"}
+]
