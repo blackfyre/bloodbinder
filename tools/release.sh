@@ -37,18 +37,28 @@ esac
 
 version=$(sed -n 's/^ *version: *"\([^"]*\)".*/\1/p' "$root/package.blood")
 [ -n "$version" ] || { echo "error: package.blood: expected a line version: \"X.Y.Z\"" >&2; exit 1; }
-# A copy of the project without Git has no commit, and a changed one is not the commit.
+# Only for this checkout: a Blood release that is tried can change the copy, and Git runs programs that a changed .git names. A changed checkout is
+# not the commit.
 commit=unknown time=0
-if [ -e "$root/.git" ]; then
+if [ "$root" = "$here" ] && [ -e "$root/.git" ]; then
   commit=$(git -C "$root" rev-parse HEAD)
   time=$(git -C "$root" log -1 --format=%ct)
   [ -z "$(git -C "$root" status --porcelain)" ] || commit="$commit with changes that are not committed"
 fi
 
-rm -rf "$out"
+# For the same reason nothing is written through a link that a container left: it could lead to any file of the user.
+plain() {
+  if [ -L "$root/out" ] || [ -L "$out" ] || { [ -e "$out" ] && [ -n "$(find "$out" -mindepth 1 ! -type f)" ]; }; then
+    echo "error: out/release: expected a folder with files, without links" >&2; exit 1
+  fi
+}
+[ -L "$root/out" ] || rm -rf "$out"
+plain
 mkdir -p "$out"
 build "out/release/$name"
+plain
 "$here/dev" perl tools/parts.pl "out/release/$name" "$commit" "$time" > "$out/$name.spdx.json"
+plain
 
 # Another checkout of the same commit makes the same image. Neither may remove it while the other needs it.
 mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder"

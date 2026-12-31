@@ -90,6 +90,7 @@ for file in "$name" "$name-image.tar" "$name.spdx.json"; do
 done
 
 # The files are copied into the project's folder of build products, because ./dev shows the container nothing else.
+[ ! -L "$root/out" ] || { echo "error: out: expected a folder, not a link"; exit 1; }
 mkdir -p "$root/out" && inside=$(mktemp -d "$root/out/parts.XXXXXX")
 cp "$files/$name" "$files/$name.spdx.json" "$inside"
 if "$here/dev" perl tools/parts.pl --check "out/${inside##*/}/$name.spdx.json" "out/${inside##*/}/$name" > "$work/log" 2>&1; then ok "list of parts: $(cat "$work/log")"; else bad 'list of parts'; fi

@@ -96,7 +96,12 @@ expect() {
   files() { rm -rf "$copy/changed"; cp -r "$copy/out/release" "$copy/changed"; }
   tried() { (cd "$copy/changed" && sha256sum bloodbinder* > SHA256SUMS); BLOODBINDER_ROOT="$copy" "$root/tools/check-release.sh" "$copy/changed"; }
   program="$copy/changed/bloodbinder-linux-x86_64"
+  # As a Blood release that is tried could leave the copy: with a link to another folder, and with a program that Git would run.
+  mkdir "$work/elsewhere"; ln -s "$work/elsewhere" "$copy/out"
+  expect 'a release is not made through a link' 1 'expected a folder with files, without links' env BLOODBINDER_ROOT="$copy" "$root/tools/release.sh"
+  rm "$copy/out"; git init -q "$copy"; git -C "$copy" config core.fsmonitor "touch $work/git-ran"
   expect 'the files of a release are made' 0 'bloodbinder-linux-x86_64-image.tar' env BLOODBINDER_ROOT="$copy" "$root/tools/release.sh"
+  if [ -e "$work/git-ran" ]; then bad 'a release runs no program that the copy names' /dev/null; else ok 'a release runs no program that the copy names'; fi
   files; expect 'the files of a release pass' 0 'ok    container image with podman: explain' tried
   files; echo >> "$program"
   expect 'release notices a changed file' 1 'FAIL  checksum of bloodbinder-linux-x86_64' env BLOODBINDER_ROOT="$copy" "$root/tools/check-release.sh" "$copy/changed"
@@ -182,6 +187,6 @@ wait
 cat "$work"/[1-8].out
 count=$(cat "$work"/[1-8].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=82
+expected=84
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]
