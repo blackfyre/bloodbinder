@@ -61,7 +61,9 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
     while written.len() > 1 && (written.ends_with("/") || written.ends_with("/.")) { written = written[0..written.len() - 1].clone() }
     let holder = std.path.parent(written) ?? "."
     if holder.is_empty() { holder = "." }
-    source.output_entry = std.path.join(std.sys.Fs.resolve(holder) ?? "", std.path.file_name(written) ?? "")
+    // A path that ends with `..` names no place of its own.
+    let last = std.path.file_name(written) ?? ""
+    if !last.is_empty() && last != ".." { source.output_entry = std.path.join(std.sys.Fs.resolve(holder) ?? "", last) }
     if output_real == source.real {
         let (file, line) = if options.output.is_empty() { (SETTINGS_FILE, c.output_line) } else { ("", 0u64) }
         work.messages.push(error(file, line, "the output folder is the source folder itself; expected another folder"))

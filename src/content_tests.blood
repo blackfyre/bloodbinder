@@ -217,6 +217,8 @@ test "the output folder is never content" {
         // A mistake in the settings hides no mistake in a page.
         let r = site_of([("a.md", "---\ndraft: 1\n---\n"), ("bloodbinder.toml", "output = '.'\ntheme = 'no'")], Options { })?
         assert r.messages.len() == 3 && r.messages[0].file == "a.md"
+        put("/s/guide/b.md", "---\ndraft: 1\n---\n")?
+        assert read("/s", Options { output: "/s/guide/.." }).messages.len() == 4
     }
 }
 

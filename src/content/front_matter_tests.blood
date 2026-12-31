@@ -70,6 +70,11 @@ test "a key that looks like the start of a later one keeps its line" {
         assert said_lines.len() == 3
         for i in 0..3 { assert said_lines[i].starts_with("a.md:${i + 2}: ") }
     }
+    for start in ["!!map", "&all", "!!map &all # both\r", "# c\n!!map"] {
+        let line = start.split("\n").len() + 3
+        assert said("---\n$start\ntitle: A\ndraft: 3\n---\n").starts_with("a.md:$line: error: `draft`")
+    }
+    assert said("---\n!!map {title: A,\n draft: 3}\n---\n").starts_with("a.md:3: error: `draft`")
     assert said("---\n? date\n: x\ntitle: A\ndate2: 1\n---\n").starts_with("a.md:2: error: `date`")
 }
 

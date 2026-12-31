@@ -133,12 +133,23 @@ priv fn yaml_value(doc: yaml.Doc, id: yaml.NodeId, line: u64, depth: u64, mut le
     }
 }
 
-/// Where the first line starts its content, after empty lines and comments.
+/// Where the first line starts its content, after empty lines, comments, and tags or names (`!!map`, `&all`) that belong to the whole map.
 priv fn first_content(text: str) -> u64 {
     let b: [u8] = text
     let at: u64 = 0
     while at < b.len() {
         while at < b.len() && std.text.is_ascii_space(b[at]) { at += 1 }
+        if at < b.len() && (b[at] == '!' || b[at] == '&') {
+            let after = at
+            while after < b.len() && (b[after] == '!' || b[after] == '&') {
+                while after < b.len() && !std.text.is_ascii_space(b[after]) { after += 1 }
+                while after < b.len() && (b[after] == ' ' || b[after] == '\t' || b[after] == '\r') { after += 1 }
+            }
+            // Before a key on the same line, they belong to that key.
+            if after < b.len() && b[after] != '\n' && b[after] != '{' && b[after] != '#' { break }
+            at = after
+            continue
+        }
         if at >= b.len() || b[at] != '#' { break }
         while at < b.len() && b[at] != '\n' { at += 1 }
     }
