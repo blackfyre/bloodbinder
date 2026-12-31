@@ -1,0 +1,143 @@
+/// Decides what has to be done, without changing anything.
+namespace output
+
+/// A file to write at `path`, from `files[file]`. `old` is the hash of our file that is there now, or empty.
+priv struct Step { priv path: str, priv file: u64, priv old: str }
+
+/// `gone` are our files that the site no longer has, and `stale` those of the list, whether they are there
+/// or not. `kept` are those that are right already. `needed` are the folders of the site, and `names` all paths
+/// that were found or are wanted. `is_recorded` says that the list needs no correction when nothing is to be done.
+priv struct Plan {
+    priv steps: Vec<Step>, priv gone: Vec<Step>, priv stale: Vec<str>, priv kept: Vec<Entry>, priv needed: Set<str>, priv names: Vec<str>, priv is_recorded: bool,
+}
+
+/// What the output folder holds. A folder in which no build has or wants a file is one entry of `foreign`, with a slash at its end, and is not opened.
+priv struct Found { priv kinds: Map<str, std.sys.FileKind>, priv foreign: Vec<str>, priv other_disks: Vec<str> }
+
+/// More errors than this about places that are taken are counted and not listed.
+priv const MAX_TAKEN: u64 = 10
+
+priv fn make_plan(place: Place, files: [File], wanted: [str], list: List, mut report: Report) -> Plan needs { std.sys.Fs } fails { Fault } {
+    let needed: Set<str> = Set.new<str>()
+    for path in wanted { for h in holders(path) { let _ = needed.insert(h.clone()) } }
+    let opened = needed.clone()
+    let listed: Map<str, u64> = Map.new<str, u64>()
+    for i in 0..list.files.len() {
+        listed.insert(list.files[i].path.clone(), i)
+        for h in holders(list.files[i].path) { let _ = opened.insert(h.clone()) }
+    }
+    let found = look(place, list.stage, opened)?
+
+    // Our files, with their present hash. All others are foreign.
+    let ours: Map<str, str> = Map.new<str, str>()
+    let changed: Set<str> = Set.new<str>()
+    for path in found.kinds.keys_view() {
+        let kind = found.kinds.lookup(path) ?? .Other
+        if kind is .Dir { continue }
+        if listed.lookup(path) is .Some(i) {
+            if kind is .File {
+                let hash = hash_of(on_disk(place, path)) catch { std.sys.IoError { kind, .. } => fail fault(place, path, "this file cannot be compared", kind) }
+                if list.files[i].hashes.contains(hash) { ours.insert(path.clone(), hash); continue }
+            }
+            let _ = changed.insert(path.clone())
+        }
+        found.foreign.push(path.clone())
+    }
+    found.foreign.sort()
+
+    let plan = Plan { steps: [], gone: [], stale: [], kept: [], needed, names: [], is_recorded: list.stage.is_empty() }
+    let taken: Vec<bloodbinder.Message> = []
+    for i in 0..wanted.len() {
+        let path = wanted[i]
+        let hash = match files[i].body {
+            .Bytes(bytes) => hash_of_bytes(bytes),
+            .Copy(file) => {
+                let real = source_file(place, file)?
+                hash_of(real) catch { std.sys.IoError { kind, .. } => fail Fault { file: file.clone(), text: "this file cannot be read: ${kind.message()}" } }
+            },
+        }
+        if ours.lookup(path) is .Some(old) {
+            if old == hash { report.unchanged += 1; plan.kept.push(Entry { path: path.clone(), hashes: [hash] }) } else { plan.steps.push(Step { path: path.clone(), file: i, old }) }
+            continue
+        }
+        if in_the_way(path, found, ours) is .Some(other) {
+            // A foreign file with the right content does no harm, and stays foreign.
+            if other == path && found.kinds.lookup(path) is .Some(.File) && (hash_of(on_disk(place, path)) ?? "") == hash { report.unchanged += 1; continue }
+            let why = if changed.contains(other) { "this was changed after the build that wrote it" } else { "no build of this source folder wrote this" }
+            let need = if other == path { "this build needs its place" } else { "this build needs its place for ${bloodbinder.shown(shown(place, path))}" }
+            taken.push(bloodbinder.Message { level: .Error, file: shown(place, other), line: 0, text: "$why, and $need, so nothing was written. Move or delete it, or choose another output folder" })
+            continue
+        }
+        plan.steps.push(Step { path: path.clone(), file: i, old: "" })
+    }
+    if taken.len() > MAX_TAKEN {
+        let rest = taken.len() - MAX_TAKEN
+        taken.truncate(MAX_TAKEN)
+        taken.push(bloodbinder.Message { level: .Error, file: "", line: 0, text: "$rest more files are in the way in ${bloodbinder.shown(place.root)}; expected an empty folder, or one that a build of this source folder made" })
+    }
+    let blocked = !taken.is_empty()
+    for m in move taken { report.messages.push(m) }
+
+    let all: Set<str> = Set.new<str>()
+    for path in wanted { let _ = all.insert(path.clone()) }
+    for path in ours.keys_view() { if !all.contains(path) { plan.gone.push(Step { path: path.clone(), file: 0, old: ours.lookup(path) ?? "" }) } }
+    for e in list.files {
+        if e.hashes.len() != 1 || !ours.contains(e.path) { plan.is_recorded = false }
+        if !all.contains(e.path) { plan.stale.push(e.path.clone()) }
+    }
+    if blocked { return plan }
+    for path in found.foreign {
+        let why = if changed.contains(path) { "this file was changed after the build that wrote it" } else if path.ends_with("/") { "no build of this source folder wrote anything in this folder" } else { "no build of this source folder wrote this file" }
+        report.messages.push(bloodbinder.Message { level: .Warning, file: shown(place, path), line: 0, text: "$why, so it stays as it is" })
+    }
+    for s in plan.steps { on_one_disk(place, s.path, found)? }
+    for s in plan.gone { on_one_disk(place, s.path, found)? }
+    for path in found.kinds.keys_view() { plan.names.push(path.clone()) }
+    for path in found.foreign { if path.ends_with("/") { plan.names.push(path[0..path.len() - 1].clone()) } }
+    for path in wanted { plan.names.push(path.clone()) }
+    for path in plan.needed.items_view() { plan.names.push(path.clone()) }
+    plan
+}
+
+/// Lists the output folder and those of its folders that are in `opened`. Links are not followed.
+priv fn look(place: Place, stage: str, opened: Set<str>) -> Found needs { std.sys.Fs } fails { Fault } {
+    let found = Found { kinds: Map.new<str, std.sys.FileKind>(), foreign: [], other_disks: [] }
+    let root = std.sys.Fs.stat(place.root) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return found,
+        std.sys.IoError { kind, .. } => fail fault(place, "", "this folder cannot be read", kind),
+    }
+    let todo: Vec<str> = [""]
+    while !todo.is_empty() {
+        let folder = todo.pop() ?? ""
+        let listing = std.sys.Fs.list_lossless(on_disk(place, folder)) catch { std.sys.IoError { kind, .. } => fail fault(place, folder, "this folder cannot be read", kind) }
+        let start = if folder.is_empty() { "" } else { "$folder/" }
+        for raw in listing.invalid { found.foreign.push("$start${std.text.from_utf8_lossy(raw)}") }
+        for entry in listing.entries {
+            let path = "$start${entry.name}"
+            if path == stage { continue }
+            let stat = std.sys.Fs.stat(on_disk(place, path)) catch { std.sys.IoError { kind, .. } => fail fault(place, path, "this cannot be read", kind) }
+            if stat.kind is .Dir {
+                if !opened.contains(path) { found.foreign.push("$path/"); continue }
+                if stat.dev != root.dev { found.other_disks.push(path.clone()) }
+                todo.push(path.clone())
+            }
+            found.kinds.insert(path, stat.kind)
+        }
+    }
+    found
+}
+
+/// What stands at the place of `path` and is not ours to remove.
+priv fn in_the_way(path: str, found: Found, ours: Map<str, str>) -> Option<str> {
+    for h in holders(path) { if found.kinds.lookup(h) is .Some(kind) && !(kind is .Dir) && !ours.contains(h) { return .Some(h.clone()) } }
+    if found.kinds.lookup(path) is .Some(kind) && !(kind is .Dir) { return .Some(path.clone()) }
+    for other in found.foreign { if other.starts_with("$path/") { return .Some(other.clone()) } }
+    .None
+}
+
+/// A file cannot be moved from one disk to another in one step, so this is said before anything changes.
+priv fn on_one_disk(place: Place, path: str, found: Found) fails { Fault } {
+    for folder in found.other_disks {
+        if is_below(path, folder) { fail Fault { file: shown(place, folder), text: "another disk is mounted at this folder, so files in it cannot be replaced safely; expected an output folder on one disk. Nothing was changed" } }
+    }
+}

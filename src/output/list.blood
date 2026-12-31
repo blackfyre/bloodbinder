@@ -1,0 +1,114 @@
+/// The list of own files: `.bloodbinder/output-….json` in the source folder, one for each output folder.
+namespace output
+
+/// Begins the name of the folder in the output folder in which new files are prepared.
+priv const STAGE: str = ".bloodbinder-"
+
+priv const FORMAT: u64 = 1
+
+/// `stage` is empty when the last build came to its end. `placing` says that all files in the stage were complete when the list was saved, so that one
+/// with an unknown hash is not ours.
+@derive(std.Json)
+priv struct List { priv format: u64, priv output: str, priv stage: str, priv placing: bool, priv files: Vec<Entry> }
+
+/// `path` is in the output folder. After an interrupted build the file can have one of several contents.
+@derive(std.Json)
+priv struct Entry { priv path: str, priv hashes: Vec<str> }
+
+priv fn list_path(place: Place) -> str { "${place.source}/$NOTES/output-${std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(place.key)))[0..16]}.json" }
+
+priv fn list_shown(place: Place) -> str { list_path(place)[place.source.len() + 1..].clone() }
+
+/// Takes the lock that keeps two builds of one source folder apart. It ends when the file is closed.
+priv fn lock_list(place: Place) -> std.os.Fd needs { std.sys.Fs } fails { Fault } {
+    let notes = "${place.source}/$NOTES"
+    let there = kind_at(notes) catch { std.sys.IoError { kind, .. } => fail unusable(kind) }
+    match there {
+        .Some(.Dir) => {},
+        .Some(_) => fail Fault { file: NOTES.clone(), text: "this is not a folder; expected a folder, or nothing, because the list of written files is kept here" },
+        .None => {
+            try { std.sys.Fs.create_dir_mode(notes, 493)?; sync_folder(place.source)? } catch { std.sys.IoError { kind, .. } => fail unusable(kind) }
+        },
+    }
+    let fd = std.sys.Fs.open("$notes/lock", .ReadWriteCreateNoFollow) catch { std.sys.IoError { kind, .. } => fail unusable(kind) }
+    errdefer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.lock(fd, .ExclusiveNonBlocking) catch {
+        std.sys.IoError { kind: .WouldBlock, .. } => fail Fault { file: "", text: "another build of this source folder is running, so this one changed nothing; expected one build at a time" },
+        std.sys.IoError { kind, .. } => fail unusable(kind),
+    }
+    fd
+}
+
+priv fn unusable(kind: std.sys.IoKind) -> Fault {
+    Fault { file: NOTES.clone(), text: "the list of written files cannot be kept here: ${kind.message()}; expected a folder that can be written to" }
+}
+
+/// Without a list, no file in the output folder is ours. A list that cannot be trusted stops the build.
+priv fn read_list(place: Place) -> List needs { std.sys.Fs } fails { Fault } {
+    let empty = List { format: FORMAT, output: place.key.clone(), stage: "", placing: false, files: [] }
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(list_path(place), std.sys.MAX_FILE_LEN) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return empty,
+        std.sys.IoError { kind, .. } => fail Fault { file: list_shown(place), text: "this list of written files cannot be read: ${kind.message()}" },
+    }
+    let list = std.json.decode_bytes<List>(bytes.view_of()) catch { std.json.Bad { .. } => fail damaged(place, "it is not in the expected form") }
+    if list.format != FORMAT { fail damaged(place, "it has the format ${list.format}, and this program knows $FORMAT") }
+    if list.output != place.key { fail damaged(place, "it belongs to the output folder ${bloodbinder.shown(list.output)}") }
+    if !list.stage.is_empty() && !is_stage(list.stage) { fail damaged(place, "it names the folder ${std.text.fmt_quoted(list.stage)}, which no build makes") }
+    for e in list.files {
+        if !is_safe(e.path) { fail damaged(place, "it names ${std.text.fmt_quoted(e.path)}, which is no path of a file inside the output folder") }
+        for h in e.hashes { if h.len() != 64 || !std.enc.is_lower_hex(h) { fail damaged(place, "the hash of ${std.text.fmt_quoted(e.path)} is not in the expected form") } }
+    }
+    list
+}
+
+priv fn damaged(place: Place, why: str) -> Fault {
+    Fault { file: list_shown(place), text: "this list of written files cannot be used: $why. Nothing was changed. Delete the list and the files in ${bloodbinder.shown(place.root)} that Bloodbinder wrote, and build again" }
+}
+
+/// `.bloodbinder-12-34`
+priv fn is_stage(name: str) -> bool {
+    if !name.starts_with(STAGE) { return false }
+    let rest = name[STAGE.len()..].clone()
+    for b in std.bytes.of_str(rest) { if b != '-' && (b < '0' || b > '9') { return false } }
+    !rest.is_empty()
+}
+
+/// Replaces the list in one step, and returns when it is on the disk.
+priv fn save_list(list: List, place: Place) needs { std.sys.Fs } fails { Fault } {
+    let path = list_path(place)
+    let text = std.json.encode<List>(list)
+    text.push("\n")
+    try {
+        // Left by a build that was interrupted here.
+        if std.sys.Fs.exists("$path.new")? { std.sys.Fs.remove("$path.new")? }
+        let _ = write_new("$path.new", .Bytes(std.bytes.of_str(text)))?
+        sync_file("$path.new")?
+        std.sys.Fs.rename("$path.new", path)?
+        sync_folder("${place.source}/$NOTES")?
+    } catch { std.sys.IoError { kind, .. } => fail Fault { file: list_shown(place), text: "the list of written files cannot be saved: ${kind.message()}" } }
+}
+
+/// Some file systems do not offer this for folders, and nothing can be done about that.
+priv fn sync_folder(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let done = try std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(path))
+    if done is .Err(e) && !(e.kind is .Invalid) { fail e.with_path(path) }
+}
+
+/// Makes the file `path`, which must not exist, and returns the hash of its content. `Copy` holds the real path here.
+priv fn write_new(path: str, body: Body) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .CreateNew)?
+    defer std.sys.Fs.close_quiet(move fd)
+    match body {
+        .Bytes(bytes) => { std.sys.Fs.write_all(fd, bytes)?; hash_of_bytes(bytes) },
+        .Copy(file) => read_through(file, .Some(fd))?,
+    }
+}
+
+/// Returns when the content of the file is on the disk.
+priv fn sync_file(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .WriteOnlyNoFollow)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.sync(fd, .Ordered) catch { e => fail e.with_path(path) }
+}
+
+priv fn hash_of_bytes(bytes: [u8]) -> str { std.enc.hex_32(std.crypto.sha256(bytes)) }

@@ -143,10 +143,30 @@ removes: footnotes with several paragraphs, attributes on lists, tables, quotes 
 
 ### 6. Files written in one step
 
-`output` builds everything in memory, compares it with the output folder and then writes only what differs, each file through a
-temporary name. Errors in content are therefore found before the first file is written. A list of written files is kept in `.bloodbinder/` in the source folder; only files on it are ever
-removed. A full disk or a power failure in the middle can leave a mix of old and new files; the
-command says so when it can, and the next build repairs it.
+The site is built in memory, compared with the output folder, and only what differs is written. Errors in content are therefore found before the first file is
+written.
+
+**What is ours.** A list in `.bloodbinder/` in the source folder has the path and the SHA-256 of each file that was written. A file is ours when both agree. The hash
+is what makes the list safe: a file that somebody changed or put in the place of ours is recognised, and so is one that appears after an interrupted build at a path
+that this build only planned. The price is that a tool that changes files of the output in place makes them foreign; it has to work on a copy.
+
+**The order of steps.** Each step can be the last one, and the next build finds a list that knows every content a file may have:
+
+1. Take a lock, read the list, compare. Everything that can be refused is refused here.
+2. Save the list with the name of a new folder inside the output folder, the stage, and write all new files into it. A full disk is met here, where it does no harm.
+3. Save the list with the old and the new hash of each file.
+4. Move old files out of their places and new ones into them. A new file takes only a free place, and an old file is exchanged with the new one and looked at
+   afterwards; if it is not the one that was compared, it goes back.
+5. Remove the stage and save the final list.
+
+A file is flushed to the disk before the list relies on it. The stage is inside the output folder because a file can be moved in one step only on one disk.
+
+**What remains.** Files are found by their paths. If a folder of the output is replaced by a link in the moment between the last look and the step, a new file can
+land in the folder that the link leads to. It overwrites nothing there. A failure in step 4 can leave a mix of old and new files; the command says so, and the next
+build repairs it.
+
+- *Removing the output folder before each build* is simpler and loses every foreign file.
+- *Building a second folder and exchanging both* moves foreign files too, and does not work when the output folder is a mounted disk.
 
 ### 7. Built-in files become Blood source
 
