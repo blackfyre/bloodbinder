@@ -82,6 +82,25 @@ Each page SHALL state its language, taken from the configuration, with English a
 - **WHEN** the configuration has `language = "hu"`
 - **THEN** each page has `lang="hu"`
 
+### Requirement: What the head of a page says
+Each built-in page SHALL state in its head, from its own data, its description, its official address, and for previews of links (Open Graph) its title, description, address, type, the title of the site, and language with region. A value that the page does not have SHALL be left out, and none SHALL be guessed. The description of the site SHALL count as that of its home page only. A site SHALL be able to change or extend this without copying the template that surrounds every page.
+
+#### Scenario: Everything is known
+- **WHEN** a page has a description, and the settings have a `base_url` and `language = "pt-BR"`
+- **THEN** its head has one link to the official address, equal to `page.absolute_url`, and the Open Graph values title, description, address, type, site name and the locale `pt_BR`
+
+#### Scenario: Little is known
+- **WHEN** a page has no description, and the settings have no `base_url` and `language = "hu"`
+- **THEN** its head has no description, no official address and no locale
+
+#### Scenario: Page for unknown addresses
+- **WHEN** the built-in page `404.html` is written for a site with a `base_url`
+- **THEN** its head has no official address and no Open Graph values
+
+#### Scenario: Hostile text
+- **WHEN** the title and description of a page contain quotes and tags
+- **THEN** they are text in the head, and the page has no tag from them
+
 ### Requirement: Words of the templates
 Every word that the built-in templates write SHALL be replaceable in the settings, under `params.words`. A word that is missing there SHALL be English.
 

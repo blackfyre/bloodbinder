@@ -35,15 +35,15 @@ The built-in templates are:
 | Template | For |
 |---|---|
 | `home.html`, `section.html`, `page.html` | the three kinds of page. Each builds on `base.html` and fills its block `main`. The first two list what lies below the page |
-| `404.html` | the page `/404.html`, which most hosts show for an address that does not exist. It is not written when your site has something else at this address |
-| `base.html` | what surrounds every page, with the place of the page above its text. It has the blocks `title` and `main` |
+| `404.html` | the page `/404.html`, which most hosts show for an address that does not exist. It is not written when your site has something else at this address. Its `page.title` is the word `not_found`, see below |
+| `base.html` | what surrounds every page, with the place of the page above its text. It has the blocks `title`, `meta` and `main` |
 | `head.html` | the end of `<head>`: the link to the style sheet |
 | `navigation.html` | the list of sections and pages. It includes itself for the sections above the page, with the name `section`. Of a section with more than 100 pages it shows only the present page |
 | `contents.html` | the table of contents, for pages with at least two headings. It includes itself, with the name `headings` |
 | `footer.html` | the end of every page |
 | `code.html` | each code block |
 
-A `base.html` of yours needs the block `main` as long as one of these three is not yours too, because the built-in ones fill it.
+A `base.html` of yours needs the block `main` as long as one of the first four is not yours too, because the built-in ones fill it.
 
 ### Words
 
@@ -69,6 +69,27 @@ not_found = "Az oldal nem található"
 | `not_found` | `Page not found` | the page for unknown addresses |
 
 The titles of [alerts](markdown.md#alerts), such as "Note", are always English.
+
+### What the head says about a page
+
+The block `meta` of `base.html` writes, each only when its value is there:
+
+| What | From |
+|---|---|
+| description | `page.description`, or `site.description` on the home page |
+| official address (`canonical`) | `page.absolute_url`, which needs `base_url` |
+| Open Graph for previews of links: `og:title`, `og:description`, `og:url`, `og:type`, `og:site_name`, `og:locale` | the page's title, the two above, `article` for a page and `website` for the home page and sections, `site.title`, `site.locale` |
+
+The page `404.html` has none of them. There is no picture for previews yet. To add something, fill the block in a template of yours and keep the rest with
+`super()`. This is a `templates/page.html` for pages that name an author:
+
+```html
+{% extends "base.html" %}
+{% block meta %}{{ super() }}<meta name="author" content="{{ page.params.author | default(site.params.author) }}">
+{% endblock %}
+{% block main %}<h1>{{ page.title }}</h1>
+{{ page.content }}{% endblock %}
+```
 
 ### A style of your own
 
@@ -231,6 +252,7 @@ there, but has no value on some pages.
 | `site.title` | the title in the settings, or else the title of the home page |
 | `site.description` | text, from the settings |
 | `site.language` | code of the language, for `<html lang="...">` |
+| `site.locale` | language and region as `pt_BR`, when `language` is a code with both, such as `pt-BR`. Can be empty: a region is not guessed |
 | `site.base_url` | the base address in the settings with a slash at the end, or an empty text |
 | `site.base_path` | its path: `/`, or for example `/docs/`. Put it before the address of a file of yours: `{{ site.base_path }}style.css` |
 | `site.style` | the address of the style sheet, for `<link rel="stylesheet" href="...">` |
@@ -249,7 +271,7 @@ there, but has no value on some pages.
 | `page.description` | text, which can be an empty one |
 | `page.content` | the finished HTML of the text, with the code blocks. A template for code does not have this entry |
 | `page.url` | the address for links, with the path of the base address: `/docs/guide/install/` |
-| `page.absolute_url` | the whole address: `https://example.org/docs/guide/install/`. Can be empty: it needs `base_url` |
+| `page.absolute_url` | the whole address: `https://example.org/docs/guide/install/`. Can be empty: it needs `base_url`, and the page `/404.html` has none |
 | `page.date` | date. Can be empty |
 | `page.updated` | date. Can be empty |
 | `page.weight` | whole number. Can be empty |

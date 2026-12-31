@@ -19,8 +19,7 @@ priv const LIST: str = r##"{% extends "base.html" %}
 /// The names of the templates that a site gets without any of its own, and their text.
 priv const BUILT_IN: [(str, str); 10] = [
     ("404.html", r##"{% extends "base.html" %}
-{% block title %}{{ site.params.words.not_found | default("Page not found") }} - {{ site.title }}{% endblock %}
-{% block main %}<h1>{{ site.params.words.not_found | default("Page not found") }}</h1>
+{% block main %}<h1>{{ page.title }}</h1>
 {% endblock %}
 "##),
     ("base.html", r##"<!doctype html>
@@ -29,8 +28,18 @@ priv const BUILT_IN: [(str, str); 10] = [
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{% if page != site.home %}{{ page.title }} - {% endif %}{{ site.title }}{% endblock %}</title>
-{% if page.description or site.description %}<meta name="description" content="{{ page.description or site.description }}">
-{% endif %}{% include "head.html" %}
+{% block meta %}{# What search engines and previews of links show. The description of the site is that of its home page.
+   Only the page for unknown addresses is a page without a file, and there is nothing to say about it. #}
+{%- if page.kind != "page" or page.file %}{% set description = page.description or (page == site.home and site.description) %}
+{%- if description %}<meta name="description" content="{{ description }}">
+{% endif %}{% if page.absolute_url %}<link rel="canonical" href="{{ page.absolute_url }}">
+<meta property="og:url" content="{{ page.absolute_url }}">
+{% endif %}<meta property="og:title" content="{{ page.title }}">
+{% if description %}<meta property="og:description" content="{{ description }}">
+{% endif %}<meta property="og:type" content="{% if page.kind == "page" %}article{% else %}website{% endif %}">
+<meta property="og:site_name" content="{{ site.title }}">
+{% if site.locale %}<meta property="og:locale" content="{{ site.locale }}">
+{% endif %}{% endif %}{% endblock %}{% include "head.html" %}
 </head>
 <body>
 <a class="skip" href="#page:text">{{ site.params.words.skip | default("Skip to the text") }}</a>

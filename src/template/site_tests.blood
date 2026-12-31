@@ -92,6 +92,36 @@ test "the built-in templates" {
     assert !page_of_site([("index.md", "# Start")], "index.md")?.contains("<nav")
 }
 
+/// The lines of the head from the first piece of metadata to the style sheet.
+priv fn metadata(page: str) -> str fails { std.NotFound } {
+    let start = page.find("</title>\n")?
+    let end = page.find("<link rel=\"stylesheet\"")?
+    page[start + 9..end].clone()
+}
+
+test "the head says what the page knows and nothing else" {
+    let hostile = "\"><script>alert('1')</script> & {{ site.title }}"
+    let quoted = "&#34;&gt;&lt;script&gt;alert(&#39;1&#39;)&lt;/script&gt; &amp; {{ site.title }}"
+    let front = "---\ntitle: '${hostile.replace("'", "''")}'\ndescription: '${hostile.replace("'", "''")}'\n---\n"
+    let files: Vec<(str, str)> = [("bloodbinder.toml", "title = 'S & \"T\"'\ndescription = 'About'\nlanguage = 'pt-br'\nbase_url = 'https://x.org/d/'"), ("index.md", ""), ("a/é.md", front.clone()), ("a/b.md", "# B")]
+    let full = metadata(page_of_site(files, "a/é.md")?)?
+    let address = "https://x.org/d/a/%C3%A9/"
+    expect(full == "<meta name=\"description\" content=\"$quoted\">\n<link rel=\"canonical\" href=\"$address\">\n<meta property=\"og:url\" content=\"$address\">\n<meta property=\"og:title\" content=\"$quoted\">\n<meta property=\"og:description\" content=\"$quoted\">\n<meta property=\"og:type\" content=\"article\">\n<meta property=\"og:site_name\" content=\"S &amp; &#34;T&#34;\">\n<meta property=\"og:locale\" content=\"pt_BR\">\n", full)
+    // The description of the site belongs to the home page alone.
+    let home = metadata(page_of_site(files, "index.md")?)?
+    expect(std.text.count(home, "content=\"About\"") == 2 && home.contains("\"og:type\" content=\"website\"") && home.contains("href=\"https://x.org/d/\""), home)
+    for file in ["a/", "a/b.md"] { assert !page_of_site(files, file)?.contains("escription") }
+    // Without settings: no address, no description, and no region for the language.
+    for language in ["en", "zh-Hans", "es-419", "zh-Hans-CN"] {
+        files[0] = ("bloodbinder.toml", "title = 'S'\nlanguage = '$language'")
+        assert metadata(page_of_site(files, "a/b.md")?)? == "<meta property=\"og:title\" content=\"B\">\n<meta property=\"og:type\" content=\"article\">\n<meta property=\"og:site_name\" content=\"S\">\n"
+    }
+    // A template of the site adds a line and keeps the others.
+    files.push(("templates/page.html", "{% extends \"base.html\" %}{% block meta %}{{ super() }}<meta name=\"author\" content=\"Ann\">\n{% endblock %}"))
+    let more = metadata(page_of_site(files, "a/b.md")?)?
+    assert more.contains("og:title") && more.ends_with("<meta name=\"author\" content=\"Ann\">\n")
+}
+
 test "the words of the built-in templates come from the settings" {
     let words = "[params.words]\nnavigation = 'N'\ncontents = 'C'\nskip = 'S'\nupdated = 'U'\n"
     let files = [("bloodbinder.toml", words), ("a.md", "---\ndate: 2026-12-30T10:00\nupdated: 2026-12-31\n---\n# One\n## Two")]
@@ -124,9 +154,12 @@ test "the page for addresses that do not exist" {
             std.sys.Fs.write("/$name-/guide/a.md", std.bytes.of_str("# A"))?
             std.sys.Fs.write("/$name-/$name", std.bytes.of_str(text))?
             let .Some(site) = content.read("/$name-", content.Options { }).site else { assert false; return }
-            let w = write_site(site, markdown.render_site(site, highlight.Library.load([])).contents, [own_template("footer.html", "{{ site.pages | length }}{{ page.url }}")], "/style.css")
+            let w = write_site(site, markdown.render_site(site, highlight.Library.load([])).contents, [own_template("footer.html", "{{ site.pages | length }}{{ page.url }}{{ page.absolute_url is defined }}")], "/style.css")
             assert w.messages.is_empty() && !w.not_found.is_empty() == there
-            if there { expect(w.not_found.contains("<h1>Nincs</h1>") && w.not_found.contains("<title>Nincs - ") && w.not_found.contains("href=\"/d/guide/\"") && w.not_found.contains("4/d/404.html"), w.not_found) }
+            // A base template of the site needs the block `main` only.
+            let bare = write_site(site, markdown.render_site(site, highlight.Library.load([])).contents, [own_template("base.html", "{% block main %}{% endblock %}")], "/style.css")
+            assert bare.messages.is_empty() && (bare.not_found.trim() == "<h1>Nincs</h1>") == there
+            if there { expect(w.not_found.contains("<h1>Nincs</h1>") && w.not_found.contains("<title>Nincs - ") && w.not_found.contains("href=\"/d/guide/\"") && w.not_found.contains("4/d/404.htmlfalse") && !w.not_found.contains("canonical") && !w.not_found.contains("og:"), w.not_found) }
         }
     }
 }

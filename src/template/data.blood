@@ -21,6 +21,7 @@ priv fn site_entries(site: pages.Site, style: str) -> Vec<Entry> {
         entry("title", text(if s.title.is_empty() { site.pages[0].title.clone() } else { s.title.clone() })),
         entry("description", text(s.description)),
         entry("language", text(s.language)),
+        entry("locale", if locale_of(s.language) is .Some(l) { .Text(l) } else { .Nothing }),
         entry("base_url", text(s.base_url)),
         entry("base_path", text(site.base_path)),
         entry("style", text("${site.base_path}${style[1..]}")),
@@ -29,6 +30,14 @@ priv fn site_entries(site: pages.Site, style: str) -> Vec<Entry> {
         entry("pages", .List([page_at(i) for i in 0..site.pages.len()])),
         entry("files", files(site.files)),
     ]
+}
+
+/// Language and region as `pt_BR`, when the code of the language is just these two. A region is never guessed.
+priv fn locale_of(language: str) -> Option<str> {
+    let parts = language.split("-")
+    if parts.len() != 2 || parts[1].len() != 2 { return .None }
+    for b in std.bytes.of_str(parts[1]) { if !std.text.is_ascii_alpha(b) { return .None } }
+    .Some("${std.text.ascii_lower_str(parts[0])}_${std.text.ascii_upper_str(parts[1])}")
 }
 
 priv fn page_entries(site: pages.Site, p: pages.Page, headings: [pages.Heading]) -> Vec<Entry> {
@@ -43,8 +52,8 @@ priv fn page_entries(site: pages.Site, p: pages.Page, headings: [pages.Heading])
         entry("title_in_content", .Flag(p.title_in_body)),
         entry("description", text(p.description)),
         entry("url", text(p.url)),
-        // Both start with the path of the base address.
-        entry("absolute_url", if base_url.is_empty() { .Nothing } else { .Text("$base_url${p.url[site.base_path.len()..]}") }),
+        // Both start with the path of the base address. The page for unknown addresses answers for many, so it has none of its own.
+        entry("absolute_url", if base_url.is_empty() || p.address == NOT_FOUND { .Nothing } else { .Text("$base_url${p.url[site.base_path.len()..]}") }),
         entry("date", moment(p.date)),
         entry("updated", moment(p.updated)),
         entry("weight", if p.weight is .Some(n) { .Whole(n) } else { .Nothing }),

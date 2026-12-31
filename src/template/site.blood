@@ -64,9 +64,18 @@ priv fn has_address(site: pages.Site, address: str) -> bool {
 /// It lies below the home page and is in no list.
 priv fn not_found_page(site: pages.Site) -> pages.Page {
     pages.Page {
-        kind: .Page, file: "", has_file: false, address: NOT_FOUND, url: "${site.base_path}${NOT_FOUND[1..]}", title: "404", title_in_body: false, description: "",
+        kind: .Page, file: "", has_file: false, address: NOT_FOUND, url: "${site.base_path}${NOT_FOUND[1..]}", title: not_found_title(site.settings.params), title_in_body: false, description: "",
         date: .None, updated: .None, weight: .None, template: NOT_FOUND[1..].clone(), template_line: 0, params: [], body: "", body_line: 0, files: [], parent: .Some(0), pages: [], sections: [],
     }
+}
+
+/// `params.words.not_found`, as the templates find their words.
+priv fn not_found_title(params: [pages.Entry]) -> str {
+    for e in params {
+        if e.name != "words" { continue }
+        if e.value is .Map { entries } { for word in entries { if word.name == "not_found" && word.value is .Text { text: t } { return t.clone() } } }
+    }
+    "Page not found"
 }
 
 priv fn stopped(messages: Vec<bloodbinder.Message>) -> Written {
