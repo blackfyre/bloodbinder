@@ -15,6 +15,14 @@ if [ "${1:-}" != --site ]; then
 fi
 
 out="$root/tools/look/out"
+# A Blood release that is tried can change the copy. Nothing is deleted, copied or shown to the browser through a link that a container left: it could
+# lead to any file of the user.
+plain() {
+  if [ -L "$root/tools" ] || [ -L "$root/tools/look" ] || [ -n "$(find "$root/tools/look" -type l)" ]; then
+    echo "error: tools/look: expected folders and files, without links" >&2; exit 1
+  fi
+}
+plain
 rm -rf "$out"
 mkdir -p "$out/example" "$out/other"
 # Copies, because a build keeps its list of files in the source folder.
@@ -25,6 +33,7 @@ cp "$root/tools/look/other.toml" "$out/other/bloodbinder.toml"
 cp "$root/tools/look/other-colours.txt" "$out/other/colours.txt"
 "$here/dev" sh -c 'out=tools/look/out && { blood build -o $out/bloodbinder > $out/build.log 2>&1 || { cat $out/build.log; exit 1; }; } &&
   $out/bloodbinder build $out/example --out $out/site --strict && $out/bloodbinder build $out/other --out $out/other-site --strict'
+plain
 [ "${1:-}" != --site ] || exit 0
 
 # look SITE BASE_PATH

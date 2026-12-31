@@ -271,7 +271,27 @@ test "an empty folder that cannot be removed does not stop the build" {
         let r = write("/s", "/s/public", after(), false)
         assert !bloodbinder.has_errors(r.messages) && told(r).contains("public/old: warning: this folder held pages that are gone, and it cannot be removed")
         assert tree("/s/public") == AFTER.replace("same.txt", "old/\nsame.txt")
-        assert write("/s", "/s/public", after(), false).messages.len() == 3
+        // The next build knows it as ours and tries again.
+        let again = write("/s", "/s/public", after(), true)
+        assert again.messages.len() == 2 && !again.is_begun
+        assert told(write("/s", "/s/public", after(), false)).contains("public/old: warning: this folder held pages that are gone")
+        // A file that somebody puts there is not ours.
+        put_file("/s/public/old/notes.txt", "mine")?
+        assert told(write("/s", "/s/public", after(), false)).contains("public/old/notes.txt: warning: no build of this source folder wrote this file")
+        std.sys.Fs.remove("/s/public/old/notes.txt")?
+    }
+    // `old/page` is removed, and `old` holds a page of its own that is gone too.
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        std.sys.Fs.make_dir_all("/s")?
+        provide { Busy } {
+            let _ = write("/s", "/s/public", site([("/", "home"), ("/old/", "old"), ("/old/page/", "page")]), false)
+            for _ in 0..2 {
+                let r = write("/s", "/s/public", site([("/", "home")]), false)
+                assert r.messages.len() == 1 && r.messages[0].text.contains("cannot be removed") && tree("/s/public") == "index.html: home\nold/\n"
+            }
+        }
+        let r = write("/s", "/s/public", site([("/", "home")]), true)
+        assert r.messages.is_empty() && tree("/s/public") == "index.html: home\n" && !std.sys.Fs.read_text(LIST)?.contains("old")
     }
 }
 

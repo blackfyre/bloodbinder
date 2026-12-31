@@ -83,15 +83,17 @@ The site is then in the folder `public` inside `FOLDER`. Without `FOLDER`, the p
 | `--out FOLDER` | Writes the site into this folder, seen from the present one. It takes precedence over the setting `output` |
 | `--base-url URL` | The address at which the site will be. It takes precedence over the setting `base_url` |
 | `--drafts` | Builds drafts too |
-| `--strict` | Takes each warning as an error, and then writes nothing. Only what an interrupted build left behind can give a warning after the site is written; the last line says so |
+| `--strict` | Takes each warning as an error, and then writes nothing. Two warnings can show only after the site is written, and the last line then says so: about what an interrupted build left behind, and about an empty folder that cannot be removed |
 | `--clock TIME` | Builds as if it were this time, a date as in front matter. Nothing in a site depends on the time yet, so it changes nothing |
 
 When a page, a template, a grammar or a setting has an error, the output folder stays as it was. The exit code is 0 when all is well, 1 when something is
 wrong with the site, and 2 when the command itself is.
 
 - **Only the files of earlier builds are changed or removed.** Every other file in the output folder stays as it is, and a warning names it. A file that has to be
-  published with the site, such as `CNAME`, belongs in the source folder: from there it is copied.
+  published with the site, such as `CNAME`, belongs in the source folder: from there it is copied. This does not work for a name that begins with a dot,
+  such as `.nojekyll`, because such files are not published. In the output folder it stays, with a warning at each build.
 - **`.git` in the output folder** stays as it is too, without a warning, so that the folder can be a copy of the branch that you publish.
+  A page cannot have an address in `.git`.
 - **The folder `.bloodbinder`** in the source folder has the list of the files that were written. Keep it, and do not publish it: without it, the next build takes
   the files of the last one for yours. If you use Git, `.bloodbinder` belongs in `.gitignore` together with the output folder.
 

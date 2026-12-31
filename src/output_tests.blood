@@ -202,7 +202,14 @@ test "no files, and addresses that lead out of the output folder" {
             let r = build([("/", "home 2"), (address.clone(), "x")])?
             assert r.messages.len() == 1 && r.messages[0].text.contains("cannot be a file in the output folder")
         }
-        assert build([("/a", "1"), ("/a", "2")])?.messages[0].text.starts_with("two files have the address /a")
+        for address in ["/.git", "/.git/refs/heads/x.html", "/.GIT/"] {
+            let r = build([("/", "home 2"), (address.clone(), "x")])?
+            assert r.messages.len() == 1 && r.messages[0].text.contains("is in .git, where Git keeps its own files") && !r.is_begun
+        }
+        let twice = [File { address: "/a", body: .Bytes([]), source: "a" }, File { address: "/a", body: .Bytes([]) }]
+        assert told(write("/s", "/s/public", twice, false)) == "a: error: this file and a file that the build makes itself have the same address /a; expected one address for each\n"
+        twice[1].source = "b"
+        assert told(write("/s", "/s/public", twice, false)) == "b: error: this file and a have the same address /a; expected one address for each\n"
         assert build([("/a/b", "1"), ("/a", "2")])?.messages[0].text.starts_with("a is a file, and a/b needs a folder")
         assert tree("/s/public") == "index.html: home\n"
     }

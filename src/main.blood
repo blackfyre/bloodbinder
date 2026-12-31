@@ -15,7 +15,8 @@ options of build:
   --out FOLDER      write the site there; otherwise into the folder `output` of the settings, or `public` in FOLDER
   --base-url URL    the address at which the site will be, such as https://example.org/docs/
   --drafts          build the pages that are marked as drafts too
-  --strict          take each warning as an error, and then write nothing
+  --strict          take each warning as an error, and then write nothing; a folder that cannot be
+                    removed, or what an interrupted build left, can show only when the site is written
   --clock TIME      build as if it were TIME, such as 2026-12-31T18:30:00Z. Nothing in a site depends on the time yet
 
 The exit code is 0 when all is well, 1 when something is wrong with the site, and 2 when the command itself is.
@@ -26,7 +27,11 @@ pub fn version_line() -> str {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks } { run(std.os.args()) }
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        // Otherwise the system ends the program when nobody reads its output any more, see `say`.
+        std.sys.Process.ignore_sigpipe()
+        run(std.os.args())
+    }
 }
 
 /// What is wrong with a command line.

@@ -37,13 +37,30 @@ expect 'a wrong command' 2 'there is no command biuld' biuld
 expect 'explain' 0 'template: page.html' explain guide/start.md
 expect 'licences' 0 'GCC Runtime Library Exception' licences
 expect 'version' 0 'bloodbinder ' version
+printf '# Start\n' > guide/start.md
+# The reader is gone before the program writes.
+for command in licences 'build --strict'; do
+  code=$( { { sleep .3; got=0; "$out/bloodbinder" $command 2> "$out/log" || got=$?; echo "$got" >&3; } | true; } 3>&1)
+  if [ "$code" = 0 ]; then ok "$command, and nobody reads the output"; else bad "$command: expected the exit code 0 when nobody reads the output, got $code"; fi
+done
 
 # The rights of a folder do not stop root.
 if [ "$(id -u)" -ne 0 ]; then
+  printf '# Other\n' > guide/start.md
   chmod a-w public public/guide public/guide/start
   expect 'an output folder without the right to write' 1 'no folder can be made here: Permission denied' build
   chmod -R u+w public
   if diff -r public ../before > "$out/log" 2>&1; then ok 'it is unchanged'; else bad 'expected an unchanged output folder'; fi
+  printf '# Start\n' > guide/start.md
+  # A folder of the last build that cannot be removed is still ours later.
+  mkdir -p more/deep && echo x > more/k.txt && echo x > more/deep/x.txt
+  expect 'two more folders' 0 '2 files written' build --strict
+  chmod a-w public/more && rm -r more/deep
+  expect 'a folder that cannot be removed' 1 'the site was written, but with 1 warning' build --strict
+  expect 'the next build tries again' 1 'public/more/deep: warning: this folder held pages that are gone' build --strict
+  chmod u+w public/more
+  expect 'and removes it as soon as it can' 0 ' unchanged, 0 removed' build --strict
+  if [ ! -e public/more/deep ] && [ -e public/more/k.txt ]; then ok 'the folder is gone'; else bad 'expected public/more without the folder deep'; fi
 fi
 [ "$failed" -ne 0 ] || rm -rf "$out"
 exit "$failed"

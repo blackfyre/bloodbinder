@@ -17,6 +17,11 @@ tab=$(printf '\t')
     cmp "$delivered" "$file" || { echo "error: $file: is not the file $delivered of the container as it is now; run ./dev sh tools/licences.sh and tools/built-in.pl, read the difference and commit both"; bad=1; }
   done
 } < licences/list.tsv
+# A licence that a later release of Blood adds.
+for file in /opt/blood/*; do
+  case $file in */README.md | */blood | */blood-dev) continue ;; esac
+  [ ! -f "$file" ] || cut -f3 licences/list.tsv | grep -qxF "$file" || { echo "error: licences/list.tsv: the container has $file, which is not on the list; if it is a licence, add it"; bad=1; }
+done
 [ "$count" -gt 0 ] || { echo "error: licences/list.tsv: expected at least one delivered file"; bad=1; }
 [ "$bad" -ne 0 ] || echo "$count licences of the build container"
 exit "$bad"
