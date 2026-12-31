@@ -95,20 +95,19 @@ Nobody else has a way in: the program opens no network connection and is no serv
 
 ## Writing and removing files in the output folder
 
-Main does not write files yet. [Pull request 13](https://github.com/blackfyre/bloodbinder/pull/13) adds it, with tests in `src/output_tests.blood` and
-`src/output/steps_tests.blood`. **Every row here depends on that pull request and is open until it is merged.** The tests named exist there, not
-on main.
+No command writes files yet; `src/output.blood` does it for the later command. The disk faults, and the disks other than an ordinary one on Linux, are
+simulated in these tests.
 
-| What happens, and who could cause it | What prevents it in the pull request | Test there | State |
+| What happens, and who could cause it | What prevents it | Test or check | State |
 |---|---|---|---|
-| A build overwrites or removes a file that it did not write | A list of own files with their SHA-256; a foreign file stays or stops the build | "foreign files stay as they are and are named", "a foreign file at the place of a page stops the build before it changes anything", "our file that somebody changed is theirs" | Open, depends on 13 |
-| A damaged list makes the build remove other files | A list with a wrong form stops the build. A forged one with the right form and the right SHA-256 is believed, for files in the output folder | "without a list nothing is ours, and a list that cannot be trusted stops the build" | Open, depends on 13 |
-| The home folder, the root or the source is given as output folder | They are refused, the home folder when `HOME` is set | "folders that are refused as output", "an output folder that holds the source or home folder under another name" | Open, depends on 13 |
-| An address or a link leads the writing out of the output folder | Such addresses are refused, and links are not followed | "no files, and addresses that lead out of the output folder", "links in the output folder are never followed" | Open, depends on 13 |
-| A link outside is copied into the output | The path is resolved again before a file is copied | "files are copied, and only from the source folder" | Open, depends on 13 |
-| A full disk, an ended program or a power failure leaves half a site | Files are written beside the pages first; the next build completes the work | "a full disk", "after a power failure at any step, the next build works and keeps foreign files" (simulated) | Open, depends on 13 |
-| Two builds write at once | The second one is refused | "two builds at the same time" | Open, depends on 13 |
-| Somebody turns a folder into a link in the instant between check and step, or fills a file that only reserves a place | Partly nothing; the pull request lists these cases under "Gaps that stay" | "a file, a link or a folder that somebody puts in the place of a page while the build runs" covers others | Open, also after 13 |
+| A build overwrites or removes a file that it did not write | A list of own files with their SHA-256; a foreign file stays or stops the build | `src/output_tests.blood`: "foreign files stay as they are and are named", "a foreign file at the place of a page stops the build before it changes anything", "our file that somebody changed is theirs" | Covered |
+| A damaged list makes the build remove other files | A list with a wrong form stops the build. A forged one with the right form and the right SHA-256 is believed, for files in the output folder | `src/output_tests.blood`: "without a list nothing is ours, and a list that cannot be trusted stops the build". None for a forged list | Covered for a damaged list, open for a forged one |
+| The home folder, the root or the source is given as output folder | They are refused, the home folder when `HOME` is set | `src/output_tests.blood`: "folders that are refused as output"; `src/output/steps_tests.blood`: "an output folder that holds the source or home folder under another name" | Covered |
+| An address or a link leads the writing out of the output folder | Such addresses are refused, and links are not followed | `src/output_tests.blood`: "no files, and addresses that lead out of the output folder", "links in the output folder are never followed" | Covered |
+| A link outside is copied into the output | The path is resolved again before a file is copied | `src/output_tests.blood`: "files are copied, and only from the source folder" | Covered |
+| A full disk, an ended program or a power failure leaves half a site | Files are written beside the pages first; the next build completes the work. Until then old and new pages can be mixed | `src/output/steps_tests.blood`: "a full disk", "after a power failure at any step, the next build works and keeps foreign files" (simulated) | Covered |
+| Two builds write at once | The second one is refused | `src/output_tests.blood`: "two builds at the same time" | Covered |
+| Somebody turns a folder into a link in the instant between check and step, or fills a file that only reserves a place | Partly nothing; decision 6 in the [design](../openspec/changes/folder-to-site/design.md) lists these cases under "What remains" | `src/output/steps_tests.blood`: "a file, a link or a folder that somebody puts in the place of a page while the build runs" covers others | Open |
 
 ## Messages in the terminal
 
@@ -189,7 +188,7 @@ for version 0.0.28 says:
 |---|---|---|---|
 | A page or grammar meets such a gap: the program crashes, writes a wrong page or, at worst, runs something | Nothing certain. The pinned compiler checks ownership, and the parts that read foreign text have tests with random text | `src/markdown/safety_tests.blood`: "random pages stay safe, keep their words and always end" and the check `random` show no such fault. They run without Blood's address checks (`blood test --asan`). The design of phase 1 names those, but no check uses them, and the build container has no library for them: tried on 31 December 2026, no test started | Open |
 | Chosen names or keys make maps slow | Nothing: we use `std.Map` also for names from pages | None, and not tried | Open |
-| A fault in Blood's cryptography or TLS | The program uses no network and no TLS. The list of own files in pull request 13 uses SHA-256 to recognise files, not to keep somebody out | None: check `imports` refuses packages that are not on our list, but does not look at what Blood's `std` offers | Open |
+| A fault in Blood's cryptography or TLS | The program uses no network and no TLS. The list of own files in the output folder uses SHA-256 to recognise files, not to keep somebody out | None: check `imports` refuses packages that are not on our list, but does not look at what Blood's `std` offers | Open |
 
 ## Extensions, phase 2
 
