@@ -188,7 +188,7 @@ for version 0.0.28 says:
 |---|---|---|---|
 | A page or grammar meets such a gap: the program crashes, writes a wrong page or, at worst, runs something | Nothing certain. The pinned compiler checks ownership, and the parts that read foreign text have tests with random text | `src/markdown/safety_tests.blood`: "random pages stay safe, keep their words and always end" and the check `random` show no such fault. They run without Blood's address checks (`blood test --asan`). The design of phase 1 names those, but no check uses them, and the build container has no library for them: tried on 31 December 2026, no test started | Open |
 | Chosen names or keys make maps slow | Nothing: we use `std.Map` also for names from pages | None, and not tried | Open |
-| A fault in Blood's cryptography or TLS | The program uses no network and no TLS. The list of own files in the output folder uses SHA-256 to recognise files, not to keep somebody out | None: check `imports` refuses packages that are not on our list, but does not look at what Blood's `std` offers | Open |
+| A fault in Blood's cryptography or TLS | The program uses no network and no TLS. The list of files that a build wrote uses SHA-256 to recognise files, not to keep somebody out | None: check `imports` refuses packages that are not on our list, but does not look at what Blood's `std` offers | Open |
 
 ## Extensions, phase 2
 
