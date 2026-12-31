@@ -44,6 +44,10 @@ command SHALL write no file through a link inside the output folder.
 - **WHEN** the output folder holds a file that no build wrote
 - **THEN** the file is unchanged and a warning names it. A folder in which no build wrote anything is named once
 
+#### Scenario: Output folder is a repository
+- **WHEN** the output folder directly holds an entry with the name `.git`, a file or a folder, that no build wrote
+- **THEN** it is unchanged and gives no warning, also with `--strict`. An entry of this name deeper in the output folder gives one, as every foreign file does
+
 #### Scenario: Foreign file where a page belongs
 - **WHEN** a foreign file with other content, a link or a foreign folder is where the build has to write a file
 - **THEN** no file in the output folder has changed, an error names what is in the way, and the exit code is 1

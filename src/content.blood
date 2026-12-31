@@ -48,9 +48,8 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
     let source = Source { path: folder.clone(), real }
     let c = configured(source, mut work.messages)
     if !options.base_url.is_empty() {
-        if base_url_of(options.base_url) is .Some(url) { c.settings.base_url = url.clone() } else {
-            work.messages.push(error("", 0, "the option --base-url is ${std.text.fmt_quoted(options.base_url)}; expected $BASE_URL_FORM"))
-        }
+        if base_url_of(options.base_url) is .Some(url) { c.settings.base_url = url.clone() }
+        if base_url_fault(options.base_url) is .Some(why) { work.messages.push(error("", 0, why)) }
     }
     work.base_path = base_path_of(c.settings.base_url)
     if !options.output.is_empty() { c.settings.output = options.output.clone() } else {
@@ -282,7 +281,10 @@ priv fn front_of(source: Source, path: str, mut work: Work) -> Front needs { std
 priv fn address_of(base: str, name: str, front: Front, file: str, mut messages: Vec<bloodbinder.Message>) -> str {
     if front.url is .Some(url) {
         if front.slug is .Some(_) { messages.push(error(file, front.slug_line, "`url` gives the whole address, so `slug` has no effect; expected one of them")) }
-        if address_from_url(url) is .Some(address) { return address.clone() }
+        if address_from_url(url) is .Some(address) {
+            if bloodbinder.is_in_repository(address) { messages.push(in_repository(file, front.url_line, address)) }
+            return address.clone()
+        }
         messages.push(error(file, front.url_line, "`url` is ${std.text.fmt_quoted(url)}; expected an address in this site such as /about/ or /old/page.html, in plain letters and without `?`, `#`, `%`, `.` and `..`"))
     }
     if front.slug is .Some(slug) {
@@ -290,9 +292,17 @@ priv fn address_of(base: str, name: str, front: Front, file: str, mut messages: 
         let odd = std.text.find_byte_from(slug, 0) { b => b < 32 || b == 127 }
         if odd is .Some(_) || part.is_empty() || part == "." || part == ".." || part.contains("/") {
             messages.push(error(file, front.slug_line, "`slug` is ${std.text.fmt_quoted(slug)}; expected one part of an address, such as first-steps. `url` sets the whole address"))
-        } else { return "$base$part/" }
+        } else {
+            let address = "$base$part/"
+            if base == "/" && bloodbinder.is_in_repository(address) { messages.push(in_repository(file, front.slug_line, address)) }
+            return address
+        }
     }
     "$base${segment(name)}/"
+}
+
+priv fn in_repository(file: str, line: u64, address: str) -> bloodbinder.Message {
+    error(file, line, "the address ${std.text.fmt_quoted(address)} is in ${bloodbinder.REPOSITORY}, where Git keeps its own files when the output folder is a repository; expected another address")
 }
 
 /// The address that an author wrote. A name that ends with `.html` is a file; any other address gets a slash at the end.

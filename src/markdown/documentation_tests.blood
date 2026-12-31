@@ -34,7 +34,7 @@ test "the links of the documentation" {
         let r = content.read("docs/site", content.Options { })
         let .Some(site) = r.site else { assert false; return }
         let out = ""
-        for m in render_site(site, highlight.Library.load(built_in.grammars())).messages { out.push("${m.line_of_text()}\n") }
+        for m in render_site(site, highlight.Library.open(built_in.grammars(), [])).messages { out.push("${m.line_of_text()}\n") }
         assert out == ""
     }
 }

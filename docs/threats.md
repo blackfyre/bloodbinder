@@ -3,8 +3,8 @@
 What can go wrong in Bloodbinder, what prevents it, and which test shows that. A change that adds a new way in or out updates this page. How to
 report a fault privately is in [SECURITY.md](../SECURITY.md).
 
-The page describes the state of 31 December 2026. The program does not build a site yet: `explain` and `version` are its only commands, and nothing is
-released. What a test covers here is therefore the code that the later command will use.
+The page describes the state of 31 December 2026. The program builds sites; nothing is
+released.
 
 | State | Meaning |
 |---|---|
@@ -100,15 +100,15 @@ Nobody else has a way in: the program opens no network connection and is no serv
 
 ## Writing and removing files in the output folder
 
-No command writes files yet; `src/output.blood` does it for the later command. The disk faults, and the disks other than an ordinary one on Linux, are
+`build` writes into the output folder and into `.bloodbinder` in the source folder, nowhere else. The disk faults, and the disks other than an ordinary one on Linux, are
 simulated in these tests.
 
 | What happens, and who could cause it | What prevents it | Test or check | State |
 |---|---|---|---|
-| A build overwrites or removes a file that it did not write | A list of own files with their SHA-256; a foreign file stays or stops the build | `src/output_tests.blood`: "foreign files stay as they are and are named", "a foreign file at the place of a page stops the build before it changes anything", "our file that somebody changed is theirs" | Covered |
+| A build overwrites or removes a file that it did not write | A list of own files with their SHA-256; a foreign file stays or stops the build | `src/output_tests.blood`: "foreign files stay as they are and are named", "a foreign file at the place of a page stops the build before it changes anything", "our file that somebody changed is theirs", "a repository in the output folder is left alone without a warning"; `src/build_tests.blood`: "an error on one page changes nothing in the output" | Covered |
 | A damaged list makes the build remove other files | A list with a wrong form stops the build. A forged one with the right form and the right SHA-256 is believed, for files in the output folder | `src/output_tests.blood`: "without a list nothing is ours, and a list that cannot be trusted stops the build". None for a forged list | Covered for a damaged list, open for a forged one |
 | The home folder, the root or the source is given as output folder | They are refused, the home folder when `HOME` is set | `src/output_tests.blood`: "folders that are refused as output"; `src/output/steps_tests.blood`: "an output folder that holds the source or home folder under another name" | Covered |
-| An address or a link leads the writing out of the output folder | Such addresses are refused, and links are not followed | `src/output_tests.blood`: "no files, and addresses that lead out of the output folder", "links in the output folder are never followed" | Covered |
+| An address or a link leads the writing out of the output folder, or into the repository `.git` in it | Such addresses are refused, and links are not followed | `src/output_tests.blood`: "no files, and addresses that lead out of the output folder", "links in the output folder are never followed"; `src/build_tests.blood`: "no address leads into the repository in the output folder" | Covered |
 | A link outside is copied into the output | The path is resolved again before a file is copied | `src/output_tests.blood`: "files are copied, and only from the source folder" | Covered |
 | A full disk, an ended program or a power failure leaves half a site | Files are written beside the pages first; the next build completes the work. Until then old and new pages can be mixed | `src/output/steps_tests.blood`: "a full disk", "after a power failure at any step, the next build works and keeps foreign files" (simulated) | Covered |
 | Two builds write at once | The second one is refused | `src/output_tests.blood`: "two builds at the same time" | Covered |
@@ -170,14 +170,14 @@ The workflow `blood-newest` downloads the newest Blood release and runs it befor
 
 Nothing is released yet. The specification
 [`release-package`](../openspec/changes/folder-to-site/specs/release-package/spec.md) asks for a SHA-256 checksum and for trials in bare images;
-tasks 7.2 and 7.3 build them.
+`tools/release.sh` makes these files and `tools/check-release.sh` tries them. The quick start of task 7.3 is missing.
 
 | What happens, and who could cause it | What prevents it | Test or check | State |
 |---|---|---|---|
 | A download is damaged | A checksum | None yet | Open |
 | Somebody replaces the program and the checksum beside it | Nothing: a checksum in the same place does not show where a file comes from | None | Open |
 | The program differs from what its source gives | Nothing planned: the specification asks for equal bytes of sites, not of the program | None | Open |
-| Licences of what the program contains are missing | The table of origins. That the program itself holds them comes with task 6.2 | Check `grammars` for the files in the repository | Open |
+| Licences of what the program contains are missing | The command `licences` prints them, from copies in the repository | `src/build_tests.blood`: "help, version and licences"; checks `grammars` and `licences` for the copies, `release` for the list of parts | Covered, except that the text for the start files of GCC is only named |
 
 ## Gaps in Blood's memory safety
 

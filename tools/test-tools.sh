@@ -93,6 +93,10 @@ expect() {
   mistake built_in 'src/built_in/grammars.blood: is not what' "sed -i 's/Keyword/Name/' packages/grammars/chroma/go.xml"
   mistake built_in 'src/built_in/notices.blood: is not what' "sed -i 's/2017/2018/' packages/grammars/notices/chroma.txt"
   mistake built_in 'src/built_in/look.blood: is not what' "mkdir -p built-in/templates && echo x > built-in/templates/new.html"
+  mistake built_in 'src/built_in/licences.blood: is not what' "echo x >> licences/musl.txt"
+  mistake licences 'licences/musl.txt: is not the file' "echo x >> licences/musl.txt"
+  mistake licences 'UNICODE-LICENSE.txt, which is not on the list' "sed -i '/unicode/d' licences/list.tsv"
+  mistake command 'FAIL  a wrong command' "sed -i 's/; 2 },\$/; 1 },/' src/main.blood"
   mistake built_in 'src/built_in/look.blood: is not what' "echo '// more' >> src/built_in/look.blood"
   mistake built_in 'does not make this file' "echo 'fn f() { md.parse() }' > src/built_in/more.blood"
   mistake built_in 'expected a file in templates or style' "echo x > built-in/new.html"
@@ -111,7 +115,7 @@ expect() {
   rm "$copy/out"; git init -q "$copy"; git -C "$copy" config core.fsmonitor "touch $work/git-ran"
   expect 'the files of a release are made' 0 'bloodbinder-linux-x86_64-image.tar' env BLOODBINDER_ROOT="$copy" "$root/tools/release.sh"
   if [ -e "$work/git-ran" ]; then bad 'a release runs no program that the copy names' /dev/null; else ok 'a release runs no program that the copy names'; fi
-  files; expect 'the files of a release pass' 0 'ok    container image with podman: explain' tried
+  files; expect 'the files of a release pass' 0 'ok    container image with podman: all files belong to the user who started it' tried
   files; echo >> "$program"
   expect 'release notices a changed file' 1 'FAIL  checksum of bloodbinder-linux-x86_64' env BLOODBINDER_ROOT="$copy" "$root/tools/check-release.sh" "$copy/changed"
   expect 'release notices an image with another program' 1 'FAIL  container image: expected the released program and nothing else' tried
@@ -137,7 +141,7 @@ expect() {
   mv "$copy/package.blood.before" "$copy/package.blood"
   files; printf '<config>\n    <name>New</name>' >> "$program"
   expect 'release notices a grammar that is not on the list' 1 "contains 'grammar New', which is not on the list" tried
-  files; printf 'bloodbinder build' >> "$program"
+  files; printf 'bloodbinder serve ' >> "$program"
   expect 'release notices a command that it does not try' 1 'add it to commands' tried
   # The program no longer asks whether the processor has SSSE3 and SSE4.1.
   files; perl -0777 -pi -e 's/\xF7\xC1\x00\x02\x08\x00/\xF7\xC1\x00\x00\x00\x00/ == 1 or die "expected one place that asks\n"' "$program"
@@ -149,6 +153,15 @@ expect() {
 {
   mistake spikes 'FAIL  theme does not build' "echo 'nonsense' >> spikes/theme/main.blood"
   mistake spikes 'FAIL  a table goes through its hook' "sed -i 's/scroll/other/' spikes/markdown/hooks/table.html"
+  # As a Blood release that is tried could leave the copy.
+  copy="$work/links"; fresh "$copy"
+  mkdir "$work/elsewhere-look"; echo x > "$work/elsewhere-look/mine"
+  mv "$copy/tools/look" "$copy/tools/look-before"; ln -s "$work/elsewhere-look" "$copy/tools/look"
+  expect 'the example site is not made through a link' 1 'expected folders and files, without links' env BLOODBINDER_ROOT="$copy" "$root/tools/look.sh" --site
+  rm "$copy/tools/look"; mv "$copy/tools/look-before" "$copy/tools/look"
+  mkdir -p "$copy/tools/look/out"; ln -s "$work/elsewhere-look" "$copy/tools/look/out/site"
+  expect 'the browser is not given a folder through a link' 1 'expected folders and files, without links' env BLOODBINDER_ROOT="$copy" "$root/tools/look.sh" --site
+  rm "$copy/tools/look/out/site"
   mistake look 'color-contrast: ' "sed -i 's/--quiet: #59636e/--quiet: #9aa4b2/' built-in/style/style.css && tools/built-in.pl"
   mistake look 'the page scrolls sideways' "sed -i 's/^pre { overflow-x: auto }/pre { overflow: visible }/' built-in/style/style.css && tools/built-in.pl"
   mistake look '#page:text leads nowhere' "sed -i 's/<main id=\"page:text\">/<main>/' built-in/templates/base.html && tools/built-in.pl"
@@ -212,6 +225,6 @@ wait
 cat "$work"/[1-8].out
 count=$(cat "$work"/[1-8].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=101
+expected=107
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]

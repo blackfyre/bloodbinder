@@ -195,13 +195,18 @@ A failure in step 4 can leave a mix of old and new files; the command says so, a
 
 ### 7. Built-in files become Blood source
 
-`tools/built-in.pl` turns the built-in templates, theme and grammars, and the notices that the grammars need, into Blood files of text constants
+`tools/built-in.pl` turns the built-in templates, theme and grammars, the notices that the grammars need, and the licences, into Blood files of text constants
 in `src/built_in/`. They are part of the repository, so that `blood build` is enough to build the program, and a check fails when they are out of
 date. When Blood can embed files, the script goes.
 
 - **Exact text:** each file is a raw text with more `#` than any quote inside it, so nothing in it is escaped, and a test compares each constant with
   its file.
 - **One place for each file:** templates and style are in `built-in/`, grammars and notices stay in `packages/grammars`. The generated files are never edited.
+- **Grammars are read when a text needs them.** Reading all of them would be the largest part of building a small site. So the script also writes what each grammar
+  is called and which others it uses, and the program finds a grammar in this list and reads its file only then. The text itself can name a language, as Markdown
+  does, so the engine asks for a grammar when it reaches one that is not loaded, and the text starts again. Shipped grammars that a site's own grammar can
+  break are read at once, so that every error still shows in each build. One test compares the list with the files, and the check `chroma` compares the
+  tokens of all test files with those of a program that has read everything.
 - *Reading the files from a folder beside the program* would end "one file to download". *Making the constants during each build* would need a
   step before `blood build`, also for those who only want to compile the program.
 

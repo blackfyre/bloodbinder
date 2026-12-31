@@ -16,6 +16,7 @@ priv fn carry_out(place: Place, files: [File], plan: Plan, before: List, mut rep
     if !plan.is_recorded { for e in before.files { let _ = touched.insert(holder_of(e.path)) } }
     // What the list says when this is done.
     let list = List { stage: "", placing: false, files: plan.kept.clone(), ..before.clone() }
+    let left: Vec<Entry> = []
     if total > 0 {
         let (pid, count) = std.sys.Fs.temp_seed("")
         let now = List { stage: "$STAGE$pid-$count", placing: false, ..before.clone() }
@@ -35,7 +36,7 @@ priv fn carry_out(place: Place, files: [File], plan: Plan, before: List, mut rep
         let done = 0u64
         try {
             save_list(now, place)?
-            put_in_place(place, plan, hashes, mut stage, mut touched, mut done, mut report)?
+            put_in_place(place, plan, hashes, mut stage, mut touched, mut left, mut done, mut report)?
             finish(place, touched)?
         } catch { Fault { file, text } => {
             clean_stage(place, now, mut report.messages)
@@ -43,9 +44,10 @@ priv fn carry_out(place: Place, files: [File], plan: Plan, before: List, mut rep
         } }
         clean_stage(place, now, mut report.messages)
     } else {
-        drop_folders(place, plan, mut touched, mut report.messages)?
+        drop_folders(place, plan, mut touched, mut left, mut report.messages)?
         finish(place, touched)?
     }
+    for e in move left { list.files.push(e) }
     list.files.sort_by { (a: Entry, b: Entry) -> Ordering => a.path.cmp(b.path) }
     save_list(list, place) catch { Fault { file, text } => fail Fault { file, text: "$text. All files of the site are written, and the next build corrects the list" } }
 }
@@ -145,7 +147,7 @@ priv fn require_different_names(place: Place, plan: Plan, stage: Stage) needs { 
 }
 
 /// Removes first, because a new file may need the place of an old folder, or a new folder the place of an old file.
-priv fn put_in_place(place: Place, plan: Plan, hashes: [str], mut stage: Stage, mut touched: Set<str>, mut done: u64, mut report: Report) needs { std.sys.Fs, std.tasks.Tasks } fails { Fault } {
+priv fn put_in_place(place: Place, plan: Plan, hashes: [str], mut stage: Stage, mut touched: Set<str>, mut left: Vec<Entry>, mut done: u64, mut report: Report) needs { std.sys.Fs, std.tasks.Tasks } fails { Fault } {
     for step in plan.gone {
         let folder = holder_of(step.path)
         require_real(place, folder)?
@@ -154,7 +156,7 @@ priv fn put_in_place(place: Place, plan: Plan, hashes: [str], mut stage: Stage, 
         report.removed += 1
         done += 1
     }
-    drop_folders(place, plan, mut touched, mut report.messages)?
+    drop_folders(place, plan, mut touched, mut left, mut report.messages)?
     // A power failure must not bring back an old file whose name is a folder by then.
     if !plan.gone.is_empty() { finish(place, touched)? }
     for i in 0..plan.steps.len() {
@@ -269,13 +271,24 @@ priv fn lost(place: Place, path: str, now: str, kind: std.sys.IoKind) -> Fault {
 }
 
 /// Removes the folders that held our files and are empty now. An interrupted build can have left some. One that cannot be removed stays, because the site
-/// is right with it too.
-priv fn drop_folders(place: Place, plan: Plan, mut touched: Set<str>, mut messages: Vec<bloodbinder.Message>) needs { std.sys.Fs } fails { Fault } {
+/// is right with it too. For each of those `left` gets an entry, so that the next build tries again and does not take the folder for somebody else's.
+priv fn drop_folders(place: Place, plan: Plan, mut touched: Set<str>, mut left: Vec<Entry>, mut messages: Vec<bloodbinder.Message>) needs { std.sys.Fs } fails { Fault } {
+    let stuck: Set<str> = Set.new<str>()
     for path in plan.stale {
         let folder = holder_of(path)
-        while !folder.is_empty() && !plan.needed.contains(folder) && (std.sys.Fs.resolve(on_disk(place, folder)) ?? "") == on_disk(place, folder) {
+        while !folder.is_empty() && !plan.needed.contains(folder) && !stuck.contains(folder) {
             let is_there = kind_at(on_disk(place, folder)) catch { std.sys.IoError { kind, .. } => fail fault(place, folder, "this folder cannot be used", kind) }
-            if is_there is .Some(_) && !remove_empty(place, folder, mut messages) { break }
+            if is_there is .Some(_) {
+                if (std.sys.Fs.resolve(on_disk(place, folder)) ?? "") != on_disk(place, folder) { break }
+                let is_removed = remove_empty(place, folder) catch { std.sys.IoError { kind, .. } => {
+                    messages.push(bloodbinder.Message { level: .Warning, file: shown(place, folder), line: 0,
+                        text: "this folder held pages that are gone, and it cannot be removed: ${kind.message()}. The next build tries again, unless you delete it" })
+                    left.push(Entry { path: path.clone(), hashes: [] })
+                    let _ = stuck.insert(folder.clone())
+                    false
+                } }
+                if !is_removed { break }
+            }
             folder = holder_of(folder)
             let _ = touched.insert(folder.clone())
         }
@@ -283,22 +296,14 @@ priv fn drop_folders(place: Place, plan: Plan, mut touched: Set<str>, mut messag
 }
 
 /// Whether the folder was empty and is removed.
-priv fn remove_empty(place: Place, folder: str, mut messages: Vec<bloodbinder.Message>) -> bool needs { std.sys.Fs } {
+priv fn remove_empty(place: Place, folder: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     let path = on_disk(place, folder)
-    try {
-        if !(kind_at(path)? is .Some(.Dir)) { return false }
-        let listing = std.sys.Fs.list_lossless(path)?
-        if !listing.entries.is_empty() || !listing.invalid.is_empty() { return false }
-        std.sys.Fs.remove(path)?
-        true
-    } catch {
-        // Somebody put a file into it just now.
-        std.sys.IoError { kind: .NotEmpty, .. } => false,
-        std.sys.IoError { kind, .. } => {
-            messages.push(bloodbinder.Message { level: .Warning, file: shown(place, folder), line: 0, text: "this folder held pages that are gone, and it cannot be removed: ${kind.message()}" })
-            false
-        },
-    }
+    if !(kind_at(path)? is .Some(.Dir)) { return false }
+    let listing = std.sys.Fs.list_lossless(path)?
+    if !listing.entries.is_empty() || !listing.invalid.is_empty() { return false }
+    // Somebody can put a file into it just now.
+    std.sys.Fs.remove(path) catch { std.sys.IoError { kind: .NotEmpty, .. } => return false, e => fail e }
+    true
 }
 
 /// Returns when the names in the folders `touched` are on the disk.

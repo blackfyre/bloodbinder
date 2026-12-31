@@ -10,14 +10,15 @@ pub fn built_in_templates() -> Vec<Source> {
     for f in built_in.look() {
         if !f.path.starts_with(TEMPLATES) { continue }
         let name = f.path[TEMPLATES.len()..].clone()
-        if name == "section.html" { out.push(Source { name: "home.html", file: "built-in/home.html", text: f.text.clone() }) }
-        out.push(Source { name: name.clone(), file: "built-in/$name", text: f.text.clone() })
+        if name == "section.html" { out.push(Source { name: "home.html", file: "built-in/${f.path}", text: f.text.clone() }) }
+        out.push(Source { name: name.clone(), file: "built-in/${f.path}", text: f.text.clone() })
     }
     out.sort_by { (a: Source, b: Source) -> Ordering => a.name.cmp(b.name) }
     out
 }
 
-priv fn is_built_in(name: str) -> bool {
-    for s in built_in_templates() { if s.name == name { return true } }
-    false
+/// The file of the built-in template of this name.
+priv fn built_in_file(name: str) -> Option<str> {
+    for s in built_in_templates() { if s.name == name { return .Some(s.file.clone()) } }
+    .None
 }

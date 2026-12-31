@@ -5,9 +5,9 @@ test "the version line names the program and its version" {
 }
 
 /// What the program writes to the output and to the error output.
-priv fn told(args: [str]) -> (str, str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+priv fn told(args: [str]) -> (str, str) needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } fails { std.Malformed } {
     provide { std.sys.Stdio.Capture } {
-        let _ = run(args)?
+        let _ = run(args)
         (std.sys.Stdio.CaptureControl.stdout_text()?, std.sys.Stdio.CaptureControl.stderr_text()?)
     }
 }
@@ -21,7 +21,7 @@ test "no sign that could change the terminal is written to it" {
         assert one_line("a${sign}b") == "a${code}b" && shown("a${sign}b") == "\"a${code}b\""
         let m = Message { level: .Warning, file: "x${sign}.md", line: 2, text: "it is ${sign}" }
         assert m.line_of_text() == "\"x${code}.md\":2: warning: it is $code"
-        provide { std.sys.MemFs } {
+        provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
             std.sys.Fs.make_dir_all("/s")?
             std.sys.Fs.write("/s/x${sign}y.md", std.bytes.of_str("# A"))?
             std.sys.Fs.write("/s/b.md", std.bytes.of_str("---\nurl: \"/b${sign}/\"\n---\n"))?
@@ -31,16 +31,16 @@ test "no sign that could change the terminal is written to it" {
                 for line in "$out$errors".split("\n") { assert one_line(line) == line }
                 assert !(out.is_empty() && errors.is_empty())
             }
+            // The folder of the summary, and mistakes in the command.
+            std.sys.Fs.write("/s/b.md", std.bytes.of_str("---\ntitle: B\n---\n"))?
+            let commands: Vec<Vec<str>> = [["build", "/s", "--out", "/o$sign"], ["build", "/s", "-$sign"], ["x$sign"]]
+            for args in commands {
+                let (out, errors) = told(args)?
+                for line in "$out$errors".split("\n") { assert one_line(line) == line }
+                assert "$out$errors".contains(code)
+            }
         }
     }
     // Everything beside them stays as it is.
     for text in ["", "Első é \u{A0}\u{A9} \u{200D}\u{2027}\u{202F}\u{2065}\u{206A} \u{1F600} \u{61B} \\ \""] { assert one_line(text) == text && shown(text) == text }
-}
-
-test "a mistake in the command shows how to use it" {
-    provide { std.sys.MemFs } {
-        let (out, errors) = told(["explain"])?
-        assert out.is_empty() && errors == "usage: bloodbinder explain FILE [--source FOLDER]\n       bloodbinder version\n"
-        assert told(["version"])?.0 == "bloodbinder 0.0.0\n"
-    }
 }

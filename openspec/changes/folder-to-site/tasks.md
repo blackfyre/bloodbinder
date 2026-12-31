@@ -52,14 +52,12 @@ depends on highlighting because it decides whether the plan holds (design, decis
 - [x] 6.1 Write the built-in templates and style, with a sign for marked lines of code that also shows on an empty line; verify in a browser at 320 and 1280 pixels, in both schemes, without scripts, and with an accessibility checker that becomes part of the checks
 - [x] 6.2 Turn built-in files into Blood source with a script; verify that the checks fail when the result is out of date
 - [x] 6.3 Write output in one step with the list of own files; verify the scenarios for failed builds, foreign files and removed pages
-- [ ] 6.4 Connect the commands `build`, `explain`, `licences` and `version`; verify exit codes, `--strict`, `--clock` and two builds with the same bytes; remove `blood-lint.json`, which allows functions that no command uses yet
+- [x] 6.4 Connect the commands `build`, `explain`, `licences` and `version`; verify exit codes, `--strict`, `--clock` and two builds with the same bytes; remove `blood-lint.json`, which allows functions that no command uses yet
 
 ## 7. Try it
 
 - [ ] 7.1 Write the documentation site in `docs/site`: quick start, content, Markdown, highlighting with an own grammar, templates, configuration, what works and what does not yet; verify with a strict build in the checks
-- [ ] 7.2 Build the static program and the container image with one script that also writes checksums; verify both in bare Debian 13 and Alpine images, and that files written by the container image belong to the user who started it
-  - Done: `tools/release.sh`, a list of parts, and checks of program and image with `version` and `explain`. Missing until 6.4: `build` in both, and who owns the files
-    that the image writes. The check is written; `docs/releases.md` says which word to add
+- [x] 7.2 Build the static program and the container image with one script that also writes checksums; verify both in bare Debian 13 and Alpine images, and that files written by the container image belong to the user who started it
 - [ ] 7.3 Run the quick start from the text of its page in a bare image; verify that a changed option makes it fail
 - [ ] 7.4 Measure build time and memory for the documentation site and for 1,000 generated pages; verify by recording the numbers and the machine in `docs/measurements.md`
 - [ ] 7.5 Extend `tools/try-blood.sh` to build the documentation site with both versions and compare; verify with a change that alters one page

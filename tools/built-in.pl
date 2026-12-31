@@ -1,6 +1,6 @@
 #!/usr/bin/perl
 # Turns the files that are part of the program into Blood source, because Blood 0.0.28 has no way to embed a file:
-#   tools/built-in.pl           writes src/built_in/*.blood; run it after an edit in packages/grammars or built-in, and commit the result
+#   tools/built-in.pl           writes src/built_in/*.blood; run it after an edit in packages/grammars, licences or built-in, and commit the result
 #   tools/built-in.pl --check   writes nothing, and fails when the result is out of date
 # A folder as the last argument is another copy of the project. src/built_in.blood hands the content to the program.
 use strict;
@@ -55,6 +55,16 @@ while (<$list>) {
 }
 my @notices = sort keys %languages;
 
+my @licences;
+open my $titles, '<', 'licences/list.tsv' or die "error: licences/list.tsv: $!\n";
+<$titles>;
+while (<$titles>) {
+    chomp;
+    my ($file, $title, $delivered) = split /\t/;
+    die "error: licences/list.tsv:$.: expected a file, a title and a delivered file\n" unless defined $delivered;
+    push @licences, [$title, $file];
+}
+
 my @look;
 find({ no_chdir => 1, wanted => sub {
     return if -d $_ && !-l $_;
@@ -66,11 +76,32 @@ find({ no_chdir => 1, wanted => sub {
     push @look, $path;
 } }, 'built-in');
 
+# What the program has to know of a grammar before it reads it, see `Listed` in packages/highlight: name, aliases, file names, priority, imports and uses.
+# A test compares this with what the program reads from the file. Lists are joined with line breaks.
+sub listed {
+    my ($path) = @_;
+    my $text = text_of("packages/grammars/$path");
+    (my $plain = $text) =~ s/<!--.*?-->//gs;
+    my $decoded = sub { map { my $t = $_; $t =~ s/^\s+|\s+$//g; $t =~ s/&lt;/</g; $t =~ s/&gt;/>/g; $t =~ s/&quot;/"/g; $t =~ s/&amp;/&/g; $t } @_ };
+    my ($config) = $plain =~ m{<config>(.*?)</config>}s or die "error: packages/grammars/$path: expected <config>\n";
+    my $all = sub { my ($tag) = @_; $decoded->($config =~ m{<$tag>(.*?)</$tag>}gs) };
+    my %uses = map { $_ => 1 } $all->('delegate'), $decoded->($plain =~ /<using\s+lexer="([^"]*)"/g);
+    my ($name) = $all->('name');
+    my ($priority) = $all->('priority');
+    $priority = 1 unless $priority;
+    my @imports = $decoded->($plain =~ /<import\s+lexer="([^"]*)"/g);
+    my $list = sub { raw(join "\n", @_) };
+    return join ', ', raw($path), raw($name), $list->($all->('alias')), $list->($all->('filename')), sprintf('%s', $priority =~ /\./ ? $priority : "$priority.0"),
+        $list->(@imports), $list->(sort keys %uses), raw($text);
+}
+
 my %made = (
-    'grammars.blood' => source('packages/grammars', 'The path of each grammar in `packages/grammars`, and its text.', 'GRAMMARS', '(str, str)',
-        map { '(' . raw($_) . ', ' . raw(text_of("packages/grammars/$_")) . ')' } sort @grammars),
+    'grammars.blood' => source('packages/grammars', 'For each grammar in `packages/grammars` its path, what `highlight.Listed` has of it, and its text.', 'GRAMMARS', '(str, str, str, str, f64, str, str, str)',
+        map { '(' . listed($_) . ')' } sort @grammars),
     'notices.blood' => source('packages/grammars', 'The name of each notice, the languages whose grammars need it, and its text.', 'NOTICES', '(str, str, str)',
         map { '(' . raw($_) . ', ' . raw(join ', ', @{ $languages{$_} }) . ', ' . raw(text_of("packages/grammars/notices/$_.txt")) . ')' } @notices),
+    'licences.blood' => source('LICENSE and licences', 'The title and the text of each licence that does not come from a grammar.', 'LICENCES', '(str, str)',
+        map { '(' . raw($_->[0]) . ', ' . raw(text_of($_->[1])) . ')' } @licences),
     'look.blood' => source('built-in', 'The path of each file in `built-in`, and its text.', 'LOOK', '(str, str)',
         map { '(' . raw($_) . ', ' . raw(text_of("built-in/$_")) . ')' } sort @look),
 );
@@ -94,5 +125,5 @@ for my $path (glob "$target/*") {
     print "error: $path: tools/built-in.pl does not make this file; expected code in src/built_in.blood\n";
     $bad = 1;
 }
-print scalar(@grammars), ' grammars, ', scalar(@notices), ' notices, ', scalar(@look), " files of the look\n" unless $bad;
+print scalar(@grammars), ' grammars, ', scalar(@notices), ' notices, ', scalar(@licences), ' licences, ', scalar(@look), " files of the look\n" unless $bad;
 exit $bad;

@@ -1,4 +1,4 @@
-/// The files that are part of the program. `tools/built-in.pl` makes the constants in `src/built_in/` from `packages/grammars` and `built-in`.
+/// The files that are part of the program. `tools/built-in.pl` makes the constants in `src/built_in/` from `packages/grammars`, `licences` and `built-in`.
 namespace built_in
 
 /// A file of the look. `path` is relative to the folder `built-in`, such as `templates/page.html`.
@@ -7,10 +7,20 @@ pub struct File { pub path: str, pub text: str }
 /// A text that has to go with every copy of the program, and the languages whose grammars need it.
 pub struct Notice { pub name: str, pub languages: str, pub text: str }
 
-/// The grammars that are shipped, for `colours.load`.
-pub fn grammars() -> Vec<highlight.Source> { [highlight.Source { file: g.0.clone(), text: g.1.clone() } for g in GRAMMARS] }
+/// The grammars that are shipped, for `colours.load`. None is read here.
+pub fn grammars() -> Vec<highlight.Listed> {
+    [highlight.Listed {
+        file: g.0.clone(), name: g.1.clone(), aliases: words(g.2), files: words(g.3), priority: g.4, imports: words(g.5), uses: words(g.6), text: g.7.clone(),
+    } for g in GRAMMARS]
+}
+
+/// The lines of a text; none for an empty text.
+priv fn words(list: str) -> Vec<str> { if list.is_empty() { [] } else { list.split("\n") } }
 
 pub fn notices() -> Vec<Notice> { [Notice { name: n.0.clone(), languages: n.1.clone(), text: n.2.clone() } for n in NOTICES] }
+
+/// The title and the text of our own licence, and of those of the code that a build puts into the program.
+pub fn licences() -> Vec<(str, str)> { LICENCES.to_vec() }
 
 /// The templates and the style of the built-in look.
 pub fn look() -> Vec<File> { [File { path: f.0.clone(), text: f.1.clone() } for f in LOOK] }

@@ -64,6 +64,11 @@ priv fn is_language(code: str) -> bool {
 
 priv const BASE_URL_FORM: str = "an address such as https://example.org/ or https://example.org/docs/, without `?` and `#`"
 
+/// What is wrong with the value of `--base-url`, if anything is.
+pub fn base_url_fault(text: str) -> Option<str> {
+    if base_url_of(text) is .Some(_) { .None } else { .Some("the option --base-url is ${std.text.fmt_quoted(text)}; expected $BASE_URL_FORM") }
+}
+
 /// The base address with a slash at the end, or nothing when it is none.
 priv fn base_url_of(text: str) -> Option<str> {
     let small = std.text.ascii_lower_str(text)

@@ -1,5 +1,14 @@
 /// What an address may start with, for pages and for templates.
 namespace bloodbinder
 
+/// Git keeps a repository here when the output folder is a checkout of the branch that is published. It is no part of a site.
+pub const REPOSITORY: str = ".git"
+
+/// Whether a file at this address would be in that repository. Some disks take capitals for small letters.
+pub fn is_in_repository(address: str) -> bool {
+    let small = std.text.ascii_lower_str(address)
+    small == "/$REPOSITORY" || small.starts_with("/$REPOSITORY/")
+}
+
 /// The schemes that cannot run a script. An address without a scheme is inside the site or on the same kind of connection.
 pub const SCHEMES: [str; 12] = ["http", "https", "mailto", "tel", "sms", "ftp", "geo", "xmpp", "irc", "ircs", "matrix", "magnet"]

@@ -1,4 +1,4 @@
-/// Code blocks as data, and the HTML for them until templates write it.
+/// Code blocks as data. Templates write the HTML for them.
 namespace markdown
 
 /// Code without colours: each line is one token without a class.
@@ -14,14 +14,14 @@ priv fn lines_of_code(source: str) -> Vec<Vec<pages.Token>> {
 }
 
 /// Gives the code of a page its colours. Whatever the grammar does, the text and the lines stay the same.
-priv fn colour(mut content: pages.Content, file: str, library: highlight.Library, mut messages: Vec<bloodbinder.Message>) {
+priv fn colour(mut content: pages.Content, file: str, mut library: highlight.Library, mut messages: Vec<bloodbinder.Message>) {
     let parts: Vec<pages.Part> = []
     let before = std.mem.take(mut content.parts)
     for part in move before {
         match move part {
             .Html { html } => parts.push(.Html { html }),
             .Code { block } => {
-                let found = library.highlight(block.language, block.source)
+                let found = library.load_and_highlight(block.language, block.source)
                 if found.warning is .Some(w) { messages.push(bloodbinder.Message { level: .Warning, file: file.clone(), line: block.line, text: colour_warning(library, w) }) }
                 block.lines = [tokens_of(line) for line in found.lines]
                 parts.push(.Code { block })
@@ -127,37 +127,7 @@ priv fn read_info(info: str) -> (str, Vec<pages.Attribute>, str) {
     (language, [], rest)
 }
 
-/// The HTML of a page. Code blocks are written with one element for each line.
-pub fn html_of(content: pages.Content) -> str {
-    let out = ""
-    for part in content.parts {
-        match part { .Html { html } => out.push(html), .Code { block } => out.push(code_html(block)) }
-    }
-    out
-}
-
-/// The keyboard can reach the `<pre>`, so that it can scroll a long line. A marked line is a `<strong>`: a browser shows it in bold without a style sheet, and a copy holds only the code.
-pub fn code_html(b: pages.CodeBlock) -> str {
-    let classes: Vec<str> = ["code"]
-    for c in b.classes { classes.push(c.clone()) }
-    let out = "<div${tag_attributes(b.id, classes, b.html_attributes)}>"
-    for a in b.attributes { if a.name == "file" { out.push("<p class=\"code-file\">${escaped(a.value)}</p>") } }
-    let language = if b.language.is_empty() { "" } else { " class=\"language-${escaped(b.language)}\"" }
-    out.push("<pre tabindex=\"0\"><code$language>")
-    let next: u64 = 0
-    for i in 0..b.lines.len() {
-        let is_marked = next < b.marks.len() && b.marks[next] == i + 1
-        if is_marked { next += 1 }
-        out.push(if is_marked { "<strong class=\"line marked\">" } else { "<span class=\"line\">" })
-        for token in b.lines[i] {
-            if token.class.is_empty() { out.push(escaped(token.text)) } else { out.push("<span class=\"${escaped(token.class)}\">${escaped(token.text)}</span>") }
-        }
-        out.push(if is_marked { "</strong>" } else { "</span>" })
-    }
-    out.push("</code></pre></div>")
-    out
-}
-
+/// The id, the classes and the other attributes of a tag, with a space before each.
 priv fn tag_attributes(id: str, classes: [str], others: [pages.Attribute]) -> str {
     let out = ""
     if !id.is_empty() { out.push(" id=\"${escaped(id)}\"") }

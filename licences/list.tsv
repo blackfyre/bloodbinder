@@ -1,0 +1,6 @@
+file	title	delivered
+LICENSE	Bloodbinder	-
+licences/blood.txt	Blood: the compiler, its library and packages	/opt/blood/LICENSE
+licences/blood-third-party.md	Blood: works of others in its library and packages	/opt/blood/THIRD-PARTY-NOTICES.md
+licences/unicode.txt	Unicode data in the library of Blood	/opt/blood/UNICODE-LICENSE.txt
+licences/musl.txt	musl: the C library in the released program	/usr/share/doc/musl-dev/copyright
