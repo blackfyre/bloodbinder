@@ -29,7 +29,7 @@ Package {
             name: "highlight"
             source: .Git {
                 url: "https://github.com/blackfyre/bloodbinder.git"
-                rev: "a2ef53c676765e58c61bbeb53f4d290119fb69f0"
+                rev: "f0f3f6c12f78e951ce5a0b21517cbc3a66c4ef7e"
                 path: "packages/highlight"
             }
             caps: []
