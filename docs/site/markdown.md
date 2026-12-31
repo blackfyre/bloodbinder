@@ -160,7 +160,8 @@ Each line is an element of its own, whatever the language is:
   [This page](https://github.com/blackfyre/bloodbinder/blob/main/packages/grammars/README.md) lists the languages that come with the program. A file in the
   folder `grammars` [adds or replaces one](content.md#grammars).
 - **Without a language, or with `text`,** code has no colours.
-- **A marked line** is a `<strong>`, so it is bold also where colours cannot be seen. Copying takes only the code.
+- **A marked line** is a `<strong>`, so it is bold also where colours cannot be seen. An empty one shows nothing until a style sheet
+  gives `.marked` a sign of its own. Copying takes only the code.
 - **A line in `mark` that does not exist** gives a warning, and so does anything that is no line. The other lines are marked.
 - **Code that a grammar cannot get through** within a fixed limit of work is shown without colours, with a warning that names the grammar. No text is lost.
 
