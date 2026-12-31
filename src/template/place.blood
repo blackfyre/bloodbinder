@@ -64,6 +64,9 @@ priv const WORDS: [str; 6] = ["title", "textarea", "xmp", "iframe", "noembed", "
 priv const ADDRESSES: [str; 18] = ["href", "src", "action", "formaction", "xlink:href", "data", "poster", "cite", "background", "longdesc", "manifest", "ping",
     "codebase", "icon", "to", "from", "by", "values"]
 
+/// Bytes of a list of addresses, in the attribute `values`. All of it is read again for each value.
+priv const MAX_LIST: u64 = 20_000
+
 /// How an address may start. An address without any of these is inside the site or on the same kind of connection.
 priv const SCHEMES: [str; 12] = ["http", "https", "mailto", "tel", "sms", "ftp", "geo", "xmpp", "irc", "ircs", "matrix", "magnet"]
 
@@ -263,15 +266,17 @@ priv fn write_in_attribute(mut p: Page, t: str, form: Option<Form>, spot: Spot) 
         .Address => {
             if p.settled { put(mut p, escaped(t), spot); return .None }
             let is_list = p.attribute == "values"
-            let before = p.out[(if is_list { last_part(p) } else { p.start })..].clone()
+            if is_list && p.out.len() - p.start > MAX_LIST { fail Fault { line, text: "this value is $place, which is longer than $MAX_LIST bytes already; expected a shorter list, or the filter `raw`" } }
+            let before = p.out[p.start..].clone()
             // An entity could stand for a letter of `javascript:`. Our own ones stand for characters of earlier values.
-            if starts_with_entity(without_own_entities(before)) { fail Fault { line, text: "this value is $place after an entity at the start of an address; expected the address without entities before the value" } }
+            let foreign = without_own_entities(before)
+            if starts_with_entity(foreign) || (is_list && foreign.contains("&")) { fail Fault { line, text: "this value is $place after an entity at the start of an address; expected the address without entities before the value" } }
             before = unescaped(before)
-            if scheme_of(before) is .Some(s) && !contains_name(SCHEMES, s) { fail Fault { line, text: "this value is $place in an address that starts with `${bloodbinder.shown(s)}:`; expected an address that starts with ${allowed_schemes()}, or the filter `raw`" } }
-            if is_settled(before) {
-                p.settled = !is_list
-                if !is_list { put(mut p, escaped(t), spot); return .None }
+            let earlier: Vec<str> = if is_list { before.split(";") } else { [before.clone()] }
+            for part in earlier {
+                if scheme_of(part) is .Some(s) && !contains_name(SCHEMES, s) { fail Fault { line, text: "this value is $place in an address that starts with `${bloodbinder.shown(s)}:`; expected an address that starts with ${allowed_schemes()}, or the filter `raw`" } }
             }
+            if !is_list && is_settled(before) { p.settled = true; put(mut p, escaped(t), spot); return .None }
             before.push(t)
             let parts: Vec<str> = if is_list { before.split(";") } else { [before.clone()] }
             for part in parts {
@@ -309,20 +314,6 @@ priv fn since(p: Page, spot: Spot, files: [Template]) -> str {
 /// Safe between tags and in an attribute with quotation marks of either kind.
 priv fn escaped(t: str) -> str {
     t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&#34;").replace("'", "&#39;")
-}
-
-/// Where the last item of a list with semicolons starts. The semicolon of our own entities is none of them.
-priv fn last_part(p: Page) -> u64 {
-    let i = p.out.len()
-    while i > p.start {
-        if p.out.byte(i - 1) == ';' {
-            let is_own = false
-            for e in ["&amp;", "&lt;", "&gt;", "&#34;", "&#39;"] { if ends_with(p, i, e) { is_own = true } }
-            if !is_own { return i }
-        }
-        i -= 1
-    }
-    p.start
 }
 
 /// Whether nothing that follows can change the scheme: one of `/ ? # :` was there, or more letters than any scheme has that does something.

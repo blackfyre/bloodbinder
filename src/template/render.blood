@@ -427,8 +427,11 @@ priv fn find_chain(t: Templates, data: [Entry], mut run: Run, start: Expr, steps
                 let warnings: Vec<str> = []
                 if found is .Here(v) {
                     let result = filtered(name, v.clone(), values, at, mut warnings)?
-                    let size: u64 = 0
-                    measure(result, 0, mut size, at)?
+                    // These only return what was there, which can be data of the caller of any size.
+                    if name != "reverse" && name != "first" && name != "last" {
+                        let size: u64 = 0
+                        measure(result, 0, mut size, at)?
+                    }
                     charge(mut run, result, at)?
                     found = .Here(result)
                 }

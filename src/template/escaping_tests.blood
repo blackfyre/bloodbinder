@@ -192,6 +192,8 @@ test "an address of several values" {
     assert with_value("<a href=\"/?q={{ v | urlencode }}&amp;u=1\">", text("News: a & b")) == "<a href=\"/?q=News%3A%20a%20%26%20b&amp;u=1\">"
     for written in ["<animate values=\"{{ v }}\">", "<animate values=\"#a;{{ v }}\">"] { assert with_value(written, text("#;javascript:alert(1)")).ends_with("#\">") }
     assert with_value("<animate values=\"0;{{ v }}\">", whole(1)) == "<animate values=\"0;1\">"
+    assert with_value("<animate values=\"javascript&colon;{{ v }}\">", text("alert(1)")).contains("after an entity")
+    assert with_value("<animate values=\"${std.text.repeat("1;", 11_000)}{{ v }}\">", text("1")).starts_with("page.html:1: error: this value is in the attribute `values`, which is longer than 20000 bytes")
     assert with_value("<animate values=\"javascript:{{ v }}\">", text("a")).contains("in an address that starts with `javascript:`")
     assert with_value("<a href=\"{% for i in [1, 2, 3] %}{{ v }}{% endfor %}{{ \":\" }}\">", text("java")).ends_with("javajavajava#\">")
     // Many values in one address take time in proportion to their number.

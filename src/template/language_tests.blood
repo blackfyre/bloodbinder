@@ -345,4 +345,5 @@ test "a large site is no mistake" {
     // The next page, from a list that is larger than a template could make.
     let got = shown_page([("page.html", "{% for p in site.pages %}{% if loop.index == 4999 %}{{ site.pages[loop.index].title }}{% endif %}{% if site.pages[0].title == p.title %}{{ loop.index }} {% endif %}{% endfor %}")], site)
     assert got == "1 t4999"
+    assert shown_page([("page.html", "{% for p in site.pages | reverse %}{% if loop.first %}{{ p.title }}{% endif %}{% endfor %}")], site) == "t4999"
 }
