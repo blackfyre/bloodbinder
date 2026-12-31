@@ -70,7 +70,7 @@ test "each example in the documentation" {
             expect(got.trim() == b.source.trim(), "line ${b.line}\n gave $got\n expected ${b.source}")
             own = []
         }
-        assert examples == 9 && own.is_empty()
+        assert examples == 10 && own.is_empty()
         // The command, which runs in the folder of the site.
         for i in 0..blocks.len() {
             if blocks[i].language != "sh" { continue }
