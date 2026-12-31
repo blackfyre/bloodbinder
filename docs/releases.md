@@ -36,12 +36,12 @@ A command that the program's help names and the check does not try is an error. 
 ## Running the image
 
 ```sh
-podman load -i bloodbinder-linux-x86_64-image.tar   # or: docker load -i
+podman load -i bloodbinder-linux-x86_64-image.tar
 podman run --rm -v "$PWD:/site" localhost/bloodbinder:VERSION build
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/site" localhost/bloodbinder:VERSION build
 ```
 
-The site is in `/site`. Podman without root maps root in the container to the user who started it, so the image names no other user. Docker
+With Docker, load the file with `docker load -i`. The site is in `/site`. Podman without root maps root in the container to the user who started it, so the image names no other user. Docker
 does not do that by default and needs `--user`. On a system with SELinux, add `:Z` to the folder, or `--security-opt label=disable`.
 
 ## The list of parts
@@ -75,9 +75,11 @@ difference, it fails.
 ## Publishing a release
 
 The workflows `release` and `pages` have never run. [What can fail](#what-can-fail) names what to look for. The commands need `gh`, logged in as an
-administrator of the repository, and use these names:
+administrator of the repository. GitHub can ask for the right to edit workflows when a release belongs to a commit whose workflows are not those of `main`, so
+the first command adds it. The others set names that the steps use:
 
 ```sh
+gh auth refresh -h github.com -s workflow
 export GH_REPO=blackfyre/bloodbinder
 version=0.1.0
 ```
@@ -125,11 +127,12 @@ version=0.1.0
    gh run list -w check.yml -b main -L 1
    ```
 
-4. Start the workflow `release`. It runs all checks, builds the program again to compare, and makes a draft that only maintainers see:
+4. Start the workflow `release`. It runs all checks, builds the program again to compare, and makes a draft that only maintainers see. Merge nothing until the draft
+   is there. The second command shows the number of the run, which has to be a new one:
 
    ```sh
    gh workflow run release.yml --ref main
-   gh run list -w release.yml -L 1          # shows the number of the run
+   gh run list -w release.yml -L 1
    gh run watch NUMBER --exit-status
    ```
 
@@ -155,10 +158,11 @@ version=0.1.0
    gh release edit "v$version" --draft=false --latest
    ```
 
-8. Wait for the documentation:
+8. Wait for the documentation. Repeat the first command until it shows a run, whose number the second one needs. The last one can still get the old page for about
+   ten minutes, because GitHub's servers keep pages for that time:
 
    ```sh
-   gh run list -w pages.yml -L 1            # shows the number of the run
+   gh run list -w pages.yml -b "v$version" -L 1
    gh run watch NUMBER --exit-status
    curl -fsS https://blackfyre.github.io/bloodbinder/status/ | grep -F "$version"
    ```
@@ -187,7 +191,9 @@ version=0.1.0
 | The version is 0.0.0, or has a tag already | The step "Read the version" fails and says so | Set the version in a pull request |
 | A check fails, or the build is not repeatable | The step "Run the checks" or "Build it again and compare" fails. No draft is there | Correct it on `main` and start again. After a fault of the network, `gh run rerun NUMBER` is enough |
 | There is a draft or a release of this version | The step "Make the draft" fails and says so | Remove the draft, see below |
+| A workflow was changed on `main` while `release` ran | The step "Make the draft" fails with 403 or 404: the token of a workflow may not make a release for such a commit | Start a new run on `main`. Repeating the old one does not help |
 | An upload to the draft ends early | The step "Make the draft" fails, and the draft may be there with fewer files | Remove the draft and start again |
+| `gh release edit` answers 404 or 403 for a release that is there | The commit of the release has other workflows than `main`, and `gh` may not edit workflows | `gh auth refresh -h github.com -s workflow` |
 | The text was not replaced | The release says that its text is missing | Step 6 also works after the release is published |
 | The release is published as a pre-release, or not as the newest | `pages` does not start, or the address in the quick start gives 404 or an older version | `gh release edit "v$version" --prerelease=false --latest` |
 | Pages is not switched on | The job `publish` fails. The release is there and complete | Set it, then `gh run rerun NUMBER --failed` |
