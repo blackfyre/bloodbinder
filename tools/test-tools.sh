@@ -5,7 +5,7 @@
 # shellcheck disable=SC2059,SC2329 # the text to print holds the line breaks; functions are called by name
 set -eu
 # Each group with the number of its cases, written down so that a case that never ran is noticed.
-groups='sources:22 build:6 highlight:11 text:6 built_in:16 release:19 look:9 trial:23'
+groups='sources:25 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:7 trial:23'
 names=$(for group in $groups; do printf '%s ' "${group%:*}"; done)
 [ "${1:-}" != --list ] || { echo "$names"; exit 0; }
 # shellcheck disable=SC2086 # one word per group
@@ -70,6 +70,9 @@ runs sources && {
   mistake workflow "job 'check': expected needs: [parts, cases]" "sed -i 's/needs: .*/needs: [parts]/' .github/workflows/check.yml"
   mistake workflow "job 'check': expected if: always()" "sed -i '/if: always()/d' .github/workflows/check.yml"
   mistake workflow 'continue-on-error' "sed -i 's/fail-fast: false/&\n    continue-on-error: true/' .github/workflows/check.yml"
+  mistake workflow 'expected only the right to read' "sed -i 's/contents: read/contents: write/' .github/workflows/check.yml"
+  mistake workflow 'expected no rights, secrets or cache in a job' "sed -i 's/fail-fast: false/&\n    permissions: write-all/' .github/workflows/check.yml"
+  mistake workflow 'expected no pull_request_target' "sed -i 's/^  pull_request:/  pull_request_target:/' .github/workflows/check.yml"
 } > "$work/sources.out" &
 runs build && {
   mistake check 'type_mismatch' "echo 'pub const WRONG: str = 1' >> src/main.blood"
@@ -169,9 +172,11 @@ runs release && {
   expect 'a program for newer processors is built' 0 'ok: built' env BLOODBINDER_ROOT="$copy" "$root/dev" blood build --release --target x86_64-unknown-linux-musl -o changed/bloodbinder-linux-x86_64
   expect 'release notices a program for newer processors' 1 'FAIL  expected a program for generic x86-64' tried
 } > "$work/release.out" &
-runs look && {
+runs spikes && {
   mistake spikes 'FAIL  theme does not build' "echo 'nonsense' >> spikes/theme/main.blood"
   mistake spikes 'FAIL  a table goes through its hook' "sed -i 's/scroll/other/' spikes/markdown/hooks/table.html"
+} > "$work/spikes.out" &
+runs look && {
   # As a Blood release that is tried could leave the copy.
   copy="$work/links"; fresh "$copy"
   mkdir "$work/elsewhere-look"; echo x > "$work/elsewhere-look/mine"

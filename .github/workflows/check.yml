@@ -27,8 +27,8 @@ jobs:
           - pins workflow imports grammars built_in openspec check test lint licences command
           - addresses
           - chroma commonmark random example
-          - look release
-          - spikes
+          - look
+          - release spikes
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,7 +53,7 @@ jobs:
           - sources build
           - highlight
           - text
-          - built_in
+          - built_in spikes
           - release
           - look trial
     steps:

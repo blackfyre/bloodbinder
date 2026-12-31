@@ -8,14 +8,19 @@ use warnings;
 my ($file, $parts, $groups) = @ARGV;
 open my $in, '<', $file or die "error: cannot read $file: $!\n";
 my (%text, @jobs, $inside, @errors);
+my $head = '';
 while (my $line = <$in>) {
   next if $line =~ /^\s*(#|$)/;
   push @errors, "line $.: expected no continue-on-error, with which a job that failed counts as passed" if $line =~ /continue-on-error/;
-  if ($line =~ /^\S/) { $inside = $line =~ /^jobs:/; next }
-  next unless $inside;
+  push @errors, "line $.: expected no pull_request_target, which gives a stranger's pull request more rights" if $line =~ /pull_request_target/;
+  $inside = $line =~ /^jobs:/ if $line =~ /^\S/;
+  if (!$inside) { $head .= $line; next }
+  push @errors, "line $.: expected no rights, secrets or cache in a job" if $line =~ /permissions|secrets|cache/;
   if ($line =~ /^  (\S+):\s*$/) { push @jobs, $1; next }
   $text{ $jobs[-1] } .= $line if @jobs;
 }
+
+push @errors, 'expected only the right to read, for all jobs' unless "$head\n" =~ /^permissions:\n  contents: read\n(?! )/m;
 
 my @others = grep { $_ ne 'check' } @jobs;
 my $last = $text{check} // '';

@@ -19,7 +19,7 @@ tools/check.sh          # all of these, and the tests with address checks, pins,
 ./dev sh tools/commonmark.sh  # the CommonMark examples; with numbers, the difference in each
 tools/look.sh           # the example site in a browser, with an accessibility checker; --pictures FOLDER for pictures
 tools/release.sh        # makes the files of a release in out/release; tools/check-release.sh checks them, see docs/releases.md
-tools/test-tools.sh     # shows that the checks can fail; run it after an edit in tools/
+tools/test-tools.sh     # shows that the checks can fail; run it after an edit in tools/; GROUP... for some
 tools/try-blood.sh      # tries the newest Blood release on a copy
 ```
 
