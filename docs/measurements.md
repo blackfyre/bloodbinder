@@ -44,7 +44,7 @@ varies, and the time of the processor says more.
 | 2000 made pages | nothing to do | 1.190 s | 1.103 to 1.531 s | 1.18 s | 136 MiB |
 | 2000 made pages | one page changed | 1.225 s | 1.177 to 1.801 s | 1.16 s | 136 MiB |
 
-The documentation site had 3 pages on that day, and is being extended. The output of 1,000 made pages has 1,023 files and 12.6 MiB.
+The documentation site had 3 files on that day, from which the program makes 4 pages, and is being extended. The output of 1,000 made pages has 1,023 files and 12.6 MiB.
 
 The same pages in one folder, at a load of 15:
 
