@@ -477,6 +477,34 @@ test "a folder that an earlier build wrote to stays out when a folder above it b
     }
 }
 
+test "content behind a link at the place of an old output folder stays content" {
+    for (link, folder) in [("public", "public"), ("web", "web/one")] {
+        provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+            build_into("/s/$folder")?
+            std.sys.Fs.rename("/s/$link", "/moved")?
+            put("/s/docs/one/b.md", "# B")?
+            std.sys.Fs.symlink("docs", "/s/$link")?
+            let r = read("/s", Options { output: "/www" })
+            assert r.messages.is_empty() && outline(r).contains(" /docs/one/b/ ") && outline(r).contains(" /$link/one/b/ ")
+        }
+    }
+}
+
+test "two lists for one folder are taken together" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        build_into("/s/web/one")?
+        build_into("/s/other/one")?
+        std.sys.Fs.write("/s/web/one/index.html", std.bytes.of_str("changed"))?
+        std.sys.Fs.remove("/s/other/one/x.txt")?
+        std.sys.Fs.rename("/s/web", "/away")?
+        std.sys.Fs.symlink("other", "/s/web")?
+        assert outline(read("/s", Options { output: "/www" })) == ONLY_A
+        // Another site, whose files only the second list knows.
+        assert output.write("/s", "/s/other/one", [output.File { address: "/new.txt", body: .Bytes(std.bytes.of_str("new")) }], false).messages.is_empty()
+        assert outline(read("/s", Options { output: "/www" })) == ONLY_A
+    }
+}
+
 test "a folder of an earlier build inside the output folder needs no word of its own" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
         build_into("/s/web/one")?
@@ -512,6 +540,31 @@ test "the theme file is never published and can be a link into an extension" {
             put("/s/bloodbinder.toml", "theme = '$theme'")?
             if target.is_empty() { put("/s/$theme", "")? } else { put("/s/$target", "")?; std.sys.Fs.symlink(target, "/s/$theme")? }
             assert outline(read("/s", Options { })) == "home / \"S\" /\n  page /a/ \"A\" a.md\n"
+        }
+    }
+}
+
+test "a theme file that is a link, in a linked folder or with a hidden name" {
+    for (link, target) in [("look/colours.txt", "base.txt"), ("look/colours.txt", "../extensions/e/c.txt")] {
+        provide { std.sys.MemFs } {
+            put("/s/a.md", "# A")?
+            put("/s/look/base.txt", "")?
+            put("/s/look/more.txt", "")?
+            put("/s/extensions/e/c.txt", "")?
+            put("/s/bloodbinder.toml", "theme = '$link'")?
+            std.sys.Fs.symlink(target, "/s/$link")?
+            std.sys.Fs.symlink("look", "/s/again")?
+            let r = read("/s", Options { })
+            assert r.messages.is_empty() && outline(r).contains("/again/more.txt") && !outline(r).contains("colours")
+        }
+    }
+    for (target, why) in [("public/c.txt", "into the output folder"), (".look/c.txt", "which is not published because")] {
+        provide { std.sys.MemFs } {
+            put("/s/a.md", "")?
+            put("/s/$target", "")?
+            put("/s/bloodbinder.toml", "theme = '.colours.txt'")?
+            std.sys.Fs.symlink(target, "/s/.colours.txt")?
+            assert lines(read("/s", Options { }).messages).contains(".colours.txt: error: this link leads to $target, $why")
         }
     }
 }

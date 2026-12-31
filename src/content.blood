@@ -83,6 +83,9 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
         if !source.output_real.is_empty() && is_inside(place, source.output_real) { continue }
         let known = w.clone()
         known.folder = inside(source, place)
+        // Behind a link there can also be a folder that no build wrote to.
+        if known.folder != w.folder && !output.holds_own(source.real, known) { continue }
+        if old.find_index({ o => o.folder == known.folder }) is .Some(i) { output.add_list(mut old[i], known); continue }
         old.push(move known)
         source.former.push(place)
     }
@@ -161,7 +164,17 @@ priv fn check_theme(mut source: Source, mut c: Configured, mut messages: Vec<blo
         let real = std.sys.Fs.resolve(on_disk(source, path)) ?? ""
         let is_file = try { std.sys.Fs.stat(real)?.kind is .File } catch { std.sys.IoError { .. } => false }
         ok = is_file && is_inside(real, source.real)
-        if ok { source.theme = path.clone(); source.theme_real = real }
+        if ok {
+            let name = std.path.file_name(path) ?? ""
+            let holder = std.sys.Fs.resolve(on_disk(source, std.path.parent(path) ?? "")) ?? source.real.clone()
+            source.theme_real = real
+            source.theme_entry = std.path.join(holder, name)
+            // The walk does not come to names with a dot at the start, so a link there is judged here.
+            let is_link = try { std.sys.Fs.stat(source.theme_entry)?.kind is .Symlink } catch { std.sys.IoError { .. } => false }
+            if is_link && path.split("/").find_index({ part => part.starts_with(".") }) is .Some(_) {
+                let _ = look_at(source, path, name, holder, true) catch { Fault { text, .. } => { messages.push(error(path, 0, text)); return } }
+            }
+        }
     }
     if !ok { messages.push(error(SETTINGS_FILE, c.theme_line, "`theme` is ${std.text.fmt_quoted(written)}; expected the path of a file inside the source folder")) }
     c.settings.theme = path

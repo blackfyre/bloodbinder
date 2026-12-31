@@ -95,8 +95,12 @@ Nothing in a folder that an earlier build of the same source folder wrote to SHA
 - **WHEN** a site was built into `web/one`, and then `web` was renamed to `other` and replaced by a link to it
 - **THEN** nothing from the old output is published below either name
 
+#### Scenario: Content at the place of such a folder
+- **WHEN** the folder `public` of an earlier build was replaced by a link to the folder `docs`, and `docs` holds nothing that a build wrote
+- **THEN** `docs` is read as content
+
 #### Scenario: A build that wrote nothing
-- **WHEN** a build into the folder `posts` failed before it wrote a file there
+- **WHEN** a build into the folder `posts` failed before it began to put files in their places
 - **THEN** `posts` is still read as content
 
 #### Scenario: Other files in such a folder

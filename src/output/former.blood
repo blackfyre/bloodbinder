@@ -42,6 +42,18 @@ priv fn unread(file: str, why: str, output: str) -> bloodbinder.Message {
         text: "the list of the files that a build wrote cannot be used: $why. Without it, an old output folder could be taken for content. Delete the list and the files that Bloodbinder wrote in $folder, and build again" }
 }
 
+/// Whether the folder still holds a file as a build wrote it.
+pub fn holds_own(source: str, w: Written) -> bool needs { std.sys.Fs } {
+    for f in w.files { if f.hashes.contains(hash_of(std.path.join(source, "${w.folder}/${f.path}")) ?? "") { return true } }
+    false
+}
+
+/// Two lists can lead to one folder when a folder above it became a link.
+pub fn add_list(mut w: Written, other: Written) {
+    w.files = joined(w.files, other.files)
+    w.list = "${w.list} and ${other.list}"
+}
+
 /// The first file in the folder, by path, that is not as a build wrote it. Names with a dot at the start are never content and do not count, and neither do the
 /// folders `except`, which are real paths. What cannot be read counts.
 pub fn first_other(source: str, w: Written, except: Vec<str>) -> Option<str> needs { std.sys.Fs } {
