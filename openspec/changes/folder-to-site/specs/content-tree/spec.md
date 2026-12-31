@@ -70,11 +70,21 @@ Lists SHALL order pages by `weight` when it is set, then by date with the newest
 - **THEN** the weighted page comes first, followed by the newer and the older page
 
 ### Requirement: Other files are copied
-Files SHALL be copied unchanged to the same path, except Markdown files, `bloodbinder.toml`, the theme file, and the folders `templates`, `grammars` and `extensions` of the source folder. Names that start with a dot SHALL be ignored.
+Files SHALL be copied unchanged to the same path, except Markdown files, `bloodbinder.toml`, the theme file, and the folders `templates`, `grammars` and `extensions` of the source folder. Names that start with a dot SHALL be ignored,
+except two directly in the source folder: the folder `.well-known`, which is public by its standard, and the file `.nojekyll`. Everything in `.well-known` SHALL be copied unchanged,
+also Markdown files, except what has a name with a dot itself.
 
 #### Scenario: Download
 - **WHEN** the source holds `files/data.csv` and `.git/config`
 - **THEN** the output holds `files/data.csv` with the same bytes and nothing from `.git`
+
+#### Scenario: Public names with a dot
+- **WHEN** the source holds `.well-known/security.txt` and `.nojekyll`, and is built twice with `--strict`
+- **THEN** both files are in the output with the same bytes and belong to the build like any other file, and neither build gives a warning
+
+#### Scenario: The same names at another place
+- **WHEN** the source holds `guide/.nojekyll`, `guide/.well-known/a.txt`, `.well-known/.env`, a file `.well-known` or a folder `.nojekyll`
+- **THEN** none of them is published
 
 #### Scenario: Pages in the output folder
 - **WHEN** the output folder is inside the source folder and holds a Markdown file, which Bloodbinder never writes
@@ -135,6 +145,10 @@ A symbolic link SHALL be judged by its target as well as by its own name. A link
 #### Scenario: Link to a hidden folder
 - **WHEN** the source holds a link `g` that leads to `.git`
 - **THEN** the build fails and names `g` and `.git`
+
+#### Scenario: Link from a public name with a dot
+- **WHEN** `.nojekyll` or a file in `.well-known` is a link that leads to `.env`
+- **THEN** the build fails and names both
 
 #### Scenario: Link to a file that the program uses
 - **WHEN** a link outside `templates`, `grammars` and `extensions` leads into one of them, to `bloodbinder.toml` or to the theme file

@@ -126,6 +126,8 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
         list[i].sections = move sections
     }
     check_collisions(list, work.files, work.address_lines, mut work.messages)
+    for i in 0..list.len() { measure(source, mut list[i].files) }
+    measure(source, mut work.files)
     .Some(pages.Site {
         settings: c.settings.clone(), base_path: work.base_path.clone(), pages: move list, files: std.mem.take(mut work.files), parts, drafts_left_out: work.left_out,
     })
@@ -168,9 +170,9 @@ priv fn check_theme(mut source: Source, mut c: Configured, mut messages: Vec<blo
             let holder = std.sys.Fs.resolve(on_disk(source, std.path.parent(path) ?? "")) ?? source.real.clone()
             source.theme_real = real
             source.theme_entry = std.path.join(holder, name)
-            // The walk does not come to names with a dot at the start, so a link there is judged here.
+            // The walk does not come to hidden names, so a link there is judged here.
             let is_link = try { std.sys.Fs.stat(source.theme_entry)?.kind is .Symlink } catch { std.sys.IoError { .. } => false }
-            if is_link && path.split("/").find_index({ part => part.starts_with(".") }) is .Some(_) {
+            if is_link && hidden_name(path, false) is .Some(_) {
                 let _ = look_at(source, path, name, holder, true) catch { Fault { text, .. } => { messages.push(error(path, 0, text)); return } }
             }
         }
@@ -330,6 +332,15 @@ priv fn page_of(kind: pages.Kind, file: Option<str>, folder: str, address: str, 
         title, title_in_body: in_body, description: front.description.clone(), date: front.date, updated: front.updated, weight: front.weight,
         template: front.template.clone(), template_line: front.template_line, params: front.params.clone(), body: front.body.clone(), body_line: front.body_line,
         files: [], parent: .None, pages: [], sections: [],
+    }
+}
+
+/// Notes how large the pictures among `files` are. The path is followed again, because a link can be changed while the build runs.
+priv fn measure(source: Source, mut files: Vec<pages.File>) needs { std.sys.Fs } {
+    for i in 0..files.len() {
+        if !picture.is_picture(files[i].file) { continue }
+        let real = std.sys.Fs.resolve(on_disk(source, files[i].file)) ?? continue
+        if is_inside(real, source.real) { files[i].size = picture.size_of(real, files[i].file) }
     }
 }
 

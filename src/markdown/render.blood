@@ -28,8 +28,9 @@ priv struct Cursor {
 /// the attributes of an image. `link` is there when the address has to be looked up in the site.
 priv struct Target { priv written: str, priv address: str, priv title: str, priv refused: bool, priv end: str, priv slot: Option<u64>, priv link: Option<u64> }
 
-/// An address without a scheme, which may lead to something in the site.
-priv struct Link { priv address: str, priv is_image: bool, priv line: u64 }
+/// An address without a scheme, which may lead to something in the site. `image` is the slot of the image that has it. `width` and `height` are what the
+/// author wrote for that image, or empty.
+priv struct Link { priv address: str, priv image: Option<u64>, priv line: u64, priv width: Option<str> = .None, priv height: Option<str> = .None }
 
 priv struct State {
     priv p: Prepared,

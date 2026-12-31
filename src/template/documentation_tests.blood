@@ -45,6 +45,8 @@ priv fn page_of_install(site: pages.Site) -> u64 {
 /// What the templates make of the page `guide/install.md`: the page, or the messages.
 priv fn installed(site: pages.Site, library: highlight.Library, own: [Source]) -> str {
     let w = write_site(site, markdown.render_site(site, library.clone()).contents, own, "/style.css")
+    // An example can be a piece of a template that has nothing to write for the other pages.
+    w.messages = [m.clone() for m in w.messages if !m.text.contains("gives an empty page")]
     let .Some(all) = w.pages else { return listed(w.messages) }
     for i in 0..all.len() { if site.pages[i].file == "guide/install.md" { return "${listed(w.messages)}${all[i]}" } }
     "no such page"

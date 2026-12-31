@@ -11,7 +11,7 @@ The language resembles Jinja and Twig.
 2. Otherwise `home.html` for the home page, `section.html` for a section, and `page.html` for any other page.
 
 A template is first looked for in your folder `templates`, then among the built-in ones. So one file of yours replaces one built-in
-template, and the others stay. To see what happens for a page, run this in the folder of the site:
+template, and the others stay. A file of yours that gives an empty page gets a warning: delete it to get the built-in template. To see what happens for a page, run this in the folder of the site:
 
 ```sh
 bloodbinder explain guide/install.md

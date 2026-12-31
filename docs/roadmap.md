@@ -96,6 +96,8 @@ Grammar files and templates already load without a rebuild in phase 1.
 - **Result:** a page with large photographs is published with smaller copies in several widths, and style sheets have hashes in their names.
 - **Contains:** hashes, joining and minifying, resizing and cropping, WebP, a cache, calls to outside bundlers, preview pictures for links with
   their alternative text
+- **A preview picture for links (Open Graph) for every page**, without work by the author
+- **Sharper versions of pictures**, for screens with up to three pixels per point, once the way to write lossy WebP is decided
 - **Cache:** it says what each entry is made from and when an entry is out of date, and it can always be deleted
 - **Depends on:** phase 2 for outside programs
 - **Main risk:** Blood writes no lossy WebP. In the trial, lossless files were 9.0 times as large. An outside encoder is needed, or JPEG
