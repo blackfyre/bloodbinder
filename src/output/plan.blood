@@ -114,6 +114,10 @@ priv fn look(place: Place, stage: str, opened: Set<str>) -> Found needs { std.sy
             let stat = std.sys.Fs.stat(on_disk(place, path)) catch { std.sys.IoError { kind, .. } => fail fault(place, path, "this cannot be read", kind) }
             if stat.kind is .Dir {
                 if !opened.contains(path) { found.foreign.push("$path/"); continue }
+                // A mount can put such a folder below the output folder without any sign of it in the paths.
+                for g in place.guarded {
+                    if is_same(on_disk(place, path), g) { fail Fault { file: shown(place, path), text: "this folder is ${bloodbinder.shown(g)} under another name, and the build would write into it; expected an output folder for the site alone. Nothing was changed" } }
+                }
                 todo.push(path.clone())
             }
             found.kinds.insert(path, stat.kind)

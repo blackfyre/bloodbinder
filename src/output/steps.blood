@@ -1,7 +1,8 @@
 /// Carries out a plan. Before a file is moved into its place or out of it, it is certain that the list on the disk knows both contents.
 namespace output
 
-priv struct Stage { priv path: str, priv spare: u64 }
+/// `has_links` says whether the disk can give a file a second name.
+priv struct Stage { priv path: str, priv spare: u64, priv has_links: bool }
 
 priv fn carry_out(place: Place, files: [File], plan: Plan, before: List, mut report: Report) needs { std.sys.Fs, std.tasks.Tasks } fails { Fault } {
     let total = plan.steps.len() + plan.gone.len()
@@ -18,8 +19,8 @@ priv fn carry_out(place: Place, files: [File], plan: Plan, before: List, mut rep
     if total > 0 {
         let (pid, count) = std.sys.Fs.temp_seed("")
         let now = List { stage: "$STAGE$pid-$count", placing: false, ..before.clone() }
-        let stage = Stage { path: on_disk(place, now.stage), spare: 0 }
-        let made = try prepare(place, files, plan, now, stage)
+        let stage = Stage { path: on_disk(place, now.stage), spare: 0, has_links: true }
+        let made = try prepare(place, files, plan, now, mut stage)
         if made is .Err(f) {
             clean_stage(place, now, mut report.messages)
             fail Fault { file: f.file.clone(), text: "${f.text}. The output is incomplete: nothing in it has changed, so it is still the result of an earlier build" }
@@ -29,7 +30,7 @@ priv fn carry_out(place: Place, files: [File], plan: Plan, before: List, mut rep
         now.placing = true
         // A disk without links has an empty file for a moment where a new one goes, see `put`.
         let planned = list.files.clone()
-        for i in plan.kept.len()..planned.len() { planned[i].hashes.push(EMPTY.clone()) }
+        if !stage.has_links { for i in plan.kept.len()..planned.len() { planned[i].hashes.push(EMPTY.clone()) } }
         now.files = joined(before.files, planned)
         let done = 0u64
         try {
@@ -61,7 +62,7 @@ priv fn joined(old: [Entry], new: [Entry]) -> Vec<Entry> {
 }
 
 /// Writes all new files into the stage and returns their hashes. Nothing that a visitor sees changes, so a full disk does no harm here.
-priv fn prepare(place: Place, files: [File], plan: Plan, list: List, stage: Stage) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks } fails { Fault } {
+priv fn prepare(place: Place, files: [File], plan: Plan, list: List, mut stage: Stage) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks } fails { Fault } {
     save_list(list, place)?
     std.sys.Fs.create_dir_mode(stage.path, 448) catch { std.sys.IoError { kind, .. } => fail fault(place, "", "no folder can be made here", kind) }
     require_one_disk(place, plan, stage)?
@@ -77,25 +78,44 @@ priv fn prepare(place: Place, files: [File], plan: Plan, list: List, stage: Stag
     let path = stage.path.clone()
     let failed = std.tasks.par_map_dynamic(all, 1) { i => (try sync_file("$path/n$i")).err() }
     for i in 0..failed.len() { if failed[i] is .Some(e) { fail fault(place, plan.steps[i].path, "this file cannot be written", e.kind) } }
+    // Both try something with files of their own, which are gone again before the folder is flushed.
+    if !plan.steps.is_empty() { try_link(place, plan, mut stage)?; require_different_names(place, plan, stage)? }
     sync_folder(stage.path) catch { std.sys.IoError { kind, .. } => fail fault(place, "", "this folder cannot be written to", kind) }
-    if !plan.steps.is_empty() { require_different_names(place, plan, stage)? }
     hashes
 }
 
-/// A file can be moved in one step only on one disk, and on Linux not into a mounted folder either, even if that is on the same disk. The system says so
-/// also for a file that does not exist, so this changes nothing.
+priv fn try_link(place: Place, plan: Plan, mut stage: Stage) needs { std.sys.Fs } fails { Fault } {
+    let second = "${stage.path}/n${plan.steps.len()}"
+    try {
+        std.sys.Fs.link_os(std.path.OsPath.from_str("${stage.path}/n0"), std.path.OsPath.from_str(second))?
+        std.sys.Fs.remove(second)?
+    } catch { std.sys.IoError { kind, .. } => {
+        if !is_missing(kind) { fail fault(place, "", "this folder cannot be written to", kind) }
+        stage.has_links = false
+    } }
+}
+
+/// A file can be moved in one step only on one disk, and on Linux not into a mounted folder either, even if that is on the same disk. The system says the
+/// latter also for a file that does not exist, so this changes nothing.
 priv fn require_one_disk(place: Place, plan: Plan, stage: Stage) needs { std.sys.Fs } fails { Fault } {
     let folders: Set<str> = Set.new<str>()
     for s in plan.steps { for h in holders(s.path) { let _ = folders.insert(h.clone()) } }
     for s in plan.gone { for h in holders(s.path) { let _ = folders.insert(h.clone()) } }
+    let disk = (std.sys.Fs.stat(place.root) catch { std.sys.IoError { kind, .. } => fail fault(place, "", "this folder cannot be used", kind) }).dev
     for folder in folders.items_view() {
+        let there = std.sys.Fs.stat(on_disk(place, folder)) catch { std.sys.IoError { .. } => continue }
+        if there.dev != disk { fail mounted(place, folder) }
         std.sys.Fs.rename("${stage.path}/none", "${on_disk(place, folder)}/none") catch {
             std.sys.IoError { kind: .Other { code }, .. } => {
-                if code == std.os.EXDEV { fail Fault { file: shown(place, folder), text: "another disk or folder is mounted here, so files in it cannot be replaced safely; expected an output folder without mounted folders in it" } }
+                if code == std.os.EXDEV { fail mounted(place, folder) }
             },
             std.sys.IoError { .. } => continue,
         }
     }
+}
+
+priv fn mounted(place: Place, folder: str) -> Fault {
+    Fault { file: shown(place, folder), text: "another disk or folder is mounted here, so files in it cannot be replaced safely; expected an output folder without mounted folders in it" }
 }
 
 /// A name of a file in the stage that shows whether the disk tells the two ways to store an accent apart: `é` as one character.
@@ -104,7 +124,9 @@ priv const ACCENT: str = "\u{E9}"
 /// Two names that differ only in capitals, or in how an accent is stored, are one file on some disks.
 priv fn require_different_names(place: Place, plan: Plan, stage: Stage) needs { std.sys.Fs } fails { Fault } {
     let folds_capitals = std.sys.Fs.exists("${stage.path}/N0") ?? false
-    let folds_accents = try {
+    // Not every disk takes such a name, so it is tried only for a site that has one.
+    let has_accents = plan.names.find_index({ name => std.bytes.of_str(name).find_index({ b => b > 127 }) is .Some(_) }) is .Some(_)
+    let folds_accents = has_accents && try {
         let _ = write_new("${stage.path}/$ACCENT", .Bytes([]))?
         let found = std.sys.Fs.exists("${stage.path}/e\u{301}")?
         std.sys.Fs.remove("${stage.path}/$ACCENT")?
@@ -140,7 +162,7 @@ priv fn put_in_place(place: Place, plan: Plan, hashes: [str], mut stage: Stage, 
         let folder = holder_of(step.path)
         require_real(place, folder)?
         let new = "${stage.path}/n$i"
-        if step.old.is_empty() { put(place, new, step.path)? } else { replace(place, new, step, mut stage)? }
+        if step.old.is_empty() { put(place, new, step.path)? } else { replace(place, new, hashes[i], step, mut stage)? }
         // A new file may have gone behind a link that was made in the last moment. This is at least said.
         require_real(place, folder)?
         let _ = touched.insert(folder)
@@ -204,8 +226,8 @@ priv fn is_missing(kind: std.sys.IoKind) -> bool {
     match kind { .NotPermitted | .Invalid | .IsDir => true, .Other { code } => code == std.os.ENOSYS || code == std.os.ENOTSUP, _ => false }
 }
 
-/// Exchanges our old file with the new one in one step. What came out is looked at, because it can be another file than the one that was planned for.
-priv fn replace(place: Place, new: str, step: Step, mut stage: Stage) needs { std.sys.Fs } fails { Fault } {
+/// Exchanges our old file with the new one, whose hash is `hash`, in one step. What came out is looked at, because it can be another file than the one that was planned for.
+priv fn replace(place: Place, new: str, hash: str, step: Step, mut stage: Stage) needs { std.sys.Fs } fails { Fault } {
     let to = on_disk(place, step.path)
     std.sys.Fs.exchange(new, to) catch {
         std.sys.IoError { kind: .NotFound, .. } => { put(place, new, step.path)?; return },
@@ -218,6 +240,8 @@ priv fn replace(place: Place, new: str, step: Step, mut stage: Stage) needs { st
     }
     if !was_ours(place, step, new) {
         std.sys.Fs.exchange(new, to) catch { std.sys.IoError { kind, .. } => fail lost(place, step.path, new, kind) }
+        // When the folder became a link only after the first exchange, this one took a file out of the other folder.
+        if (hash_of(new) ?? "") != hash { std.sys.Fs.exchange(new, to) catch { std.sys.IoError { kind, .. } => fail lost(place, step.path, new, kind) } }
         fail changed(place, step.path)
     }
 }

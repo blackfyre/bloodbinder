@@ -171,12 +171,14 @@ A new file has the mode 0644, less what the user's mask takes away; a copy does 
 
 **What remains.** Files are found by their paths, so three gaps of an instant stay open:
 
-- When a folder of the output becomes a link between the last look and the step, a new file can land behind the link, in a free place. The build then says that the
-  folder is a link. An old file is looked up again after it was moved, and goes back if its folder is a link by then.
-- That look, too, can be deceived by somebody who makes the link and takes it away again around the step, if the file behind it has the content of our old page.
+- When a folder of the output becomes a link between the last look and the step, one of our files can land behind the link, in a free place. The build then says that the
+  folder is a link. What was moved out is looked at afterwards, and goes back if it is not our old file or its folder is a link by then. When the way back
+  leads through a link that appeared only then, this is noticed as well and undone.
+- These looks can be deceived by somebody who makes a link and takes it away again between two of them. A file behind it can then be exchanged with ours, or be
+  taken for ours if it has the content of our old page.
 - A disk that cannot link files, such as some USB and network disks, has no single step that puts a file only into a free place. An empty file takes the place first,
   which fails when something is there. What somebody writes into this empty file, or puts in its place, before the next step is lost. For the same reason an empty
-  file at the place of a planned page counts as ours after an interruption.
+  file on such a disk at the place of a planned page counts as ours after an interruption.
 
 A failure in step 4 can leave a mix of old and new files; the command says so, and the next build repairs it when the cause is gone.
 
