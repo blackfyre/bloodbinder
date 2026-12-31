@@ -196,31 +196,45 @@ priv fn keys_in_braces(b: [u8], open: u64) -> Vec<u64> {
     let is_next = true
     // Whether a value or key starts here: only there is a quotation mark more than a letter.
     let is_start = true
+    // Whether a text in quotation marks, a list or a map ended just before. After one, a colon needs no space behind it.
+    let is_after_end = false
     while at < b.len() && depth > 0 {
         let c = b[at]
         if std.text.is_ascii_space(c) { at += 1; continue }
         if c == '#' && std.text.is_ascii_space(b[at - 1]) { while at < b.len() && b[at] != '\n' { at += 1 }; continue }
-        if c == ',' { if depth == 1 { is_next = true }; is_start = true; at += 1; continue }
-        if c == '}' || c == ']' { depth -= 1; at += 1; continue }
+        if c == ',' { if depth == 1 { is_next = true }; is_start = true; is_after_end = false; at += 1; continue }
+        if c == '}' || c == ']' { depth -= 1; is_after_end = true; at += 1; continue }
         if is_next { out.push(at); is_next = false }
-        if c == '{' || c == '[' { depth += 1; is_start = true; at += 1; continue }
+        if c == '{' || c == '[' { depth += 1; is_start = true; is_after_end = false; at += 1; continue }
         if is_start && (c == '"' || c == '\'') {
             at += 1
             // Two single quotes are one inside such a text, which reads here as two texts.
             while at < b.len() && b[at] != c { at += if c == '"' && b[at] == '\\' { 2 } else { 1 } }
             at += 1
+            is_after_end = true
             continue
         }
-        // A colon ends a key. A tag or a name (`!!str`, `&a`) stands before what it belongs to.
-        is_start = c == ':' || (is_start && (c == '!' || c == '&' || c == '?'))
-        if c == ':' { at += 1; continue }
-        while at < b.len() && !std.text.is_ascii_space(b[at]) && b[at] != ',' && b[at] != '{' && b[at] != '}' && b[at] != '[' && b[at] != ']' {
+        // A colon ends a key and a question mark begins one, unless a letter follows: then both are letters themselves.
+        let is_alone = at + 1 >= b.len() || ends_plain(b[at + 1])
+        if c == ':' && (is_alone || is_after_end) { is_start = true; is_after_end = false; at += 1; continue }
+        is_after_end = false
+        if c == '?' && is_start && is_alone { at += 1; continue }
+        // A tag or a name (`!!str`, `!<tag:a,b>`, `&a`) stands before what it belongs to.
+        is_start = is_start && (c == '!' || c == '&')
+        if is_start && c == '!' && at + 1 < b.len() && b[at + 1] == '<' {
+            while at < b.len() && b[at] != '>' { at += 1 }
+            at += 1
+            continue
+        }
+        while at < b.len() && !ends_plain(b[at]) {
             at += 1
             if b[at - 1] == ':' && at < b.len() && std.text.is_ascii_space(b[at]) { is_start = true }
         }
     }
     out
 }
+
+priv fn ends_plain(c: u8) -> bool { std.text.is_ascii_space(c) || c == ',' || c == '{' || c == '}' || c == '[' || c == ']' }
 
 /// What a value is, for messages.
 priv fn described(v: pages.Value) -> str {

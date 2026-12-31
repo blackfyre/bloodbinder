@@ -34,7 +34,7 @@ Headings, paragraphs, lists, tables, block quotes, images and code blocks SHALL 
 - **THEN** the attribute is left out and a warning names file, line and the setting `raw_html`
 
 #### Scenario: Such an attribute of a code block
-- **WHEN** a code block has an attribute whose name begins with `data-`, and raw HTML is not allowed
+- **WHEN** a code block has an attribute such as `data-title="Setup"`, and raw HTML is not allowed
 - **THEN** a template finds it among the attributes of the block, it is not written to the page, and a warning says so
 
 ### Requirement: Heading identifiers

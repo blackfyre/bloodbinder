@@ -71,9 +71,10 @@ for my $path (sort @sources) {
             next if $path =~ $allowed{$name};
             complain("$path:$number: package '$name' may not be used in this module") if $line =~ /(?<![\w.])$name\.\w/;
         }
+        $line =~ s/\bneeds\s*\{[^{}]*\}//g;   # to pass the service on is no use of it
         next if $path eq $terminal || $path =~ m{^tools/} || $path =~ /_tests\.blood$/;
         complain("$path:$number: only $terminal may write to the terminal; use `say` or `complain`")
-            if $line =~ /\bStdio\.(?:write|e?print)|(?<![\w.])e?print(?:ln)?\(|\bstd\.os\.(?:write|STDOUT|STDERR)/;
+            if $line =~ /\bStdio\b|\bStdoutWriter\b|(?<!\w)(?:e?print(?:ln)?|dbg)\(|\bstd\.os\.(?:write|STDOUT|STDERR)/;
     }
 }
 print "ok: ", scalar(@sources), " source files, ", scalar(@manifests), " manifests\n" unless $bad;

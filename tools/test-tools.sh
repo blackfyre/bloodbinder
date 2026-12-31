@@ -38,7 +38,9 @@ expect() {
   mistake pins 'container/Containerfile pins' "sed -i 's/^ARG BLOOD_VERSION=.*/ARG BLOOD_VERSION=0.0.1/' container/Containerfile"
   mistake pins 'spikes/theme/package.blood pins' "sed -i '/toolchain/d' spikes/theme/package.blood"
   mistake imports "package 'md' may not be used" "echo 'fn f() { md.parse() }' >> src/main.blood"
-  mistake imports 'only src/terminal.blood may write to the terminal' "echo 'fn f() { std.sys.Stdio.eprintln(\"x\") }' >> src/explain.blood"
+  for use in 'std.sys.Stdio.eprintln(\"x\")' 'std.os.print(\"x\")' 'dbg(1)' 'std.io.StdoutWriter.new()' 'let w = std.sys.Stdio'; do
+    mistake imports 'only src/terminal.blood may write to the terminal' "echo \"fn f() { $use }\" >> src/explain.blood"
+  done
   mistake imports "package 'regex' may not be used" "echo 'fn f() { regex.compile() }' > src/content.blood"
   mistake imports "package 'md' may not be used" "printf '%s\n' 'fn f() { g(\"\${md.parse(\"x\")}\") }' >> src/main.blood"
   mistake imports "package 'md' may not be used" "printf '%s\n' '\"#, md.parse(\"x\"))' >> src/main.blood"
@@ -142,6 +144,6 @@ wait
 cat "$work"/[1-7].out
 count=$(cat "$work"/[1-7].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=60
+expected=65
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]
