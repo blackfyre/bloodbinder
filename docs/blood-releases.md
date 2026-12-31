@@ -58,6 +58,6 @@ The issue is called `Blood VERSION: ready` and holds the version and its checksu
 1. Run `tools/try-blood.sh VERSION` on a new branch without uncommitted changes.
 2. Run `git apply ~/.cache/bloodbinder/try-VERSION/migration.patch`.
 3. Compare the checksum in `container/Containerfile` with the one in the issue. If they differ, the release was replaced: stop and find out why.
-4. Read the whole difference. It was made by a program that nobody here has reviewed.
+4. Read the whole difference. It was made by a program that nobody here has reviewed. If it changes `src/built_in/`, change `tools/built-in.pl` in the same way and run it.
 5. Run `tools/check.sh`.
 6. Commit everything as one change, with `Closes #ISSUE` in the pull request. Close the issues of versions that were skipped.

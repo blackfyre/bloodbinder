@@ -104,7 +104,8 @@ priv fn require_one_disk(place: Place, plan: Plan, stage: Stage) needs { std.sys
     let disk = (std.sys.Fs.stat(place.root) catch { std.sys.IoError { kind, .. } => fail fault(place, "", "this folder cannot be used", kind) }).dev
     for folder in folders.items_view() {
         let there = std.sys.Fs.stat(on_disk(place, folder)) catch { std.sys.IoError { .. } => continue }
-        if there.dev != disk { fail mounted(place, folder) }
+        // Some layered disks give files another number than folders.
+        if there.kind is .Dir && there.dev != disk { fail mounted(place, folder) }
         std.sys.Fs.rename("${stage.path}/none", "${on_disk(place, folder)}/none") catch {
             std.sys.IoError { kind: .Other { code }, .. } => {
                 if code == std.os.EXDEV { fail mounted(place, folder) }
@@ -229,6 +230,7 @@ priv fn is_missing(kind: std.sys.IoKind) -> bool {
 /// Exchanges our old file with the new one, whose hash is `hash`, in one step. What came out is looked at, because it can be another file than the one that was planned for.
 priv fn replace(place: Place, new: str, hash: str, step: Step, mut stage: Stage) needs { std.sys.Fs } fails { Fault } {
     let to = on_disk(place, step.path)
+    let id = std.sys.Fs.stat(new) catch { std.sys.IoError { kind, .. } => fail fault(place, step.path, "this file cannot be replaced", kind) }
     std.sys.Fs.exchange(new, to) catch {
         std.sys.IoError { kind: .NotFound, .. } => { put(place, new, step.path)?; return },
         std.sys.IoError { kind, .. } => {
@@ -241,7 +243,9 @@ priv fn replace(place: Place, new: str, hash: str, step: Step, mut stage: Stage)
     if !was_ours(place, step, new) {
         std.sys.Fs.exchange(new, to) catch { std.sys.IoError { kind, .. } => fail lost(place, step.path, new, kind) }
         // When the folder became a link only after the first exchange, this one took a file out of the other folder.
-        if (hash_of(new) ?? "") != hash { std.sys.Fs.exchange(new, to) catch { std.sys.IoError { kind, .. } => fail lost(place, step.path, new, kind) } }
+        // The file there can even have the content of our new page.
+        let is_back = (hash_of(new) ?? "") == hash && (std.sys.Fs.stat(new) catch { std.sys.IoError { .. } => id }).file_id() == id.file_id()
+        if !is_back { std.sys.Fs.exchange(new, to) catch { std.sys.IoError { kind, .. } => fail lost(place, step.path, new, kind) } }
         fail changed(place, step.path)
     }
 }

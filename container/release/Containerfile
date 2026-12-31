@@ -1,0 +1,7 @@
+# The container image of a release: the released program and nothing else. tools/release.sh builds it from the finished file.
+# There is no USER on purpose. Podman without root maps root in the container to the user who started it, so what the program writes belongs to
+# them; another user would map to a number that is nobody's. Docker needs --user "$(id -u):$(id -g)" for the same result.
+FROM scratch
+COPY --chmod=755 bloodbinder-linux-x86_64 /bloodbinder
+WORKDIR /site
+ENTRYPOINT ["/bloodbinder"]
