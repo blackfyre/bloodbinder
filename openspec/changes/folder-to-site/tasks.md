@@ -42,8 +42,8 @@ depends on highlighting because it decides whether the plan holds (design, decis
 
 ## 5. Templates
 
-- [ ] 5.1 Write the interpreter with base templates, blocks, local names and filters with arguments; verify the scenarios of `page-templates`
-- [ ] 5.2 Add escaping rules for scripts and unquoted attributes; verify with a table of hostile values
+- [x] 5.1 Write the interpreter with base templates, blocks, local names and filters with arguments; verify the scenarios of `page-templates`
+- [x] 5.2 Add escaping rules for scripts and unquoted attributes; verify with a table of hostile values
 - [ ] 5.3 Define the data for site, page and code block, and choose templates; add `bloodbinder explain`; verify its scenario
 - [ ] 5.4 Document language, data and filters in `docs/site/templates.md`; verify that every filter in the program is on the page
 

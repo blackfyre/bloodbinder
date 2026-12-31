@@ -1,0 +1,375 @@
+/// Writes the output and follows, as a browser would, where in the HTML it stands. What a value needs depends on that place.
+///
+/// The written output is followed, and not the template, so that it does not matter how includes, blocks and conditions put it together.
+namespace template
+
+@derive(Copy, Eq) priv enum State {
+    Text,
+    /// After `<`, after `</`, and after `<!`.
+    Open, CloseOpen, Bang,
+    TagName,
+    /// In a tag, before the name of an attribute; in that name; after it; after its equals sign.
+    Before, AttrName, AfterName, BeforeValue,
+    Quoted { mark: u8 },
+    Bare,
+    /// `hyphens` is their number just before this place, and counts the two of `<!--` while `fresh`. `bang` is a `!` after them.
+    Comment { hyphens: u64, fresh: bool, bang: bool },
+    /// Any other `<!...>` and `<?...>`.
+    Declaration,
+    /// In an element whose content is not HTML.
+    Inside { kind: Inner },
+}
+
+/// `Words` is text without tags, as in `title`. `odd` when something like a tag was in it, because inside `svg` it would be one.
+@derive(Copy, Eq) priv enum Inner { Script, Style, Words { odd: bool } }
+
+/// What an attribute's value is used as.
+@derive(Copy, Eq) priv enum Role { Plain, Address, Event, Style, Page }
+
+/// A place in a template.
+@derive(Copy, Eq) priv struct Spot { priv file: u64, priv line: u64 }
+
+priv struct Page {
+    priv out: str,
+    /// How far the output was followed.
+    priv at: u64,
+    priv state: State,
+    priv tag: str,
+    priv closes: bool,
+    priv attribute: str,
+    /// Where the content of the present value or element starts.
+    priv start: u64,
+    /// The element that `Inside` is about.
+    priv element: str,
+    /// In a script: 1 after `<!--`, 2 when `<script` followed that. Then `</script>` does not end the element.
+    priv hidden: u64,
+    priv code: Code,
+    /// The present value is an address whose scheme is known, or that has none.
+    priv settled: bool,
+    /// Where the present tag, comment or element began.
+    priv begin: Spot,
+}
+
+priv fn new_page() -> Page {
+    Page {
+        out: "", at: 0, state: .Text, tag: "", closes: false, attribute: "", start: 0, element: "", hidden: 0,
+        code: code_from(.Script, false, 0), settled: false, begin: Spot { file: 0, line: 0 },
+    }
+}
+
+/// Elements whose content browsers read as text up to the end tag.
+priv const WORDS: [str; 6] = ["title", "textarea", "xmp", "iframe", "noembed", "noframes"]
+
+/// Attributes that a browser opens or loads. The last four are of animations in SVG, which can set an address.
+priv const ADDRESSES: [str; 18] = ["href", "src", "action", "formaction", "xlink:href", "data", "poster", "cite", "background", "longdesc", "manifest", "ping",
+    "codebase", "icon", "to", "from", "by", "values"]
+
+/// Bytes of a list of addresses, in the attribute `values`. All of it is read again for each value.
+priv const MAX_LIST: u64 = 20_000
+
+/// How an address may start. An address without any of these is inside the site or on the same kind of connection.
+priv const SCHEMES: [str; 12] = ["http", "https", "mailto", "tel", "sms", "ftp", "geo", "xmpp", "irc", "ircs", "matrix", "magnet"]
+
+/// Adds text as it is and follows it.
+priv fn put(mut p: Page, t: str, spot: Spot) {
+    p.out.push(t)
+    follow(mut p, spot)
+}
+
+priv fn follow(mut p: Page, spot: Spot) {
+    let n = p.out.len()
+    let line = spot.line
+    while p.at < n {
+        let i = p.at
+        let b = p.out.byte(i)
+        let is_space = b == ' ' || b == '\n' || b == '\t' || b == '\r' || b == 12
+        if b == '\n' { line += 1 }
+        p.at += 1
+        match p.state {
+            .Text => if b == '<' { p.state = .Open; p.begin = Spot { file: spot.file, line } },
+            .Open => {
+                if std.text.is_ascii_alpha(b) { p.closes = false; start_tag(mut p, b) }
+                else if b == '/' { p.state = .CloseOpen }
+                else if b == '!' { p.state = .Bang; p.start = p.at }
+                else if b == '?' { p.state = .Declaration }
+                else if b != '<' { p.state = .Text }
+            },
+            .CloseOpen => {
+                if std.text.is_ascii_alpha(b) { p.closes = true; start_tag(mut p, b) }
+                else { p.state = if b == '>' { .Text } else { .Declaration } }
+            },
+            .Bang => {
+                if b == '-' && i == p.start { continue }
+                if b == '-' && i == p.start + 1 { p.state = .Comment { hyphens: 2, fresh: true, bang: false } }
+                else { p.state = if b == '>' { .Text } else { .Declaration } }
+            },
+            .Declaration => if b == '>' { p.state = .Text },
+            .Comment { hyphens, fresh, bang } => {
+                if b == '>' && (hyphens >= 2 || bang) { p.state = .Text }
+                else if b == '-' { p.state = .Comment { hyphens: if bang { 1 } else { hyphens + 1 }, fresh: fresh && !bang, bang: false } }
+                else if b == '!' && !bang && hyphens >= (if fresh { 4 } else { 2 }) { p.state = .Comment { hyphens: 0, fresh: false, bang: true } }
+                else { p.state = .Comment { hyphens: 0, fresh: false, bang: false } }
+            },
+            .TagName => {
+                if is_space || b == '/' { p.state = .Before }
+                else if b == '>' { end_tag(mut p) }
+                else { push_lower(mut p.tag, b) }
+            },
+            .Before => {
+                if is_space || b == '/' { continue }
+                if b == '>' { end_tag(mut p); continue }
+                p.attribute = ""
+                push_lower(mut p.attribute, b)
+                p.state = .AttrName
+            },
+            .AttrName => {
+                if is_space { p.state = .AfterName }
+                else if b == '/' { p.state = .Before }
+                else if b == '=' { p.state = .BeforeValue }
+                else if b == '>' { end_tag(mut p) }
+                else { push_lower(mut p.attribute, b) }
+            },
+            .AfterName => {
+                if is_space { continue }
+                if b == '/' { p.state = .Before }
+                else if b == '=' { p.state = .BeforeValue }
+                else if b == '>' { end_tag(mut p) }
+                else { p.attribute = ""; push_lower(mut p.attribute, b); p.state = .AttrName }
+            },
+            .BeforeValue => {
+                if is_space { continue }
+                if b == '"' || b == '\'' {
+                    p.state = .Quoted(b)
+                    p.start = p.at
+                    p.settled = false
+                    p.code = code_from(if use_of(p.attribute) is .Style { .Style } else { .Script }, true, p.at)
+                } else if b == '>' { end_tag(mut p) } else { p.state = .Bare }
+            },
+            .Quoted { mark } => if b == mark { p.state = .Before },
+            .Bare => if is_space { p.state = .Before } else if b == '>' { end_tag(mut p) },
+            .Inside { kind } => inside(mut p, kind, i, b, is_space),
+        }
+    }
+}
+
+/// `<` in a script or style is written with a letter after it only by a tag or a comparison; both are read here as a browser does.
+priv fn inside(mut p: Page, kind: Inner, i: u64, b: u8, is_space: bool) {
+    if kind is .Words { .. } && i > p.start && p.out.byte(i - 1) == '<' && (std.text.is_ascii_alpha(b) || b == '!') { p.state = .Inside(.Words(true)) }
+    if kind is .Script {
+        if b == '-' && p.hidden == 0 && ends_with(p, i + 1, "<!--") { p.hidden = 1 }
+        if b == '>' && ends_with(p, i + 1, "-->") { p.hidden = 0 }
+    }
+    if !(is_space || b == '/' || b == '>') { return }
+    if kind is .Script && p.hidden > 0 {
+        if p.hidden == 1 && ends_with(p, i, "<script") { p.hidden = 2; return }
+        if p.hidden == 2 { if ends_with(p, i, "</script") { p.hidden = 1 }; return }
+    }
+    if !ends_with(p, i, "</${p.element}") { return }
+    p.tag = p.element.clone()
+    p.closes = true
+    if b == '>' { end_tag(mut p) } else { p.state = .Before }
+}
+
+/// Whether the content of the element ends with `t` before the place `end`, in small or capital letters.
+priv fn ends_with(p: Page, end: u64, t: str) -> bool {
+    if end < p.start + t.len() { return false }
+    let from = end - t.len()
+    for k in 0..t.len() { if std.text.ascii_lower(p.out.byte(from + k)) != t.byte(k) { return false } }
+    true
+}
+
+/// Names are kept in small letters. Letters of other scripts have no meaning in the names that are looked for.
+priv fn push_lower(mut name: str, b: u8) { name.push_byte(if b < 128 { std.text.ascii_lower(b) } else { '?' }) }
+
+priv fn start_tag(mut p: Page, b: u8) {
+    p.tag = ""
+    push_lower(mut p.tag, b)
+    p.state = .TagName
+}
+
+priv fn end_tag(mut p: Page) {
+    p.state = .Text
+    if p.closes { return }
+    let kind: Inner = match p.tag {
+        "script" => .Script,
+        "style" => .Style,
+        _ => { if !contains_name(WORDS, p.tag) { return }; .Words(false) },
+    }
+    p.state = .Inside(kind)
+    p.element = p.tag.clone()
+    p.start = p.at
+    p.hidden = 0
+    p.code = code_from(if kind is .Style { .Style } else { .Script }, false, p.at)
+}
+
+priv fn contains_name(names: [str], name: str) -> bool {
+    for n in names { if n == name { return true } }
+    false
+}
+
+priv fn use_of(attribute: str) -> Role {
+    if attribute.starts_with("on") { return .Event }
+    if attribute == "style" { return .Style }
+    if attribute == "srcdoc" { return .Page }
+    if contains_name(ADDRESSES, attribute) { .Address } else { .Plain }
+}
+
+/// Writes a value in the way that its place needs. `files` are the names for messages. The result is a warning, if there is one.
+priv fn write(mut p: Page, v: Value, spot: Spot, files: [Template]) -> Option<str> fails { Fault } {
+    let line = spot.line
+    let (t, form): (str, Option<Form>) = match v {
+        .Marked { text: t, form } => (t.clone(), .Some(form)),
+        _ => (text_of(v, line)?, .None),
+    }
+    if form is .Some(.Raw) { put(mut p, t, spot); return .None }
+    let is_json = form is .Some(.Json)
+    match p.state {
+        .Text => { put(mut p, if form is .Some(.Html) { t } else { escaped(t) }, spot); return .None },
+        .Comment { .. } | .Declaration => {},
+        .TagName => {
+            // `<h{{ level }}>`
+            let is_level = if v is .Whole(n) { n >= 0 } else { false }
+            if !is_level { fail Fault { line, text: "a value in the name of a tag is ${described(v)}; expected a whole number, as in `<h{{ level }}>`" } }
+        },
+        .Open | .CloseOpen | .Bang | .Before | .AttrName | .AfterName =>
+            fail Fault { line, text: "this value is inside a tag${since(p, spot, files)}, but not in the value of an attribute; expected it between quotation marks, as in `title=\"{{ ... }}\"`" },
+        .BeforeValue | .Bare =>
+            fail Fault { line, text: "this value is in the attribute `${p.attribute}` without quotation marks; expected them around the whole value, as in `${p.attribute}=\"{{ ... }}\"`" },
+        .Inside { kind } => {
+            let place = "inside `<${p.element}>`${since(p, spot, files)}"
+            if kind is .Words { odd } {
+                if odd || ends_with(p, p.out.len(), "<") || ends_with(p, p.out.len(), "</") { fail Fault { line, text: "this value is $place, after something that looks like a tag; expected no tags in that element" } }
+            } else {
+                if !is_json { fail Fault { line, text: "this value is $place, where escaping for HTML does not protect; expected the filter `json`, as in `{{ value | json }}`" } }
+                read_code(mut p.code, p.out)
+                if json_refusal(p.code, p.out) is .Some(why) { fail Fault { line, text: "this value is $place; $why" } }
+                put(mut p, t, spot)
+                skip_value(mut p.code, p.out)
+                return .None
+            }
+        },
+        .Quoted { .. } => return write_in_attribute(mut p, t, form, spot)?,
+    }
+    put(mut p, escaped(t), spot)
+    .None
+}
+
+priv fn write_in_attribute(mut p: Page, t: str, form: Option<Form>, spot: Spot) -> Option<str> fails { Fault } {
+    let line = spot.line
+    let place = "in the attribute `${p.attribute}`"
+    let use = use_of(p.attribute)
+    match use {
+        .Plain => {},
+        // Finished HTML is escaped once, as the attribute needs it. Text would have to be escaped twice. The places inside the page are
+        // not followed, so only its start is known to be one between tags.
+        .Page => if !(form is .Some(.Html) && p.out.len() == p.start) { fail Fault { line, text: "this value is $place, which holds a whole page, so escaping it once does not protect; expected finished HTML at the start of the value. The filter `raw` works for HTML whose quotation marks are escaped" } },
+        .Address => {
+            if p.settled { put(mut p, escaped(t), spot); return .None }
+            let is_list = p.attribute == "values"
+            if is_list && p.out.len() - p.start > MAX_LIST { fail Fault { line, text: "this value is $place, which is longer than $MAX_LIST bytes already; expected a shorter list, or the filter `raw`" } }
+            let before = p.out[p.start..].clone()
+            // An entity could stand for a letter of `javascript:`. Our own ones stand for characters of earlier values.
+            let foreign = without_own_entities(before)
+            if starts_with_entity(foreign) || (is_list && foreign.contains("&")) { fail Fault { line, text: "this value is $place after an entity at the start of an address; expected the address without entities before the value" } }
+            before = unescaped(before)
+            let earlier: Vec<str> = if is_list { before.split(";") } else { [before.clone()] }
+            for part in earlier {
+                if scheme_of(part) is .Some(s) && !contains_name(SCHEMES, s) { fail Fault { line, text: "this value is $place in an address that starts with `${bloodbinder.shown(s)}:`; expected an address that starts with ${allowed_schemes()}, or the filter `raw`" } }
+            }
+            if !is_list && is_settled(before) { p.settled = true; put(mut p, escaped(t), spot); return .None }
+            before.push(t)
+            let parts: Vec<str> = if is_list { before.split(";") } else { [before.clone()] }
+            for part in parts {
+                if scheme_of(part) is .Some(s) && !contains_name(SCHEMES, s) {
+                    put(mut p, NO_ADDRESS, spot)
+                    return .Some(refused_address(t, s))
+                }
+            }
+        },
+        .Event | .Style => {
+            read_code(mut p.code, p.out)
+            if form is .Some(.Json) {
+                if json_refusal(p.code, p.out) is .Some(why) { fail Fault { line, text: "this value is $place; $why" } }
+            } else if use is .Event {
+                fail Fault { line, text: "this value is $place, which is a script; expected the filter `json`, as in `{{ value | json }}`" }
+            } else if !(form is .Some(.Address) && is_after_url(p)) && !is_plain_style(t) {
+                fail Fault { line, text: "this value is $place and is ${described_text(t)}; expected only letters, digits, spaces and `# % . , - _`, an address as in `url({{ value | url }})`, or the filter `json` or `raw`" }
+            }
+            put(mut p, escaped(t), spot)
+            if form is .Some(.Json) { skip_value(mut p.code, p.out) }
+            return .None
+        },
+    }
+    put(mut p, escaped(t), spot)
+    .None
+}
+
+/// `(which began in line 3)`, when that is another line than the one of the message.
+priv fn since(p: Page, spot: Spot, files: [Template]) -> str {
+    if p.begin == spot { return "" }
+    if p.begin.file == spot.file { return " (which began in line ${p.begin.line})" }
+    " (which began at ${bloodbinder.shown(files[p.begin.file].file)}:${p.begin.line})"
+}
+
+/// Safe between tags and in an attribute with quotation marks of either kind.
+priv fn escaped(t: str) -> str {
+    t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&#34;").replace("'", "&#39;")
+}
+
+/// Whether nothing that follows can change the scheme: one of `/ ? # :` was there, or more letters than any scheme has that does something.
+priv fn is_settled(address: str) -> bool {
+    let letters: u64 = 0
+    for b in std.bytes.of_str(address) {
+        if b == '/' || b == '?' || b == '#' || b == ':' || b == '\\' { return true }
+        if b > 32 { letters += 1 }
+    }
+    letters > 100
+}
+
+priv fn without_own_entities(t: str) -> str {
+    t.replace("&amp;", "").replace("&lt;", "").replace("&gt;", "").replace("&#34;", "").replace("&#39;", "")
+}
+
+priv fn unescaped(t: str) -> str {
+    t.replace("&lt;", "<").replace("&gt;", ">").replace("&#34;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+}
+
+priv fn is_plain_style(t: str) -> bool {
+    for b in std.bytes.of_str(t) {
+        if !(std.text.is_ascii_alnum(b) || b == ' ' || b == '#' || b == '%' || b == '.' || b == ',' || b == '-' || b == '_') { return false }
+    }
+    true
+}
+
+priv fn is_after_url(p: Page) -> bool { ends_with(p, p.out.len(), "url(") || ends_with(p, p.out.len(), "url('") || ends_with(p, p.out.len(), "url(\"") }
+
+/// What is written in place of an address that would run a script: the page itself.
+priv const NO_ADDRESS: str = "#"
+
+priv fn allowed_schemes() -> str { std.text.join(["`$s:`" for s in SCHEMES], ", ") }
+
+priv fn refused_address(t: str, scheme: str) -> str {
+    "the address is ${described_text(t)} and was replaced by `$NO_ADDRESS`, because ${if scheme.len() > 30 { "what stands before its first colon" } else { "`${bloodbinder.shown(scheme)}:`" }} is not one of ${allowed_schemes()}"
+}
+
+/// What stands before the first colon, if no `/`, `?` or `#` comes earlier: `javascript` in `JavaScript:alert(1)`. Browsers leave out line breaks
+/// and tabs anywhere, and control characters and spaces at the start.
+priv fn scheme_of(address: str) -> Option<str> {
+    let out = std.bytes.Bytes.new()
+    for b in std.bytes.of_str(address) {
+        if b == '\n' || b == '\t' || b == '\r' || (b <= 32 && out.is_empty()) { continue }
+        if b == '/' || b == '?' || b == '#' || b == '\\' { return .None }
+        if b == ':' { return .Some(out.to_str() ?? "?") }
+        out.push_byte(std.text.ascii_lower(b))
+    }
+    .None
+}
+
+/// Whether an entity stands where the scheme could still be. In `/a?b=1&amp;c=` it stands after that.
+priv fn starts_with_entity(address: str) -> bool {
+    for b in std.bytes.of_str(address) {
+        if b == '&' { return true }
+        if b == '/' || b == '?' || b == '#' || b == ':' || b == '\\' { return false }
+    }
+    false
+}
