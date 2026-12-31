@@ -11,7 +11,7 @@ priv fn page_of_site(files: [(str, str)], file: str) -> str fails { std.sys.IoEr
         let r = content.read("/s", content.Options { })
         let .Some(site) = r.site else { return listed(r.messages) }
         let own = bloodbinder.own_templates("/s", site)
-        let w = write_site(site, markdown.render_site(site, highlight.Library.load([])).contents, own.sources)
+        let w = write_site(site, markdown.render_site(site, highlight.Library.load([])).contents, own.sources, "/style.css")
         let out = "${listed(r.messages)}${listed(own.messages)}${listed(w.messages)}"
         if w.pages is .Some(all) { for i in 0..all.len() { if site.pages[i].file == file { out.push(all[i]) } } }
         out
@@ -57,7 +57,7 @@ priv fn memory_for_a_page(count: u64) -> u64 needs { std.test.Asserts } {
     for _ in 1..count { list.push(page.clone()) }
     let site = pages.Site { settings: pages.Settings { }, base_path: "/", pages: move list, files: [], parts: [], drafts_left_out: 0 }
     let contents = [pages.Content { parts: [], headings: [] } for _ in 0..count]
-    let data = Data { names: [entry("page", page_at(count - 1)), entry("site", .Shared(0))], shared: shared_data(site, contents) }
+    let data = Data { names: [entry("page", page_at(count - 1)), entry("site", .Shared(0))], shared: shared_data(site, contents, "/style.css") }
     let .Some(t) = load([own_template("page.html", "{% set s = site %}{{ s.title }}{{ page.title }}{{ page.parent.title }}{{ page.ancestors[0].url }}{% include \"b\" with {p: page, home: site.home} %}"), own_template("b", "{{ p.title }}{{ home.url }}")]).templates else { assert false; return 0 }
     let before = std.perf.heap_bytes()
     let r = t.render("page.html", data)
@@ -72,21 +72,70 @@ test "a page takes no more memory in a large site than in a small one" {
 }
 
 test "the built-in templates" {
-    let files = [("bloodbinder.toml", "language = \"hu\""), ("index.md", "# Start"), ("a/b.md", "---\ntitle: Tom & <Jerry>\n---\nText")]
+    let files = [("bloodbinder.toml", "language = \"hu\"\nbase_url = 'https://x.org/d/'"), ("index.md", "# Start"), ("a/b.md", "---\ntitle: Tom & <Jerry>\n---\nText"), ("a/in/c.md", "# C\n## One\n### Two"), ("z/d.md", "# D\n# E")]
     let page = page_of_site(files, "a/b.md")?
-    assert page.contains("<html lang=\"hu\">") && page.contains("<title>Tom &amp; &lt;Jerry&gt;</title>") && page.contains("<h1>Tom &amp; &lt;Jerry&gt;</h1>\n<p>Text</p>") && page.contains("<footer>Start</footer>")
+    assert page.contains("<html lang=\"hu\">") && page.contains("<title>Tom &amp; &lt;Jerry&gt; - Start</title>") && page.contains("<h1>Tom &amp; &lt;Jerry&gt;</h1>\n<p>Text</p>") && page.contains("<footer class=\"footer\">Start</footer>")
+    assert page.contains("<link rel=\"stylesheet\" href=\"/d/style.css\">") && !page.contains("class=\"contents\"")
     let home = page_of_site(files, "index.md")?
     // The title is a heading of the text already.
-    assert std.text.count(home, "<h1") == 1 && home.contains("<li><a href=\"/a/\">A</a></li>")
+    assert std.text.count(home, "<h1") == 1 && home.contains("<title>Start</title>") && home.contains("<ul class=\"list\">\n<li><a href=\"/d/a/\">A</a></li>") && !home.contains("class=\"path\"")
     // A section without a file of its own.
-    assert page_of_site(files, "a/")?.contains("<h1>A</h1>\n<ul>\n<li><a href=\"/a/b/\">Tom &amp; &lt;Jerry&gt;</a></li>")
+    assert page_of_site(files, "a/")?.contains("<h1>A</h1>\n<ul class=\"list\">\n<li><a href=\"/d/a/in/\">In</a></li>\n<li><a href=\"/d/a/b/\">Tom &amp; &lt;Jerry&gt;</a></li>")
+    // Two levels: the sections above the page are open, others are not, and the page is marked.
+    let inner = page_of_site(files, "a/in/c.md")?
+    expect(inner.contains("<ul>\n<li><a href=\"/d/a/\">A</a><ul>\n<li><a href=\"/d/a/in/\">In</a><ul>\n<li><a href=\"/d/a/in/c/\" aria-current=\"page\">C</a></li>\n</ul></li>\n<li><a href=\"/d/a/b/\">Tom &amp; &lt;Jerry&gt;</a></li>\n</ul></li>\n<li><a href=\"/d/z/\">Z</a></li>\n</ul>"), inner)
+    assert std.text.count(inner, "aria-current") == 1 && inner.contains("<ol class=\"path\"><li><a href=\"/d/\">Start</a></li><li><a href=\"/d/a/\">A</a></li><li><a href=\"/d/a/in/\">In</a></li></ol>")
+    // The title is no entry, unless the text has another heading of its level.
+    expect(inner.contains("<summary>Contents</summary>\n<ul>\n<li><a href=\"#one\">One</a><ul>\n<li><a href=\"#two\">Two</a></li>\n</ul></li>\n</ul>\n</details>"), inner)
+    assert page_of_site(files, "z/d.md")?.contains("<ul>\n<li><a href=\"#d\">D</a></li>\n<li><a href=\"#e\">E</a></li>\n</ul>")
+    // One page alone has nothing to navigate to.
+    assert !page_of_site([("index.md", "# Start")], "index.md")?.contains("<nav")
+}
+
+test "the words of the built-in templates come from the settings" {
+    let words = "[params.words]\nnavigation = 'N'\ncontents = 'C'\nskip = 'S'\nupdated = 'U'\n"
+    let files = [("bloodbinder.toml", words), ("a.md", "---\ndate: 2026-12-30T10:00\nupdated: 2026-12-31\n---\n# One\n## Two")]
+    let page = page_of_site(files, "a.md")?
+    for part in ["<nav class=\"navigation\" aria-label=\"N\"><details>\n<summary>N</summary>", "<nav class=\"contents\" aria-label=\"C\"><details>\n<summary>C</summary>", ">S</a>", "<time datetime=\"2026-12-30T10:00:00Z\">2026-12-30</time> <span>U <time datetime=\"2026-12-31\">2026-12-31</time></span>"] { expect(page.contains(part), "$part\n is not in $page") }
+    for word in ["Navigation", "Contents", "Skip", "Updated"] { assert !page.contains(word) }
+    // Without them, or without some of them, there is an English one.
+    files[0] = ("bloodbinder.toml", "[params.words]\ncontents = 'C'")
+    let mixed = page_of_site(files, "a.md")?
+    assert mixed.contains("<summary>Navigation</summary>") && mixed.contains("<summary>C</summary>") && mixed.contains(">Updated <time")
+}
+
+test "a section with very many pages is not listed in the navigation of each" {
+    for (count, others) in [(100u64, 99u64), (101u64, 0u64)] {
+        let files: Vec<(str, str)> = [("s/p$i.md", "x") for i in 0..count]
+        let page = page_of_site(files, "s/p7.md")?
+        let start = page.find("<nav")?
+        let end = page.find("</nav>")?
+        let navigation = page[start..end].clone()
+        assert navigation.contains("<a href=\"/s/p7/\" aria-current=\"page\">P7</a>") && std.text.count(navigation, "<a href=\"/s/p") == others + 1
+        assert std.text.count(page_of_site(files, "s/")?, "<a href=\"/s/p") >= count
+    }
+}
+
+test "the page for addresses that do not exist" {
+    provide { std.sys.MemFs } {
+        for (name, text, there) in [("x.md", "", true), ("404.html", "Mine", false), ("y.md", "---\nurl: /404.html\n---\n", false)] {
+            std.sys.Fs.make_dir_all("/$name-/guide")?
+            std.sys.Fs.write("/$name-/bloodbinder.toml", std.bytes.of_str("base_url = 'https://x.org/d/'\n[params.words]\nnot_found = 'Nincs'"))?
+            std.sys.Fs.write("/$name-/guide/a.md", std.bytes.of_str("# A"))?
+            std.sys.Fs.write("/$name-/$name", std.bytes.of_str(text))?
+            let .Some(site) = content.read("/$name-", content.Options { }).site else { assert false; return }
+            let w = write_site(site, markdown.render_site(site, highlight.Library.load([])).contents, [own_template("footer.html", "{{ site.pages | length }}{{ page.url }}")], "/style.css")
+            assert w.messages.is_empty() && !w.not_found.is_empty() == there
+            if there { expect(w.not_found.contains("<h1>Nincs</h1>") && w.not_found.contains("<title>Nincs - ") && w.not_found.contains("href=\"/d/guide/\"") && w.not_found.contains("4/d/404.html"), w.not_found) }
+        }
+    }
 }
 
 test "one part replaced: every page shows that footer, and the rest stays" {
     let files = [("index.md", "# Start"), ("a/b.md", "Text"), ("templates/footer.html", "<footer>Mine</footer>")]
     for file in ["index.md", "a/", "a/b.md"] {
         let page = page_of_site(files, file)?
-        assert page.contains("<footer>Mine</footer>") && !page.contains("<footer>Start") && page.contains("<html lang=\"en\">")
+        assert page.contains("<footer>Mine</footer>") && !page.contains("class=\"footer\"") && page.contains("<html lang=\"en\">")
     }
 }
 
@@ -126,7 +175,7 @@ test "the built-in template for code writes the colours" {
         let contents = markdown.render_site(site, library).contents
         let expected = markdown.html_of(contents[0])
         assert expected.contains("<span class=\"tok-comment\"># a &lt; b</span>")
-        let w = write_site(site, contents, [own_template("home.html", "{{ page.content }}")])
+        let w = write_site(site, contents, [own_template("home.html", "{{ page.content }}")], "/style.css")
         let .Some(all) = w.pages else { assert false; return }
         assert all[0].replace("&#34;", "&quot;") == expected
     }

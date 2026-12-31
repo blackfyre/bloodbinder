@@ -8,8 +8,8 @@ A static site generator written in [Blood](https://github.com/anomalyco/blood), 
 **The generator is not built yet.** The program explains which address and template a page gets (`bloodbinder explain FILE`) and prints its
 version. The parts that read a folder of content, turn its Markdown into HTML and put that into templates exist, see
 [content](docs/site/content.md), [Markdown](docs/site/markdown.md) and [templates](docs/site/templates.md). No command writes a site yet. Code
-gets its classes from the highlighting engine in `packages/highlight`, which is measured against Chroma's test files. The style sheet with the
-colours is still missing, and the built-in templates are plain until the look is made.
+gets its classes from the highlighting engine in `packages/highlight`, which is measured against Chroma's test files. The built-in templates and
+their style sheet are finished, and are checked in a browser with an accessibility checker.
 
 What the first release will do, as specified in
 [`openspec/changes/folder-to-site`](openspec/changes/folder-to-site/proposal.md):

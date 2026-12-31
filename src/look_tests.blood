@@ -1,0 +1,21 @@
+namespace look
+
+test "the style sheet has the colours of the site, or the built-in ones, and an address that changes with it" {
+    let own = highlight.Theme.read(highlight.Source { file: "built-in/theme.txt", text: THEME })?
+    let plain = style(.None)
+    assert plain.text.contains(".marked {") && plain.text.ends_with(own.css())
+    assert plain.address.starts_with("/style-") && plain.address.ends_with(".css") && plain.address.len() == 23 && style(.None).address == plain.address
+    let other = style(.Some(highlight.Theme.read(highlight.Source { file: "t", text: "background #ffffff #000000\ntext #123456 #ffffff" })?))
+    assert other.text.contains("color: #123456") && !other.text.contains("tok-keyword") && other.address != plain.address
+}
+
+test "the names of colours in the documentation are those of the style sheet" {
+    provide { std.sys.Host } {
+        let count: u64 = 0
+        for part in std.sys.Fs.read_text("docs/site/templates.md")?.split("### A style of your own")[1].split("`--")[1..] {
+            count += 1
+            assert STYLE.contains(" --${part.split("`")[0]}: ")
+        }
+        assert count == 11
+    }
+}

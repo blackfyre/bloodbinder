@@ -49,7 +49,7 @@ depends on highlighting because it decides whether the plan holds (design, decis
 
 ## 6. Built-in look and output
 
-- [ ] 6.1 Write the built-in templates and style, with a sign for marked lines of code that also shows on an empty line; verify in a browser at 320 and 1280 pixels, in both schemes, without scripts, and with an accessibility checker that becomes part of the checks
+- [x] 6.1 Write the built-in templates and style, with a sign for marked lines of code that also shows on an empty line; verify in a browser at 320 and 1280 pixels, in both schemes, without scripts, and with an accessibility checker that becomes part of the checks
 - [ ] 6.2 Turn built-in files into Blood source with a script; verify that the checks fail when the result is out of date
 - [ ] 6.3 Write output in one step with the list of own files; verify the scenarios for failed builds, foreign files and removed pages
 - [ ] 6.4 Connect the commands `build`, `explain`, `licences` and `version`; verify exit codes, `--strict`, `--clock` and two builds with the same bytes; remove `blood-lint.json`, which allows functions that no command uses yet

@@ -1,8 +1,9 @@
 /// Writes all pages of a site.
 namespace template
 
-/// `pages` has the HTML of each page, in the order of `Site.pages`. It is there unless a message is an error.
-pub struct Written { pub pages: Option<Vec<str>>, pub messages: Vec<bloodbinder.Message> }
+/// `pages` has the HTML of each page, in the order of `Site.pages`. It is there unless a message is an error. `not_found` is the page for addresses that
+/// do not exist, for the address `NOT_FOUND`. It is empty when the site publishes something of its own there.
+pub struct Written { pub pages: Option<Vec<str>>, pub not_found: str = "", pub messages: Vec<bloodbinder.Message> }
 
 /// A message about a template, the place in the site where it came up first, and the pages that have it.
 priv struct Finding { priv message: bloodbinder.Message, priv place: str, priv pages: Set<u64> }
@@ -10,8 +11,12 @@ priv struct Finding { priv message: bloodbinder.Message, priv place: str, priv p
 /// One mistake in a template comes up on every page that uses it, and is reported once.
 priv struct Findings { priv list: Vec<Finding>, priv known: Map<str, u64>, priv failed: bool }
 
-/// Writes each page with its template. `contents` is in the order of `Site.pages`; `own` are the site's templates, as `template_name` names them.
-pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source]) -> Written {
+/// Most servers and hosts look here for the page that answers an unknown address.
+pub const NOT_FOUND: str = "/404.html"
+
+/// Writes each page with its template. `contents` is in the order of `Site.pages`; `own` are the site's templates, as `template_name` names them; `style`
+/// is the address of the style sheet, see `look`.
+pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source], style: str) -> Written {
     let names = [s.name.clone() for s in own]
     let choices = [choose(p, names) for p in site.pages]
     let messages: Vec<bloodbinder.Message> = []
@@ -24,7 +29,7 @@ pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source]) ->
     if bloodbinder.has_errors(messages) { return stopped(messages) }
 
     let found = Findings { list: [], known: Map.new<str, u64>(), failed: false }
-    let data = Data { names: [], shared: shared_data(site, contents) }
+    let data = Data { names: [], shared: shared_data(site, contents, style) }
     let texts: Vec<str> = []
     for i in 0..contents.len() { texts.push(content_html(t, mut data, i, site.pages[i].file, contents[i], mut found)) }
     // Only now, so that a template for code cannot find the content of some pages and not of others.
@@ -34,9 +39,34 @@ pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source]) ->
         data.names = [entry("page", page_at(i)), entry("site", .Shared(0))]
         out.push(rendered(t, choices[i].name, data, i, "page ${bloodbinder.shown(site.pages[i].file)}", mut found))
     }
+    let not_found = ""
+    if !has_address(site, NOT_FOUND) {
+        let p = not_found_page(site)
+        data.shared.push(page_entries(site, p, []))
+        data.shared[site.pages.len() + 1].push(entry("content", .Marked { text: "", form: .Html }))
+        data.names = [entry("page", page_at(site.pages.len())), entry("site", .Shared(0))]
+        not_found = rendered(t, choose(p, names).name, data, site.pages.len(), "page for unknown addresses", mut found)
+    }
     let failed = found.failed
     messages = reported(move found)
-    Written { pages: if failed { .None } else { .Some(out) }, messages }
+    Written { pages: if failed { .None } else { .Some(out) }, not_found, messages }
+}
+
+priv fn has_address(site: pages.Site, address: str) -> bool {
+    for p in site.pages {
+        if p.address == address { return true }
+        for f in p.files { if f.address == address { return true } }
+    }
+    for f in site.files { if f.address == address { return true } }
+    false
+}
+
+/// It lies below the home page and is in no list.
+priv fn not_found_page(site: pages.Site) -> pages.Page {
+    pages.Page {
+        kind: .Page, file: "", has_file: false, address: NOT_FOUND, url: "${site.base_path}${NOT_FOUND[1..]}", title: "404", title_in_body: false, description: "",
+        date: .None, updated: .None, weight: .None, template: NOT_FOUND[1..].clone(), template_line: 0, params: [], body: "", body_line: 0, files: [], parent: .Some(0), pages: [], sections: [],
+    }
 }
 
 priv fn stopped(messages: Vec<bloodbinder.Message>) -> Written {

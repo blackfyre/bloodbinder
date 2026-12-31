@@ -8,13 +8,14 @@ priv fn page_at(i: u64) -> Value { .Shared(i + 1) }
 priv fn pages_at(list: [u64]) -> Value { .List([page_at(i) for i in list]) }
 
 /// The site and all pages. The entry `content` of a page is added when its code blocks are written.
-priv fn shared_data(site: pages.Site, contents: [pages.Content]) -> Vec<Vec<Entry>> {
-    let out = [site_entries(site)]
-    for i in 0..site.pages.len() { out.push(page_entries(site, i, contents[i].headings)) }
+/// `style` is the address of the style sheet.
+priv fn shared_data(site: pages.Site, contents: [pages.Content], style: str) -> Vec<Vec<Entry>> {
+    let out = [site_entries(site, style)]
+    for i in 0..site.pages.len() { out.push(page_entries(site, site.pages[i], contents[i].headings)) }
     out
 }
 
-priv fn site_entries(site: pages.Site) -> Vec<Entry> {
+priv fn site_entries(site: pages.Site, style: str) -> Vec<Entry> {
     let s = site.settings
     [
         entry("title", text(if s.title.is_empty() { site.pages[0].title.clone() } else { s.title.clone() })),
@@ -22,6 +23,7 @@ priv fn site_entries(site: pages.Site) -> Vec<Entry> {
         entry("language", text(s.language)),
         entry("base_url", text(s.base_url)),
         entry("base_path", text(site.base_path)),
+        entry("style", text("${site.base_path}${style[1..]}")),
         entry("params", params(s.params)),
         entry("home", page_at(0)),
         entry("pages", .List([page_at(i) for i in 0..site.pages.len()])),
@@ -29,8 +31,7 @@ priv fn site_entries(site: pages.Site) -> Vec<Entry> {
     ]
 }
 
-priv fn page_entries(site: pages.Site, i: u64, headings: [pages.Heading]) -> Vec<Entry> {
-    let p = site.pages[i]
+priv fn page_entries(site: pages.Site, p: pages.Page, headings: [pages.Heading]) -> Vec<Entry> {
     let ancestors: Vec<Value> = []
     let above = p.parent
     while above is .Some(k) { ancestors.push(page_at(k)); above = site.pages[k].parent }

@@ -4,7 +4,7 @@ Templates turn pages into HTML. They are text files in the folder `templates` of
 The language resembles Jinja and Twig.
 
 > The command that builds a site does not exist yet. The templates described here are finished and tested, and `bloodbinder explain` works.
-> The blocks with templates and commands and the examples of the filters are run by tests. The built-in templates are plain for now; their look comes later.
+> The blocks with templates and commands and the examples of the filters are run by tests. The built-in templates and their style are checked in a browser.
 
 ## Which template a page gets
 
@@ -34,12 +34,62 @@ The built-in templates are:
 
 | Template | For |
 |---|---|
-| `home.html`, `section.html`, `page.html` | the three kinds of page. Each builds on `base.html` and fills its block `main` |
-| `base.html` | what surrounds every page. It has the blocks `title` and `main` |
+| `home.html`, `section.html`, `page.html` | the three kinds of page. Each builds on `base.html` and fills its block `main`. The first two list what lies below the page |
+| `404.html` | the page `/404.html`, which most hosts show for an address that does not exist. It is not written when your site has something else at this address |
+| `base.html` | what surrounds every page, with the place of the page above its text. It has the blocks `title` and `main` |
+| `head.html` | the end of `<head>`: the link to the style sheet |
+| `navigation.html` | the list of sections and pages. It includes itself for the sections above the page, with the name `section`. Of a section with more than 100 pages it shows only the present page |
+| `contents.html` | the table of contents, for pages with at least two headings. It includes itself, with the name `headings` |
 | `footer.html` | the end of every page |
 | `code.html` | each code block |
 
 A `base.html` of yours needs the block `main` as long as one of these three is not yours too, because the built-in ones fill it.
+
+### Words
+
+The built-in templates write a few words of their own. Change them in `bloodbinder.toml`, for example for a site in Hungarian. A word that you leave out is English:
+
+```toml {file="words.toml"}
+language = "hu"
+
+[params.words]
+navigation = "Navigáció"
+contents = "Tartalom"
+skip = "Ugrás a szövegre"
+updated = "Frissítve"
+not_found = "Az oldal nem található"
+```
+
+| Word | Without it | Where |
+|---|---|---|
+| `navigation` | `Navigation` | opens the list of sections on a narrow screen, and is its name for screen readers |
+| `contents` | `Contents` | the title of the table of contents |
+| `skip` | `Skip to the text` | a link that appears when somebody uses the Tab key |
+| `updated` | `Updated` | before the date of the last change |
+| `not_found` | `Page not found` | the page for unknown addresses |
+
+The titles of [alerts](markdown.md#alerts), such as "Note", are always English.
+
+### A style of your own
+
+The style sheet is one file for the whole site. Its address, `site.style`, holds a part of a hash of its text, so a browser never uses an old one after a new build.
+To change something, put a style sheet of yours beside your pages and load it after the built-in one, with this file as `templates/head.html`:
+
+```html
+<link rel="stylesheet" href="{{ site.style }}">
+<link rel="stylesheet" href="{{ site.base_path }}own.css">
+```
+
+In `own.css`, for example, other colours for links, one for each scheme:
+
+```css
+:root { --link: #8a2c0d }
+@media screen and (prefers-color-scheme: dark) { :root { --link: #ffb59a } }
+```
+
+The colours of the page are `--page`, `--soft`, `--line`, `--text`, `--quiet` and `--link`. Those of alerts are `--note`, `--tip`, `--important`, `--warning` and
+`--caution`. The colours of code come from the [theme](content.md#theme). To use nothing of the built-in style, leave out the first line. Only the built-in
+colours are checked for contrast, not yours. A browser may keep an old `own.css` for some time after a change.
 
 The name of a template is its path in the folder `templates`, for example `parts/card.html`. Only files whose name ends with `.html` are templates.
 
@@ -183,6 +233,7 @@ there, but has no value on some pages.
 | `site.language` | code of the language, for `<html lang="...">` |
 | `site.base_url` | the base address in the settings with a slash at the end, or an empty text |
 | `site.base_path` | its path: `/`, or for example `/docs/`. Put it before the address of a file of yours: `{{ site.base_path }}style.css` |
+| `site.style` | the address of the style sheet, for `<link rel="stylesheet" href="...">` |
 | `site.params` | your own keys in the settings |
 | `site.home` | the home page |
 | `site.pages` | all pages with the home page first. A section comes before what it holds |

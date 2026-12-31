@@ -1,45 +1,93 @@
-/// The built-in templates. These are plain ones that show every part of a page; the look comes with task 6.1.
+/// The built-in templates. The style sheet that goes with them is in `look`. A site replaces them one by one, so each is short and works with the others as they are.
+///
+/// Words that a reader sees or hears come from `site.params.words`, with an English word in place of a missing one.
 namespace template
 
 /// The home page and a section: the text, then what lies below. Neither this nor `page.html` builds on another one of the three, so that a site
 /// can replace one alone.
-priv const LIST: str = r#"{% extends "base.html" %}
+priv const LIST: str = r##"{% extends "base.html" %}
 {% block main %}{% if not page.title_in_content %}<h1>{{ page.title }}</h1>
-{% endif %}{{ page.content }}<ul>
-{% for p in page.sections %}<li><a href="{{ p.url }}">{{ p.title }}</a></li>
-{% endfor %}{% for p in page.pages %}<li><a href="{{ p.url }}">{{ p.title }}</a></li>
-{% endfor %}</ul>{% endblock %}
-"#
+{% endif %}{{ page.content }}{% if page.sections or page.pages %}<ul class="list">
+{% for item in page.sections %}<li><a href="{{ item.url }}">{{ item.title }}</a>{% if item.description %}<p>{{ item.description }}</p>{% endif %}</li>
+{% endfor %}{% for item in page.pages %}<li><a href="{{ item.url }}">{{ item.title }}</a>
+{%- if item.date %} <time datetime="{{ item.date }}">{{ item.date | date("%Y-%m-%d") }}</time>{% endif %}
+{%- if item.description %}<p>{{ item.description }}</p>{% endif %}</li>
+{% endfor %}</ul>
+{% endif %}{% endblock %}
+"##
 
 /// The names of the templates that a site gets without any of its own, and their text.
-priv const BUILT_IN: [(str, str); 6] = [
-    ("base.html", r#"<!doctype html>
+priv const BUILT_IN: [(str, str); 10] = [
+    ("404.html", r##"{% extends "base.html" %}
+{% block title %}{{ site.params.words.not_found | default("Page not found") }} - {{ site.title }}{% endblock %}
+{% block main %}<h1>{{ site.params.words.not_found | default("Page not found") }}</h1>
+{% endblock %}
+"##),
+    ("base.html", r##"<!doctype html>
 <html lang="{{ site.language }}">
 <head>
 <meta charset="utf-8">
-<title>{% block title %}{{ page.title }}{% endblock %}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% if page != site.home %}{{ page.title }} - {% endif %}{{ site.title }}{% endblock %}</title>
+{% if page.description or site.description %}<meta name="description" content="{{ page.description or site.description }}">
+{% endif %}{% include "head.html" %}
 </head>
 <body>
-<main>
-{% block main %}{% endblock %}
+<a class="skip" href="#page:text">{{ site.params.words.skip | default("Skip to the text") }}</a>
+<header class="header"><a href="{{ site.home.url }}">{{ site.title }}</a></header>
+<div class="layout">
+{% if site.home.sections or site.home.pages %}<nav class="navigation" aria-label="{{ site.params.words.navigation | default("Navigation") }}"><details>
+<summary>{{ site.params.words.navigation | default("Navigation") }}</summary>
+{% include "navigation.html" with {section: site.home} %}
+</details></nav>
+{% endif %}{% if page.heading_count > 1 %}<nav class="contents" aria-label="{{ site.params.words.contents | default("Contents") }}"><details>
+<summary>{{ site.params.words.contents | default("Contents") }}</summary>
+{# The title alone at the top is no entry worth a line. #}
+{%- if page.title_in_content and page.headings | length == 1 %}{% include "contents.html" with {headings: page.headings[0].headings} %}
+{%- else %}{% include "contents.html" with {headings: page.headings} %}{% endif %}
+</details></nav>
+{% endif %}<main id="page:text">
+{% if page.ancestors %}<ol class="path">{% for above in page.ancestors %}<li><a href="{{ above.url }}">{{ above.title }}</a></li>{% endfor %}</ol>
+{% endif %}{% block main %}{% endblock %}
 </main>
+</div>
 {% include "footer.html" %}
 </body>
 </html>
-"#),
-    ("code.html", r#"<div{% if code.id %} id="{{ code.id }}"{% endif %} class="code{% for class in code.classes %} {{ class }}{% endfor %}"{{ code.html_attributes }}>
+"##),
+    ("code.html", r##"<div{% if code.id %} id="{{ code.id }}"{% endif %} class="code{% for class in code.classes %} {{ class }}{% endfor %}"{{ code.html_attributes }}>
 {%- if code.attributes.file is defined %}<p class="code-file">{{ code.attributes.file }}</p>{% endif -%}
-<pre><code{% if code.language %} class="language-{{ code.language }}"{% endif %}>
+<pre tabindex="0"><code{% if code.language %} class="language-{{ code.language }}"{% endif %}>
 {%- for line in code.lines %}{% if line.marked %}<strong class="line marked">{% else %}<span class="line">{% endif %}
 {%- for token in line.tokens %}{% if token.class %}<span class="{{ token.class }}">{{ token.text }}</span>{% else %}{{ token.text }}{% endif %}{% endfor -%}
 {% if line.marked %}</strong>{% else %}</span>{% endif %}{% endfor -%}
-</code></pre></div>"#),
-    ("footer.html", r#"<footer>{{ site.title }}</footer>"#),
+</code></pre></div>"##),
+    ("contents.html", r##"<ul>
+{%- for heading in headings %}
+<li>{% if heading.text %}<a href="#{{ heading.id }}">{{ heading.text }}</a>{% endif %}
+{%- if heading.headings %}{% include "contents.html" with {headings: heading.headings} %}{% endif %}</li>
+{%- endfor %}
+</ul>"##),
+    ("footer.html", r##"<footer class="footer">{{ site.title }}</footer>"##),
+    ("head.html", r##"<link rel="stylesheet" href="{{ site.style }}">"##),
     ("home.html", LIST),
-    ("page.html", r#"{% extends "base.html" %}
-{% block main %}{% if not page.title_in_content %}<h1>{{ page.title }}</h1>
+    ("navigation.html", r##"{# Of a section with more than 100 pages, only the present page is here: the section lists them all. #}
+{%- set all = section.pages | length <= 100 %}<ul>
+{%- for item in section.sections %}
+<li><a href="{{ item.url }}"{% if item == page %} aria-current="page"{% endif %}>{{ item.title }}</a>
+{%- if (item == page or item in page.ancestors) and (item.sections or item.pages) %}{% include "navigation.html" with {section: item} %}{% endif %}</li>
+{%- endfor %}
+{%- for item in section.pages %}{% if all or item == page %}
+<li><a href="{{ item.url }}"{% if item == page %} aria-current="page"{% endif %}>{{ item.title }}</a></li>
+{%- endif %}{% endfor %}
+</ul>"##),
+    ("page.html", r##"{% extends "base.html" %}
+{% block main %}{% if page.date or page.updated %}<p class="dates">
+{%- if page.date %}<time datetime="{{ page.date }}">{{ page.date | date("%Y-%m-%d") }}</time>{% endif %}
+{%- if page.updated %} <span>{{ site.params.words.updated | default("Updated") }} <time datetime="{{ page.updated }}">{{ page.updated | date("%Y-%m-%d") }}</time></span>{% endif %}</p>
+{% endif %}{% if not page.title_in_content %}<h1>{{ page.title }}</h1>
 {% endif %}{{ page.content }}{% endblock %}
-"#),
+"##),
     ("section.html", LIST),
 ]
 
