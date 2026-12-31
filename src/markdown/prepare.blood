@@ -17,6 +17,8 @@ priv struct Prepared {
     priv text: str,
     /// What every mark begins with. It does not occur in the page.
     priv prefix: str,
+    /// What a footnote's definition starts with as an item of a list. It has four signs, as deep as the lines below it are indented.
+    priv item: str,
     /// The names in `[^name]`, by the number of the mark.
     priv names: Vec<str>,
     priv notes: Vec<Note>,
@@ -24,7 +26,7 @@ priv struct Prepared {
     priv lists: Vec<str>,
 }
 
-/// `kind` is 'n' for `[^name]`, 'b' for the attributes of a block, 'i' for those of an image, and 'e' for an empty definition.
+/// `kind` is 'n' for `[^name]`, 'c' for the same with another closing bracket behind it, 'b' for the attributes of a block, 'i' for those of an image, and 'e' for an empty definition.
 @derive(Copy)
 priv struct Mark { priv kind: u8, priv number: u64, priv start: u64, priv end: u64 }
 
@@ -48,6 +50,31 @@ priv fn find_mark(prefix: str, text: [u8], from: u64) -> Option<Mark> {
     .Some(Mark { kind, number, start, end: i + MARK.len() })
 }
 
+/// `text` with the numeric character references that could spell a part of a mark, such as `&#x203D;`, as the characters they stand for. `md` resolves
+/// them later, and a mark must not come out of that.
+priv fn with_references(text: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let i: u64 = 0
+    while i < text.len() {
+        let end = i + 2
+        let code: u64 = 0
+        if text[i] == '&' && end < text.len() && text[i + 1] == '#' {
+            let base: u64 = if text[end] == 'x' || text[end] == 'X' { 16 } else { 10 }
+            if base == 16 { end += 1 }
+            while end < text.len() && code < 1000000 && (if base == 16 { std.text.is_ascii_hexdigit(text[end]) } else { std.text.is_ascii_digit(text[end]) }) {
+                let b = std.text.ascii_lower(text[end])
+                code = code * base + (if b <= '9' { b - '0' } else { b - 'a' + 10 }).to_u64()
+                end += 1
+            }
+        }
+        if (code == 0x203D || code == 113) && end < text.len() && text[end] == ';' {
+            out.push_str(if code == 113 { "q" } else { MARK })
+            i = end + 1
+        } else { out.push_byte(text[i]); i += 1 }
+    }
+    out
+}
+
 /// `text` as its author wrote it.
 priv fn restored(p: Prepared, text: [u8]) -> str {
     let out = std.bytes.Bytes.with_capacity(text.len())
@@ -65,7 +92,7 @@ priv fn restored(p: Prepared, text: [u8]) -> str {
 }
 
 priv fn source_of(p: Prepared, m: Mark) -> str {
-    match m.kind { 'n' => "[^${p.names[m.number]}]", 'e' => "", _ => p.lists[m.number].clone() }
+    match m.kind { 'n' => "[^${p.names[m.number]}]", 'c' => "[^${p.names[m.number]}]]", 'e' => "", _ => p.lists[m.number].clone() }
 }
 
 /// Line breaks become `\n`, and a zero byte the sign for a character that cannot be shown, as CommonMark asks.
@@ -80,13 +107,16 @@ priv fn simple(body: str) -> std.bytes.Bytes {
 
 priv fn prepare(body: str) -> Prepared {
     let text = simple(body)
-    let p = Prepared { text: "", prefix: "", names: [], notes: [], lists: [] }
+    let p = Prepared { text: "", prefix: "", item: "", names: [], notes: [], lists: [] }
     if std.bytes.find(text.view_of(), 0, text.len(), "[^") == text.len() && std.bytes.find_byte(text.view_of(), 0, text.len(), '{') == text.len() {
         p.text = string(text.view_of())
         return p
     }
     p.prefix = "${MARK}q"
-    while std.bytes.find(text.view_of(), 0, text.len(), p.prefix) < text.len() { p.prefix.push("q") }
+    let resolved = with_references(text.view_of())
+    while std.bytes.find(text.view_of(), 0, text.len(), p.prefix) < text.len() || std.bytes.find(resolved.view_of(), 0, resolved.len(), p.prefix) < resolved.len() { p.prefix.push("q") }
+    // A list of the page with the same sign would become one with the footnotes.
+    p.item = if holds_item(text.view_of(), '+') && !holds_item(text.view_of(), ')') { "1)  " } else { "+   " }
     p.text = with_names(text.view_of(), mut p)
     for _ in 0..MAX_LEVELS {
         let edits = definitions(p)
@@ -97,6 +127,12 @@ priv fn prepare(body: str) -> Prepared {
     p.lists = lists
     apply(mut p, edits)
     p
+}
+
+/// Whether something that could start an item of a list with `sign` is anywhere in the text: `+ ` or `1) `.
+priv fn holds_item(text: [u8], sign: u8) -> bool {
+    for i in 0..text.len() { if text[i] == sign && (i + 1 == text.len() || std.text.is_ascii_space(text[i + 1])) && (sign != ')' || (i > 0 && std.text.is_ascii_digit(text[i - 1]))) { return true } }
+    false
 }
 
 /// The name in `[^name]` at `at`, or nothing. A name has no white space, no opening bracket and no sign that means something in attributes, a table,
@@ -138,12 +174,15 @@ priv fn with_names(text: [u8], mut p: Prepared) -> str {
         if name.is_empty() { at += 2; continue }
         let end = at + 3 + name.len()
         let next = if end < text.len() { text[end] } else { ' ' }
-        // `[^a](b)` is a link, unless the page defines the note. `[x [^a]]:` defines a link, whose name must stay as it is.
-        let is_other = (next == '(' && defined.lookup(key(name)) is .None) || std.bytes.starts_with(text[end..], "]:")
+        // `[^a](b)` is a link, unless the page defines the note.
+        let is_other = next == '(' && defined.lookup(key(name)) is .None
         if !is_other {
             out.push_bytes(text[done..at])
-            out.push_str(mark(p.prefix, "n", p.names.len()))
+            // `md` would take `[x [^a]]: b` for the definition of a link, because a mark has no brackets. This mark holds the bracket behind it too.
+            let closes = std.bytes.starts_with(text[end..], "]:")
+            out.push_str(mark(p.prefix, if closes { "c" } else { "n" }, p.names.len()))
             p.names.push(move name)
+            if closes { end += 1 }
             done = end
         }
         at = end
@@ -161,11 +200,33 @@ priv fn count_items(event: md.Block, mut open: u64) {
     }
 }
 
-/// The start of the line when only spaces stand before `at`, or else `at`.
-priv fn line_start(source: [u8], at: u64) -> u64 {
+/// The column of `at` in its line. Tabs lead to the next multiple of four.
+priv fn column_of(source: [u8], at: u64) -> u64 {
     let start = at
-    while start > 0 && source[start - 1] == ' ' { start -= 1 }
-    if start == 0 || source[start - 1] == '\n' { start } else { at }
+    while start > 0 && source[start - 1] != '\n' { start -= 1 }
+    let column: u64 = 0
+    for b in source[start..at] { if b == '\t' { column += 4 - column % 4 } else if b & 192 != 128 { column += 1 } }
+    column
+}
+
+/// A line inside a paragraph can be indented by any depth, but what takes its place there cannot. Gives the start of the white space before `at`, and how
+/// many spaces have to take its place. `wanted` is the column of what it belongs to, and `slack` how much deeper
+/// it may stand.
+priv fn indent(source: [u8], wanted: u64, slack: u64, at: u64, in_list: bool) -> (u64, u64) {
+    let start = at
+    while start > 0 && (source[start - 1] == ' ' || source[start - 1] == '\t') { start -= 1 }
+    // Spaces before a definition would count for the lines below it.
+    if !in_list && (start == 0 || source[start - 1] == '\n') { return (start, 0) }
+    let (from, to) = (column_of(source, start), column_of(source, at))
+    if to <= wanted + slack { return (at, 0) }
+    (start, if wanted > from { wanted - from } else { 0 })
+}
+
+/// Whether the line at `at` starts with the signs of a heading.
+priv fn is_heading_line(source: [u8], at: u64) -> bool {
+    let i = at
+    while i < source.len() && source[i] == '#' { i += 1 }
+    i > at && i - at <= 6 && (i == source.len() || std.text.is_ascii_space(source[i]))
 }
 
 /// Finds the lines that define a footnote. `md` takes them for lines of paragraphs or tables; what it takes for code or HTML is left alone.
@@ -180,22 +241,26 @@ priv fn definitions(p: Prepared) -> Vec<Edit> {
             let span: Option<md.Span> = match batch.events[i] {
                 .Para { text, .. } | .Table { text, .. } => .Some(text),
                 // The line above `---`. A heading with `#` holds no definition.
-                .Heading { text, .. } => if source[batch.sources[i].start] == '#' { .None } else { .Some(text) },
+                .Heading { text, .. } => if is_heading_line(source, batch.sources[i].start) { .None } else { .Some(text) },
                 _ => .None,
             }
             let .Some(text) = span else { continue }
             let at = text.start
+            // The column of the paragraph, and then of the last definition in it, because the next one stands beside that.
+            let wanted = column_of(source, batch.source_span(md.Span { start: text.start, end: text.start }).start)
+            let slack: u64 = 3
             while at < text.end {
                 let end = std.bytes.find_byte(batch.text, at, text.end, '\n')
                 if find_mark(p.prefix, batch.text[at..end], 0) is .Some(m) && m.kind == 'n' && m.start == 0 && at + m.end < end && batch.text[at + m.end] == ':' {
                     let from = batch.source_span(md.Span { start: at, end: at + m.end + 1 })
-                    // Spaces before a definition would count for the lines below it.
-                    let start = if items == 0 { line_start(source, from.start) } else { from.start }
+                    let (start, spaces) = indent(source, wanted, slack, from.start, items > 0)
+                    wanted = column_of(source, start) + spaces
+                    slack = 0
                     let rest = from.end
                     while rest < source.len() && (source[rest] == ' ' || source[rest] == '\t') { rest += 1 }
                     let empty = rest == source.len() || source[rest] == '\n'
                     let filler = if empty { mark(p.prefix, "e", 0) } else { "" }
-                    edits.push(Edit { start, end: rest, text: "+   $filler", note: .Some(p.names[m.number].clone()) })
+                    edits.push(Edit { start, end: rest, text: "${std.text.repeat(" ", spaces)}${p.item}$filler", note: .Some(p.names[m.number].clone()) })
                 }
                 at = end + 1
             }
@@ -233,15 +298,17 @@ priv fn block_attributes(p: Prepared) -> (Vec<Edit>, Vec<str>) {
                 if only_attributes(line.trim()) is .None { break }
                 let from = batch.source_span(md.Span { start, end })
                 if start == text.start && !(could && follows_text(source, from.start)) { break }
-                // Four spaces would keep the comment inside the paragraph.
-                found.push(Edit { start: if items == 0 { line_start(source, from.start) } else { from.start }, end: from.end, text: line, note: .None })
+                let wanted = column_of(source, batch.source_span(md.Span { start: text.start, end: text.start }).start)
+                let (at, spaces) = indent(source, wanted, 3, from.start, items > 0)
+                found.push(Edit { start: at, end: from.end, text: "${std.text.repeat(" ", spaces)}$line", note: .None })
                 end = if start > first { start - 1 } else { first }
             }
             for k in 0..found.len() {
                 let e = found[found.len() - 1 - k]
                 let number = lists.len()
-                lists.push(e.text.clone())
-                edits.push(Edit { start: e.start, end: e.end, text: "<!--${mark(p.prefix, "b", number)}-->", note: .None })
+                lists.push(e.text.trim())
+                let spaces = e.text[0..std.text.find(e.text, "{") ?? 0].clone()
+                edits.push(Edit { start: e.start, end: e.end, text: "$spaces<!--${mark(p.prefix, "b", number)}-->", note: .None })
             }
         }
     }
@@ -274,7 +341,7 @@ priv fn apply(mut p: Prepared, edits: [Edit]) {
             old += 1
         }
         out.push_bytes(from[done..e.start])
-        if e.note is .Some(name) { notes.push(Note { name: name.clone(), at: out.len() }) }
+        if e.note is .Some(name) { notes.push(Note { name: name.clone(), at: out.len() + e.text.len() - e.text.trim_start().len() }) }
         out.push_str(e.text)
         done = e.end
     }

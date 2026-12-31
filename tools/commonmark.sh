@@ -32,6 +32,10 @@ if ! diff -u out/listed.tsv out/found.tsv; then
   echo "error: docs/commonmark.md: expected exactly the examples that differ. Lines with + are not on the list, lines with - give the expected HTML"
   exit 1
 fi
-for reason in $(sed -n 's/^| [0-9][0-9]* | [^|]* | \([a-z ,]*\) |$/\1/p' "$list" | tr -d , | tr ' ' '\n' | sort -u); do
+reasons=$(sed -n 's/^| [0-9][0-9]* | [^|]* |\([^|]*\)|$/\1/p' "$list" | sort -u)
+if printf '%s\n' "$reasons" | grep -v '^ [a-z][a-z]*\(, [a-z][a-z]*\)* $'; then
+  [ ! -s out/listed.tsv ] || { echo "error: docs/commonmark.md: expected one or more reasons in small letters, separated by commas"; exit 1; }
+fi
+for reason in $(printf '%s\n' "$reasons" | tr ', ' '\n\n' | sort -u); do
   grep -q -- "^- \*\*$reason:\*\*" "$list" || { echo "error: docs/commonmark.md: expected an explanation of the reason '$reason'"; exit 1; }
 done

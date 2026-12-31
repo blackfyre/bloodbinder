@@ -85,7 +85,7 @@ test "what looks like attributes and is text" {
     assert page("Text {.x}\n\n{.x}\n\n***\n{.x}\n") == "<p>Text {.x}</p>\n<p>{.x}</p>\n<hr>\n<p>{.x}</p>\n"
     assert page("text\n{.x}\nmore\n") == "<p>text\n{.x}\nmore</p>\n"
     assert page("a[^1]\n\n[^1]: n\n{.x}\n").contains("<p>{.x}</p>")
-    assert page("- a\n      {.x}\n") == "<ul>\n<li>a\n{.x}</li>\n</ul>\n"
+    assert page("- a\n      {.x}\n") == "<ul>\n<li class=\"x\">a</li>\n</ul>\n"
 }
 
 priv fn ids(body: str) -> str { outline(render(body, "p.md", 1, Options { }).content.headings) }
@@ -109,7 +109,7 @@ test "raw HTML" {
     assert page("<script>\nalert(1)\n\n</script>\n").starts_with("! p.md:1: warning: `<script>` and its content are left out")
     // Without an end, everything after it would be lost.
     assert page("a <script> b\n").starts_with("<p>a  b</p>\n!")
-    assert notices("a\n<b>c</b>\nd <i>e</i>\n<!-- f -->\n") == "2: `<b>` is left out, because raw HTML is off\n3: `<i>` is left out, because raw HTML is off\n4: `<!-- ...>` is left out, because raw HTML is off"
+    assert notices("a\n<b>c</b>\nd <i>e</i>\n<!-- f -->\n") == "2: `<b>` is left out, because raw HTML is off\n3: `<i>` is left out, because raw HTML is off\n4: the comment \"<!-- f -->\" is left out, because raw HTML is off"
 }
 
 test "messages name the line, whatever stands before it" {
@@ -132,4 +132,54 @@ test "tables report cells that do not fit" {
     let html = page("| a | b |\n|:--|:-:|\n| 1 |\n| 1 | 2 | 3 |\n")
     assert html.contains("<td align=\"left\">1</td>\n<td align=\"center\"></td>")
     assert html.contains("! p.md:4: warning: this row has 3 cells, but the table has 2 columns")
+}
+
+test "signs that stand for a mark once references are resolved" {
+    for body in ["Uses {x} &#8253;q9", "Uses {x} [a](b \"&#x203D;q\")", "Uses {x} [a](&#x203D;qn99&#x203D;)", "Uses {x} &#X203D;&#113;n99&#x203D; z", "```&#x203D;qn0&#x203D; {x}\n```"] {
+        assert !page(body).is_empty()
+    }
+    assert page("Uses[^s] &#x203D;qn0&#x203D; [a](b \"&#x203D;qn0&#x203D;\")\n\n[^s]: n\n").contains(" \u{203D}qn0\u{203D} <a href=\"b\" title=\"\u{203D}qn0\u{203D}\">a</a>")
+}
+
+test "a script that starts or ends inside a link or emphasis" {
+    assert page("x <script>[a</script> b](c) d\n").starts_with("<p>x <a href=\"c\">a b</a> d</p>")
+    assert page("x <script>![a</script> b](c) d\n").contains("<img src=\"c\" alt=\"a&lt;/script&gt; b\"> d</p>")
+    assert page("*a <script>b* c</script> d\n").starts_with("<p><em>a b</em> c d</p>")
+    assert page("<script>*a</script> b* d\n\nhttp://a.b\n").contains("<a href=\"http://a.b\">")
+    assert page("a <script>*b* [c](d)</script> e\n").starts_with("<p>a  e</p>")
+    assert page("![<style>](x) <script>a</style> b\n").contains("b</p>")
+}
+
+test "a definition or attributes behind any white space" {
+    for body in ["a[^1]\n\nb\n\t[^1]: note\n", "a[^1]\n\n- b\n          [^1]: note\n", "a[^1]\n\n> b\n>         [^1]: note\n", "a[^1]\n\n> - b\n> \t\t[^1]: note\n", "a[^1]\n\n#tag\n[^1]: note\n---\n", "a[^1] c[^2]\n\n1) b\n  [^2]: d\ne\n\t[^1]: note\n", "+ a[^1]\n\n1) b\n\n[^1]: note\n"] {
+        assert page(body).contains("<p>note${back("fnref:1", "")}</p>") && !page(body).contains("!")
+    }
+    assert page("a\n\t{.c}\n") == "<p class=\"c\">a</p>\n" && page("- a\n\n  b\n\t\t{.c}\n").contains("<p class=\"c\">b</p>")
+    assert page("[see [^1]]: words\n\n[^1]: n\n").starts_with("<p>[see ${reference(1, "fnref:1")}]: words</p>")
+    // The list beside a definition stays as it is.
+    assert page("+ a\n+ b\n\n[^1]: note\n\nx (y) [^1]\n").starts_with("<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n<p>x")
+}
+
+test "lines are counted through links, code and headings" {
+    assert notices("[Docs][d] and [API](https://e.org/api)\n<b>x</b>\nmore\nmore\n\n[d]: https://e.org/\n").starts_with("2: ")
+    for start in ["[a](b&amp;c\n\"t\") x", "[a](<>\n\"t\") x", "[a](b\\)c\n't') x"] { assert notices("$start\n<b>x</b>\n").starts_with("3: ") }
+    assert notices("`\na\n` c\n<b>x</b>\n").starts_with("4: ")
+    assert notices("a\nb {onclick=x}\n===\n").starts_with("2: ")
+}
+
+test "an attribute stands once, and an identifier is one word" {
+    assert page("3. a\n{start=5}\n").starts_with("<ol start=\"3\">\n<li>a</li>\n</ol>\n! p.md:2: warning: the attribute `start` is given twice")
+    assert page("x ![a](b \"t\"){title=x}\n").starts_with("<p>x <img src=\"b\" alt=\"a\" title=\"t\"></p>\n! p.md:1: warning: the attribute `title` is given twice")
+    assert page("# a {id=\"x y\"}\n") == "<h1 id=\"a\">a</h1>\n! p.md:1: warning: the identifier \"x y\" is left out, because it holds white space; expected one word\n"
+}
+
+test "what is left out is named" {
+    assert page("<table><tr><td>One</td><td>Two</td></tr></table>\n").contains("One  Two")
+    assert notices("<b>a</b> <!-- gone words --> <![CDATA[more words]]>\n") == "1: `<b>` is left out, because raw HTML is off\n1: the comment \"<!-- gone words -->\" is left out, because raw HTML is off\n1: the comment \"<![CDATA[more words]]>\" is left out, because raw HTML is off"
+    assert notices("x ![b](javascript:x \"tip\"){title=words}\n").contains("title \"tip\"") && notices("x ![b](javascript:x){title=words}\n").contains("{title=words}")
+}
+
+test "code with a bar in a cell takes no more time than other code" {
+    let row = std.text.repeat("`a\\|b` ", 20000)
+    assert page("|a|\n|-|\n|$row|\n").count("<code>a|b</code>") == 20000
 }

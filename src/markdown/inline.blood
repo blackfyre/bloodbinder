@@ -3,7 +3,7 @@ namespace markdown
 
 priv fn write_inline(mut s: State, text: [u8], line: u64, cell: bool, mut inlines: md.Inlines) {
     let ready = with_image_attributes(mut s, text, cell, mut inlines)
-    s.cursor = Cursor { text: ready.clone(), at: 0, line }
+    s.cursor = Cursor { text: ready.clone(), at: 0, line, last_break: std.text.rfind(ready, "\n") ?? 0 }
     s.image = .None
     s.skipping = ""
     s.html_line = 0
@@ -71,17 +71,31 @@ priv fn tag_name(tag: [u8]) -> str {
 
 priv fn is_hidden(name: str) -> bool { name == "script" || name == "style" }
 
-/// Whether every script and style that starts in the text also ends in it. If not, their content is shown, so that no other text is lost.
+/// Whether every script and style that starts in the text also ends in it, with each link and emphasis either inside or outside. If not, their
+/// content is shown, so that no other text is lost.
 priv fn skips_end(text: str, cell: bool, mut inlines: md.Inlines) -> bool {
     if !text.contains("<") { return true }
     let inside = ""
+    let (depth, images): (i64, i64) = (0, 0)
+    let is_whole = true
     parse(text, cell, mut inlines) { ev =>
+        let step: i64 = match ev { .Open { .. } | .Link { .. } | .Image { .. } => 1, .Close { .. } | .EndLink | .EndImage => -1, _ => 0 }
+        if ev is .Image { .. } { images += 1 }
+        if ev is .EndImage { images -= 1 }
+        if !inside.is_empty() {
+            depth += step
+            if depth < 0 { is_whole = false }
+        }
         if ev is .Html { text: t } {
             let name = tag_name(t)
-            if inside.is_empty() { if is_hidden(name) { inside = name } } else if name == "/$inside" { inside = "" }
+            // In the description of a picture a tag is text.
+            if inside.is_empty() { if is_hidden(name) && images == 0 { inside = name; depth = 0 } } else if name == "/$inside" {
+                if depth != 0 { is_whole = false }
+                inside = ""
+            }
         }
     }
-    inside.is_empty()
+    inside.is_empty() && is_whole
 }
 
 /// Goes on to the next line.
@@ -100,7 +114,7 @@ priv fn pass_to(mut s: State, at: u64) {
 /// Goes past `text` if it stands in the source as it is. With `code`, a line break there counts as the space here.
 priv fn pass_text(mut s: State, text: [u8], code: bool) {
     let source: [u8] = s.cursor.text
-    if text.len() == 0 { return }
+    if text.len() == 0 || s.cursor.at >= s.cursor.last_break { return }
     let from = s.cursor.at
     while from + text.len() <= source.len() {
         if !code {
@@ -115,7 +129,12 @@ priv fn pass_text(mut s: State, text: [u8], code: bool) {
         if start < source.len() && (source[start] == ' ' || source[start] == '\n') && text[0] != ' ' { start += 1 }
         let n: u64 = 0
         while n < text.len() && start + n < source.len() && (source[start + n] == text[n] || (source[start + n] == '\n' && text[n] == ' ')) { n += 1 }
-        if n == text.len() { pass_to(mut s, start + n); return }
+        if n == text.len() {
+            let end = after_space(source, start + n)
+            while end < source.len() && source[end] == '`' { end += 1 }
+            pass_to(mut s, end)
+            return
+        }
         from = if tick > from { tick } else { from + 1 }
     }
 }
@@ -123,30 +142,20 @@ priv fn pass_text(mut s: State, text: [u8], code: bool) {
 /// Goes past the address of a link or image that ends here, and gives the line on which the address stands. When it stands in a definition elsewhere,
 /// that is the line of the link.
 priv fn line_of_target(mut s: State, dest: [u8]) -> u64 {
+    if s.cursor.at >= s.cursor.last_break { return s.cursor.line }
     let source: [u8] = s.cursor.text
     let end = std.bytes.find_byte(source, s.cursor.at, source.len(), '\n')
     let from = s.cursor.at
     // The bracket is on this line, because each line break before it was counted. A few tries are enough: most often the first one is right.
     for _ in 0..20 {
         let i = std.bytes.find(source, from, end, "](")
-        if i == end || dest.len() == 0 { break }
-        i += 2
-        from = i
-        while i < source.len() && std.text.is_ascii_space(source[i]) { i += 1 }
-        if i < source.len() && source[i] == '<' { i += 1 }
-        if std.bytes.starts_with(source[i..], dest) {
-            pass_to(mut s, i)
+        if i == end { break }
+        from = i + 2
+        if target_at(source, i + 2, dest) is .Some(found) {
+            let (start, close) = found
+            pass_to(mut s, start)
             let line = s.cursor.line
-            i += dest.len()
-            if i < source.len() && source[i] == '>' { i += 1 }
-            while i < source.len() && std.text.is_ascii_space(source[i]) { i += 1 }
-            // The title can go over several lines too.
-            if i < source.len() && source[i] != ')' {
-                let close: u8 = if source[i] == '(' { ')' } else { source[i] }
-                i += 1
-                while i < source.len() && source[i] != close { i += if source[i] == '\\' { 2 } else { 1 } }
-            }
-            pass_to(mut s, std.num.min(i, source.len()))
+            pass_to(mut s, close)
             return line
         }
     }
@@ -155,6 +164,59 @@ priv fn line_of_target(mut s: State, dest: [u8]) -> u64 {
     let name = std.bytes.find(source, s.cursor.at, end, "][")
     if name < end { pass_to(mut s, std.bytes.find_byte(source, name + 2, source.len(), ']')) }
     line
+}
+
+/// Where the address `dest` starts and where its brackets close, when it stands behind the opening bracket that ends at `at`.
+priv fn target_at(source: [u8], at: u64, dest: [u8]) -> Option<(u64, u64)> {
+    let i = after_space(source, at)
+    let start = i
+    let is_pointed = i < source.len() && source[i] == '<'
+    if is_pointed { i += 1 }
+    i = after_address(source, i, dest) ?? return .None
+    if is_pointed { if i < source.len() && source[i] == '>' { i += 1 } else { return .None } }
+    let after = after_space(source, i)
+    if after >= source.len() { return .None }
+    if source[after] == ')' { return .Some((start, after)) }
+    // The title can go over several lines too.
+    if after == i || (source[after] != '"' && source[after] != '\'' && source[after] != '(') { return .None }
+    let close: u8 = if source[after] == '(' { ')' } else { source[after] }
+    i = after + 1
+    while i < source.len() && source[i] != close { i += if source[i] == '\\' { 2 } else { 1 } }
+    if i >= source.len() { return .None }
+    i = after_space(source, i + 1)
+    if i < source.len() && source[i] == ')' { .Some((start, i)) } else { .None }
+}
+
+priv fn after_space(source: [u8], at: u64) -> u64 {
+    let i = at
+    while i < source.len() && std.text.is_ascii_space(source[i]) { i += 1 }
+    i
+}
+
+/// The end of `dest` when it stands at `at`, perhaps with backslashes and character references.
+priv fn after_address(source: [u8], at: u64, dest: [u8]) -> Option<u64> {
+    let i = at
+    let k: u64 = 0
+    while k < dest.len() {
+        if i >= source.len() { return .None }
+        if source[i] == '\\' && i + 1 < source.len() && source[i + 1] == dest[k] && dest[k] != '\\' { i += 1 }
+        if source[i] == '&' {
+            let end = i + 1
+            while end < source.len() && end < i + 40 && (std.text.is_ascii_alnum(source[end]) || source[end] == '#') { end += 1 }
+            if end < source.len() && source[end] == ';' && !std.bytes.starts_with(dest[k..], source[i..end + 1]) {
+                // One character stands for the reference.
+                i = end + 1
+                k += 1
+                while k < dest.len() && dest[k] & 192 == 128 { k += 1 }
+                continue
+            }
+        }
+        if source[i] != dest[k] { return .None }
+        if source[i] == '\\' && i + 1 < source.len() && source[i + 1] == '\\' { i += 1 }
+        i += 1
+        k += 1
+    }
+    .Some(i)
 }
 
 priv fn write_event(mut s: State, ev: md.Inline, can_skip: bool) {
@@ -182,7 +244,7 @@ priv fn write_event(mut s: State, ev: md.Inline, can_skip: bool) {
             let is_shown = !quiet && !refused
             if is_shown { put(mut s, "<a href=\"${escaped(encoded_address(address))}\"${title_of(s, title)}>") }
             s.in_link += 1
-            s.targets.push(Target { written: string(dest), address, refused, end: if is_shown { "</a>" } else { "" }, slot: .None })
+            s.targets.push(Target { written: string(dest), address, title: title_text(s, title), refused, end: if is_shown { "</a>" } else { "" }, slot: .None })
         },
         .Image { dest, title, .. } => {
             let address = restored(s.p, dest)
@@ -194,10 +256,11 @@ priv fn write_event(mut s: State, ev: md.Inline, can_skip: bool) {
             if !quiet && !refused {
                 let k = new_slot(mut s, .Image, s.cursor.line)
                 slot = .Some(k)
+                if title is .Some(_) { s.slots[k].others.push(pages.Attribute { name: "title", value: title_text(s, title) }) }
                 put(mut s, "<img src=\"${escaped(encoded_address(address))}\" alt=\"")
-                end = "\"${title_of(s, title)}"
+                end = "\""
             }
-            s.targets.push(Target { written: string(dest), address, refused, end, slot })
+            s.targets.push(Target { written: string(dest), address, title: title_text(s, title), refused, end, slot })
         },
         .EndLink => {
             s.in_link -= 1
@@ -218,19 +281,22 @@ priv fn write_event(mut s: State, ev: md.Inline, can_skip: bool) {
 priv fn end_target(mut s: State) {
     let t = s.targets.pop() ?? return
     let line = line_of_target(mut s, t.written)
-    if t.refused { warn_address(mut s, t.address, line) }
+    if t.refused { warn_address(mut s, t.address, t.title, line) }
     put(mut s, t.end)
     if t.slot is .Some(slot) { put_place(mut s, "A", slot); put(mut s, ">") }
     s.image = t.slot
     write_waiting(mut s)
 }
 
+priv fn title_text(s: State, title: Option<[u8]>) -> str { if title is .Some(t) { restored(s.p, t) } else { "" } }
+
 priv fn title_of(s: State, title: Option<[u8]>) -> str {
-    if title is .Some(t) { " title=\"${escaped(restored(s.p, t))}\"" } else { "" }
+    if title is .Some(_) { " title=\"${escaped(title_text(s, title))}\"" } else { "" }
 }
 
-priv fn warn_address(mut s: State, address: str, line: u64) {
-    warn(mut s, line, "the address ${std.text.fmt_quoted(address)} is left out, because its kind is not known to be safe; expected a path or an address with one of ${std.text.join(SCHEMES.to_vec(), ", ")}. A colon in the name of a file needs ./ before the name")
+priv fn warn_address(mut s: State, address: str, title: str, line: u64) {
+    let what = if title.is_empty() { "is left out" } else { "is left out together with the title ${std.text.fmt_quoted(title)}" }
+    warn(mut s, line, "the address ${std.text.fmt_quoted(address)} $what, because its kind is not known to be safe; expected a path or an address with one of ${std.text.join(SCHEMES.to_vec(), ", ")}. A colon in the name of a file needs ./ before the name")
 }
 
 /// Words, with the marks among them.
@@ -240,21 +306,23 @@ priv fn write_words(mut s: State, text: [u8]) {
         write_plain(mut s, string(text[at..m.start]))
         at = m.end
         match m.kind {
-            'n' => {
+            'n' | 'c' => {
                 if s.note_of.lookup(key(s.p.names[m.number])) is .Some(note) {
                     s.references.push(note)
                     s.waiting.push(s.references.len() - 1)
                     write_waiting(mut s)
                 } else {
-                    let name = source_of(s.p, m)
+                    let name = "[^${s.p.names[m.number]}]"
                     warn(mut s, s.cursor.line, "the footnote `$name` has no definition; expected a line that starts with $name:")
                     write_plain(mut s, name)
                 }
+                if m.kind == 'c' { write_plain(mut s, "]") }
             },
             'i' => {
                 let list = only_attributes(s.p.lists[m.number]) ?? []
-                // Without a slot the picture itself was left out, and a warning said so.
-                if s.image is .Some(slot) { give(mut s, slot, list, s.cursor.line) }
+                if s.image is .Some(slot) { give(mut s, slot, list, s.cursor.line) } else {
+                    warn(mut s, s.cursor.line, "the attributes ${s.p.lists[m.number]} are left out together with their image; expected an image that can be shown")
+                }
             },
             _ => write_plain(mut s, source_of(s.p, m)),
         }
@@ -273,6 +341,11 @@ priv fn write_waiting(mut s: State) {
     for k in std.mem.take(mut s.waiting) { put_place(mut s, "N", k) }
 }
 
+priv const BLOCKS: [str; 28] = [
+    "td", "th", "tr", "li", "p", "div", "dt", "dd", "table", "ul", "ol", "dl", "caption", "blockquote", "pre", "section", "article", "header", "footer", "figcaption",
+    "summary", "option", "h1", "h2", "h3", "h4", "h5", "h6",
+]
+
 priv fn write_tag(mut s: State, tag: [u8], can_skip: bool) {
     let text = restored(s.p, tag)
     let is_ours = text.len() != tag.len() && std.bytes.starts_with(tag, "<!--${s.p.prefix}b")
@@ -285,11 +358,15 @@ priv fn write_tag(mut s: State, tag: [u8], can_skip: bool) {
     if can_skip && is_hidden(name) { s.skipping = name.clone(); s.html_line = 0 }
     // Words on both sides of a line break must not become one.
     if name == "br" { s.plain.push(" "); put(mut s, "\n") }
-    if s.html_line == line || (name.starts_with("/") && s.html_line > 0) { return }
-    s.html_line = line
-    let end = std.bytes.find_byte2(tag, 0, tag.len(), ' ', '\n')
-    let shown = if end < tag.len() { "${string(tag[0..end])} ...>" } else { string(tag) }
-    let what = if s.skipping.is_empty() { "`$shown` is left out, because raw HTML is off" } else { "`$shown` and its content are left out, because raw HTML is off" }
+    // Nor the words in two cells or blocks.
+    for block in BLOCKS { if name == block || name == "/$block" { s.plain.push(" "); put(mut s, " ") } }
+    // A comment has words of its own, so each is named.
+    let is_comment = std.bytes.starts_with(tag, "<!")
+    if !is_comment && (s.html_line == line || (name.starts_with("/") && s.html_line > 0)) { return }
+    if !is_comment { s.html_line = line }
+    let end = if is_comment { tag.len() } else { std.bytes.find_byte2(tag, 0, tag.len(), ' ', '\n') }
+    let shown = if is_comment { std.text.fmt_quoted(restored(s.p, tag)) } else if end < tag.len() { "${string(tag[0..end])} ...>" } else { string(tag) }
+    let what = if s.skipping.is_empty() { "${if is_comment { "the comment $shown" } else { "`$shown`" }} is left out, because raw HTML is off" } else { "`$shown` and its content are left out, because raw HTML is off" }
     warn(mut s, line, "$what; expected Markdown, or `raw_html = true` in bloodbinder.toml")
 }
 
@@ -302,7 +379,7 @@ priv fn write_autolink(mut s: State, kind: md.AutoKind, text: [u8]) {
     if kind is .Address && scheme_of(shown) is .Some(_) { scheme = "" }
     let address = "$scheme$shown"
     let is_link = s.in_image == 0 && s.in_link == 0 && (s.raw_html || is_safe_address(address, false))
-    if is_link { put(mut s, "<a href=\"${escaped(encoded_address(address))}\">") } else if s.in_image == 0 && s.in_link == 0 { warn_address(mut s, address, s.cursor.line) }
+    if is_link { put(mut s, "<a href=\"${escaped(encoded_address(address))}\">") } else if s.in_image == 0 && s.in_link == 0 { warn_address(mut s, address, "", s.cursor.line) }
     write_plain(mut s, shown)
     if is_link { put(mut s, "</a>") }
     if end < text.len() { write_words(mut s, text[end..]) }
