@@ -13,6 +13,8 @@ my %allowed = (
     regex => qr{^packages/highlight/},
     xml   => qr{^packages/highlight/},
 );
+# The tools for our own checks are not part of the program. What the program tells people goes through one file, which replaces signs that could change the terminal.
+my $terminal = 'src/terminal.blood';
 # Our own packages may be used anywhere.
 my %own = map { $_ => 1 } qw(highlight bloodbinder);
 
@@ -39,10 +41,10 @@ sub lines_without_comments {
     return @lines;
 }
 # Removes text and comments, and keeps the code in "${...}".
-my $inner = qr/\$\{(?:[^{}"]|"[^"]*")*\}/;
+my $inner = qr/\$(?<code>\{(?:[^{}"]|"(?:\\.|\$(?&code)|[^"\\])*"|(?&code))*\})/;
 sub code_of {
     my ($line) = @_;
-    my $kept = sub { ' ' . join(' ', $_[0] =~ /$inner/g) . ' ' };
+    my $kept = sub { my ($text) = @_; my @codes = $text =~ /$inner/g; return ' ' . join(' ', map { code_of($_) } @codes) . ' ' };
     $line =~ s/'\\?.'/ /g;                                    # '"'
     $line =~ s/\br#"(.*?)"#/$kept->($1)/ge;
     $line =~ s/"#/ /g;                                       # the end of a longer raw text: what follows is code
@@ -70,6 +72,10 @@ for my $path (sort @sources) {
             next if $path =~ $allowed{$name};
             complain("$path:$number: package '$name' may not be used in this module") if $line =~ /(?<![\w.])$name\.\w/;
         }
+        $line =~ s/\bneeds\s*\{[^{}]*\}//g;   # to pass the service on is no use of it
+        next if $path eq $terminal || $path =~ m{^tools/} || $path =~ /_tests\.blood$/;
+        complain("$path:$number: only $terminal may write to the terminal; use `say` or `complain`")
+            if $line =~ /\bStdio\b|\bStdoutWriter\b|(?<!\w)(?:e?print(?:ln)?|dbg)\s*\(|\bstd\.os\.(?:write|STDOUT|STDERR)/;
     }
 }
 print "ok: ", scalar(@sources), " source files, ", scalar(@manifests), " manifests\n" unless $bad;

@@ -6,7 +6,7 @@ priv const TAGS: [str; 32] = [
     "strong", "sup", "table", "tbody", "td", "th", "thead", "tr", "ul",
 ]
 
-priv const NAMES: [str; 15] = ["align", "alt", "checked", "cite", "class", "data-x", "disabled", "href", "id", "lang", "role", "src", "tabindex", "title", "type"]
+priv const NAMES: [str; 14] = ["align", "alt", "checked", "cite", "class", "disabled", "href", "id", "lang", "role", "src", "tabindex", "title", "type"]
 
 priv fn is_one_of(name: str, list: [str]) -> bool {
     for x in list { if x == name { return true } }
@@ -90,7 +90,7 @@ test "addresses that a browser would run" {
 }
 
 test "attributes that could run a script or change the page" {
-    for a in ["onclick=x", "OnClick=\"x\"", "ONLOAD='x'", "style=\"x\"", "STYLE=x", "srcdoc=x", "src=x", "href=x", "action=x", "formaction=x", "xlink:href=x", "@click=x", ":href=x", "x-on:click=x", "v-html=x", "ping=x", "srcset=x", "background=x", "is=x", "hx-get=x", "contenteditable=true", "autofocus=x", "title=x title=y"] {
+    for a in ["onclick=x", "OnClick=\"x\"", "ONLOAD='x'", "style=\"x\"", "STYLE=x", "srcdoc=x", "src=x", "href=x", "action=x", "formaction=x", "xlink:href=x", "@click=x", ":href=x", "x-on:click=x", "v-html=x", "ping=x", "srcset=x", "background=x", "is=x", "hx-get=x", "contenteditable=true", "autofocus=x", "data-x=1", "DATA-hx-on-click=x", "title=x title=y"] {
         for body in ["# h {.c $a}", "p\n{.c $a}", "- l\n{.c $a}", "> q\n{.c $a}", "|t|\n|-|\n|u|\n{.c $a}", "![i](j){.c $a}"] {
             let r = render(body, "p.md", 1, Options { })
             let html = html_of(r.content)
@@ -100,6 +100,11 @@ test "attributes that could run a script or change the page" {
         assert fault_in(html_of(code.content)) == ""
     }
     assert notices("```x {onclick=a style=b file=c}\n```\n").split("\n").len() == 2
+    // A template for code can still use such an attribute, and the page's author hears that it is not in the page.
+    let code = render("```x {data-x=1 aria-label=c}\ny\n```\n", "p.md", 1, Options { })
+    assert html_of(code.content).contains("aria-label=\"c\"") && !html_of(code.content).contains("data-x")
+    assert notices("```x {data-x=1}\n```\n").contains("the attribute `data-x` is not written to the page") && notices("```x {data-x=1}\n```\n").contains("raw_html = true")
+    for body in ["a\n{data-x=1}\n", "```x {data-x=1}\ny\n```\n"] { assert page_with(body, Options { raw_html: true }).contains(" data-x=\"1\"") }
     // The value stays inside its quotes.
     assert page("a\n{title='\"><script>'}\n") == "<p title=\"&quot;&gt;&lt;script&gt;\">a</p>\n"
     assert page_with("a\n{onclick=x style=y}\n", Options { raw_html: true }) == "<p onclick=\"x\" style=\"y\">a</p>\n"
@@ -198,4 +203,26 @@ test "words are never lost" {
         }
     }
     assert lost == ""
+}
+
+test "an attribute of the author stands beside the ones that every table and code block has" {
+    let own = "{.c tabindex=2 role=x data-x=1 tabindex=3}"
+    for body in ["|t|\n|-|\n|u|\n$own", "```x $own\ny\n```\n"] {
+        let r = render(body, "p.md", 1, Options { })
+        let html = html_of(r.content)
+        assert "$body ${fault_in(html)} ${r.messages.len()}" == "$body  2"
+        assert html.count(" tabindex=\"0\"") == 1 && html.count(" tabindex=\"2\" role=\"x\"") == 1 && html.count("tabindex") == 2 && !html.contains("data-x")
+        assert notices(body).contains("the attribute `data-x` is ") && notices(body).contains("the attribute `tabindex` is given twice")
+    }
+    assert page("|t|\n|-|\n|u|\n{tabindex=2}").starts_with("<div class=\"table\" tabindex=\"0\"><table tabindex=\"2\">")
+    assert page("```x {tabindex=2}\ny\n```\n").starts_with("<div class=\"code\" tabindex=\"2\"><pre tabindex=\"0\">")
+}
+
+/// A search through all earlier names for each one took a third of a second for 20,000 in a release build, and four times as long for twice as many.
+@timeout(ms: 20000)
+test "very many attributes" {
+    let n: u64 = 100000
+    let all = std.text.join(["k$i=1" for i in 0..n], " ")
+    assert render("```x {$all}\ny\n```\n", "p.md", 1, Options { }).messages.is_empty()
+    assert notices("```x {$all k7=2}\ny\n```\n").contains("the attribute `k7` is given twice")
 }

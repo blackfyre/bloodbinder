@@ -127,3 +127,50 @@ test "values nested very deep are an error with the line" {
         assert said("+++\ntitle = 'A'\n$text\n+++\n") == "a.md:3: error: the front matter cannot be read: $toml$why nests deeper than 64 levels\n"
     }
 }
+
+/// `n` keys, each written as `form` with its number in the place of `#`.
+priv fn many(n: u64, form: str, between: str) -> str { std.text.join([form.replace("#", "$i") for i in 0..n], between) }
+
+/// Ten times as many keys take about ten times as long. A search through all earlier keys for each one takes a hundred times as long, which is minutes here.
+@timeout(ms: 60000)
+test "front matter and settings with very many keys" {
+    let n: u64 = 60000
+    for (text, keys) in [("---\n${many(n, "k#: 1", "\n")}\n---\n", n), ("---\n${std.text.repeat("# c\n", n)}${many(n, "k#: 1", "\n")}\n---\n", n), ("---\n{${many(n, "\"\\u006b#\": 1", ",\n")}}\n---\n", n),
+        ("+++\n${many(n, "k# = 1", "\n")}\n+++\n", n), ("+++\n${many(n, "[k#]", "\n")}\n+++\n", n)] {
+        let messages: Vec<bloodbinder.Message> = []
+        let front = read_front("a.md", text, mut messages)
+        assert messages.len() == keys && front.params.len() == keys
+        assert messages[keys - 1].line - messages[0].line == keys - 1 && messages[keys - 1].text.contains("`k${keys - 1}`")
+    }
+    for text in ["---\nparams:\n${many(n, "  k#: 1", "\n")}\n---\n", "+++\n[params]\n${many(n, "k# = 1", "\n")}\n+++\n"] {
+        let messages: Vec<bloodbinder.Message> = []
+        assert read_front("a.md", text, mut messages).params.len() == n && messages.is_empty()
+    }
+    let messages: Vec<bloodbinder.Message> = []
+    let _ = read_settings(many(n, "k# = 1", "\n"), mut messages)
+    assert messages.len() == n && messages[n - 1].line == n
+}
+
+test "the lines of keys in braces" {
+    let text = "---\n{a: [1, {b: 2,\n c: 3}], # d: 4, {\n 'it''s, ': \"}\\\", e: 5\",\n f: rock 'n roll,\n \"g\":\"x, y\",\n !!str h: don't,\n ? i\n : 1, j, &k l: {m: 1}, o: x#y,\n p: 1}\n---\n"
+    let told = [line.split(". ")[0].clone() for line in said(text).lines()]
+    assert std.text.join(told, "|").replace(": warning: unknown key", "") == "a.md:2 `a`|a.md:4 `it's, `|a.md:5 `f`|a.md:6 `g`|a.md:7 `h`|a.md:8 `i`|a.md:9 `j`|a.md:9 `l`|a.md:9 `o`|a.md:10 `p`"
+}
+
+test "signs that are only letters do not hide the keys after them" {
+    for first in ["x :'z", "sad :'(", ":'x", "::\"x", "?x 'tis", "!<tag:yaml.org,2002:str> 1", "\"q\":'y'", "[1]", "a?", "x:'y", "!!str 'a, b'", "&n 'a, b'", "- 'x"] {
+        let told = [line.split(". ")[0].clone() for line in said("---\n{k0: $first,\n k1: 1,\n \"k2\": 2,\n k3: 3}\n---\n").lines()]
+        let expected = "a.md:2: warning: unknown key `k0`|a.md:3: warning: unknown key `k1`|a.md:4: warning: unknown key `k2`|a.md:5: warning: unknown key `k3`"
+        let all = std.text.join(told, "|")
+        // What the package refuses has no keys.
+        assert all == expected || all.contains("not valid YAML")
+    }
+    assert said("---\n{!<tag:yaml.org,2002:str> k0: 1,\n k1: 1}\n---\n").contains("a.md:3: warning: unknown key `k1`")
+}
+
+test "names that are there twice, wherever they stand" {
+    assert said("---\nsize: 1\nx: 1\nparams:\n  size: 2\n  y: 1\n  x: 3\n---\n").contains("a.md:4: error: `size` is there twice, once below `params`")
+    assert said("---\nsize: 1\nx: 1\nparams:\n  size: 2\n  y: 1\n  x: 3\n---\n").contains("a.md:4: error: `x` is there twice")
+    assert said("---\nparams:\n  size: 2\nsize: 1\n---\n").contains("a.md:4: error: `size` is there twice")
+    assert said("---\na: 1\nb: 1\n\"\\u0061\": 2\n---\n").starts_with("a.md:4: error: the front matter cannot be read: ")
+}

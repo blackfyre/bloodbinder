@@ -19,6 +19,8 @@ priv struct Front {
     priv template: str = "",
     priv template_line: u64 = 0,
     priv params: Vec<pages.Entry> = [],
+    /// The line of the key that brought each of them.
+    priv param_lines: Vec<u64> = [],
     priv body: str = "",
     priv body_line: u64 = 1,
 }
@@ -72,6 +74,9 @@ priv fn read_front(file: str, text: str, mut messages: Vec<bloodbinder.Message>)
             use_field(mut front, file, field, mut messages) catch { Fault { line: at, text: why } => messages.push(error(file, at, why)) }
         },
     }
+    for i in pages.repeated([p.name.clone() for p in front.params]) {
+        messages.push(error(file, front.param_lines[i], "`${bloodbinder.shown(front.params[i].name)}` is there twice, once below `params` and once beside it; expected it below `params` only"))
+    }
     front
 }
 
@@ -89,9 +94,9 @@ priv fn use_field(mut front: Front, file: str, f: Field, mut messages: Vec<blood
         "slug" => { front.slug = .Some(as_text(f)?); front.slug_line = f.line },
         "url" => { front.url = .Some(as_text(f)?); front.url_line = f.line },
         "template" => { front.template = as_text(f)?; front.template_line = f.line },
-        "params" => for entry in as_map(f)? { add_param(mut front, entry, f.line)? },
+        "params" => for entry in as_map(f)? { add_param(mut front, entry, f.line) },
         _ => {
-            add_param(mut front, pages.Entry { name: f.name.clone(), value: f.value.clone() }, f.line)?
+            add_param(mut front, pages.Entry { name: f.name.clone(), value: f.value.clone() }, f.line)
             let (like, distance) = nearest(f.name, PAGE_KEYS)
             let hint = if distance <= 2 { "Did you mean `$like`? If it is a key of your own, put it below `params`" } else { "Put keys of your own below `params`" }
             messages.push(bloodbinder.Message { level: .Warning, file: file.clone(), line: f.line, text: "unknown key `${bloodbinder.shown(f.name)}`. $hint. Templates find it in the page's parameters" })
@@ -99,11 +104,6 @@ priv fn use_field(mut front: Front, file: str, f: Field, mut messages: Vec<blood
     }
 }
 
-priv fn add_param(mut front: Front, entry: pages.Entry, line: u64) fails { Fault } {
-    if pages.find_entry(front.params, entry.name) is .Some(_) {
-        fail Fault { line, text: "`${bloodbinder.shown(entry.name)}` is there twice, once below `params` and once beside it; expected it below `params` only" }
-    }
-    front.params.push(entry.clone())
-}
+priv fn add_param(mut front: Front, entry: pages.Entry, line: u64) { front.params.push(entry.clone()); front.param_lines.push(line) }
 
 priv fn error(file: str, line: u64, text: str) -> bloodbinder.Message { bloodbinder.Message { level: .Error, file: file.clone(), line, text: text.clone() } }

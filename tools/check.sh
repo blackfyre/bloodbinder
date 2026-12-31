@@ -7,7 +7,7 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 root=${BLOODBINDER_ROOT:-$here}
 export BLOODBINDER_ROOT="$root"
-parts='pins imports grammars check test lint licences built_in chroma commonmark random example command look release docs openspec spikes'
+parts='pins imports grammars check test addresses lint licences built_in chroma commonmark random example command look release docs openspec spikes'
 
 # The Blood version has to be the same in the workspace, the container and the trials that the checks build.
 part_pins() {
@@ -28,6 +28,8 @@ part_grammars() { perl "$here/tools/check-grammars.pl" "$root/packages/grammars"
 part_built_in() { perl "$here/tools/built-in.pl" --check "$root"; }
 part_check() { "$here/dev" blood check; }
 part_test() { "$here/dev" blood test; }
+# The same tests, and an error for each access to memory that is not theirs.
+part_addresses() { "$here/dev" blood test --asan; }
 # Unlike the other commands, lint does not fetch the packages that are missing.
 part_lint() { "$here/dev" blood pkg fetch && "$here/dev" blood lint; }
 # The licences that the program prints have to be those of what the container puts into it.
@@ -64,9 +66,9 @@ lane() {
   done
 }
 # The image is built once, before the lanes ask for it together. If that fails, the parts that need it fail and say why.
-case "$chosen" in *" check "*|*" test "*|*" lint "*|*" licences "*|*" chroma "*|*" commonmark "*|*" random "*|*" example "*|*" command "*|*" look "*|*" release "*|*" docs "*|*" spikes "*) "$here/dev" true || : ;; esac
+case "$chosen" in *" check "*|*" test "*|*" addresses "*|*" lint "*|*" licences "*|*" chroma "*|*" commonmark "*|*" random "*|*" example "*|*" command "*|*" look "*|*" release "*|*" docs "*|*" spikes "*) "$here/dev" true || : ;; esac
 lane pins imports grammars built_in &
-lane check test lint licences chroma commonmark random example command look release docs &
+lane check test addresses lint licences chroma commonmark random example command look release docs &
 lane openspec &
 lane spikes &
 wait

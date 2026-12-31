@@ -7,7 +7,8 @@ A static site generator written in [Blood](https://github.com/anomalyco/blood), 
 
 **Nothing is released yet, but the program builds sites.** `bloodbinder build FOLDER` turns a folder of Markdown into a complete site, and
 `bloodbinder help` names all commands. The documentation is in [`docs/site`](docs/site/index.md) and starts with a [quick
-start](docs/site/quick-start.md). It is a site that the program builds itself, and is not online yet. The highlighting engine in
+start](docs/site/quick-start.md). It is a site that the program builds itself, and goes to
+https://blackfyre.github.io/bloodbinder/ with the first release. The highlighting engine in
 `packages/highlight` is measured against Chroma's test files, and the built-in look is checked in a browser with an accessibility checker.
 
 To try it on Linux x86-64 with Podman, from a copy of this repository:

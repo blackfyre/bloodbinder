@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the documentation in docs/site with the released program, and follows the quick start and the page about publishing with the text of
-# these pages: tools/docs.sh, after tools/release.sh. The commands run in containers without a network. The finished site stays in out/docs/site.
+# these pages: tools/docs.sh, after tools/release.sh. The commands run in containers without a network. The finished site stays in
+# out/docs/bloodbinder, because its addresses begin with /bloodbinder/: python3 -m http.server --bind 127.0.0.1 --directory out/docs shows it.
 # Needs Podman and Perl.
 # shellcheck disable=SC2329 # some functions are called by name
 set -eu
@@ -50,7 +51,7 @@ if check 'the documentation, strict' in_image "$debian" "$work/site" bloodbinder
   if links "$work/site"; then echo 'error: the finished site: expected folders and files, without links'; exit 1; fi
   rm -rf "$root/out/docs"
   mkdir -p "$root/out/docs"
-  cp -r "$work/site/docs-site" "$root/out/docs/site"
+  cp -r "$work/site/docs-site" "$root/out/docs/bloodbinder"
 fi
 
 # The steps have numbers. What follows them on the page is not needed for a first site.

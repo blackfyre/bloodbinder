@@ -61,6 +61,9 @@ flowchart LR
 `content`, `markdown`, `pages`, `template` and `output` are modules in `src/`. Each Blood package is imported in one module only:
 `md` in `markdown`, `yaml` and `toml` in `content`, `regex` and `xml` in `packages/highlight`. A check enforces this list.
 
+`src/terminal.blood` alone writes to the terminal. It replaces characters that could change what the terminal shows, for every line and not where a message
+is made, so that a new message cannot forget it. The same check enforces this.
+
 ## Decisions
 
 ### 1. Highlighting: our own engine that reads Chroma's grammar format
@@ -218,6 +221,9 @@ names no user: Podman without root maps root in the container to the user who st
 under a number that is nobody's. The list of parts (SPDX) is made from the lock file and the list of grammars, and a check compares it with what the program itself
 shows. `docs/releases.md` has the details.
 
+The documentation goes to GitHub Pages when a release is published, so what readers see belongs to a program that they can download. The workflow `pages` builds
+it from the commit of the release in a job that can only read; a second job, which runs none of our code, has the rights to publish.
+
 ### 9. How Blood's releases are followed
 
 - **One pin** in `workspace.blood`, and in the container file with a checksum. Every check, release and developer uses it.
@@ -324,7 +330,7 @@ Phase 2 has its own OpenSpec change. It may correct this section; it must not br
 - **[A Blood release breaks the source or a package we use]** → Pin, daily trial, few importing modules. A break can still cost days,
   and there is no older release line that receives corrections.
 - **[Safe Blood code corrupts memory because of the known gaps]** → The program runs on the author's own files, not as a server.
-  Two builds must give the same bytes, tests also run with Blood's address checks, and foreign input is kept out of this change.
+  Two builds must give the same bytes, tests also run with Blood's address checks (part `addresses` of `tools/check.sh`), and foreign input is kept out of this change.
   A wrong page remains possible; the text check protects code blocks only.
 - **[An expression takes very long on certain text]** → Blood's `regex` limits the work of each search. The engine must notice
   when that limit is reached (decision 2); task 2.1 tests it.
@@ -338,5 +344,4 @@ Nothing exists to migrate. A release is a tag; going back means downloading the 
 
 ## Open Questions
 
-- Where the documentation site is hosted. Until that is decided it is built and checked but not published.
 - Whether a macOS program is offered. Blood supports it; nobody has tried ours there.

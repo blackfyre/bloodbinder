@@ -117,13 +117,17 @@ These attributes are possible:
 
 | Element | Attributes |
 |---|---|
-| every one | `title`, `lang`, `dir`, `role`, `hidden`, `translate`, `tabindex`, `align`, `itemprop`, `itemscope`, `itemtype`, `itemid`, `itemref`, and names that start with `data-` or `aria-` |
+| every one | `title`, `lang`, `dir`, `role`, `hidden`, `translate`, `tabindex`, `align`, `itemprop`, `itemscope`, `itemtype`, `itemid`, `itemref`, and names that start with `aria-` |
 | image | also `width`, `height`, `loading`, `decoding`, `fetchpriority`, `sizes` |
 | list | also `start`, `reversed`, `type` |
 | quote | also `cite` |
 | code block | any name. Those that are not in the first row are for templates and do not become attributes in the page |
 
 The address in `cite` is written as it is: it is neither checked nor led to a page.
+
+A name that starts with `data-` needs `raw_html = true`, because some libraries in the browser run what is in such an attribute. Without the setting it
+is left out with a warning. A code block keeps it for templates, and the warning says that it is not in the page. An address that could run
+a script, and a name with `.`, `:` or `@`, are left out there too.
 
 Any other attribute is left out with a warning, above all those that could run a script:
 

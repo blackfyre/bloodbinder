@@ -58,5 +58,5 @@ look "$out/site" /docs/ guide/elements/ || failed=1
 pictures=''
 look "$out/other-site" / guide/elements/ || failed=1
 if [ -n "$shots" ]; then mkdir -p "$shots/docs"; pictures="$shots/docs"; fi
-look "$out/docs-site" / - || failed=1
+look "$out/docs-site" /bloodbinder/ - || failed=1
 exit "$failed"

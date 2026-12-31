@@ -75,6 +75,17 @@ difference, it fails.
 
 - `package.blood` and `src/main.blood` need the version.
 
+## The documentation on the web
+
+The workflow `pages` publishes `docs/site` at https://blackfyre.github.io/bloodbinder/. It has never run. It starts when a release is published, and by hand on
+`main`. The first job builds the program from that commit, runs `tools/docs.sh` and can only read. The second one runs only GitHub's action for Pages.
+
+Before the first time, the maintainer sets two things in the settings of the repository:
+
+1. Under "Pages", the source "GitHub Actions".
+2. Under "Environments", for `github-pages`, a rule that allows tags such as `v*` beside `main`. A release starts the workflow on its tag, and GitHub's default rule
+   allows only the main branch.
+
 ## Making a release
 
 The workflow `release` is a draft that has never run. It starts only by hand and on `main`, runs all checks, and makes a draft release that only
