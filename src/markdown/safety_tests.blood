@@ -205,6 +205,19 @@ test "words are never lost" {
     assert lost == ""
 }
 
+test "an attribute of the author stands beside the ones that every table and code block has" {
+    let own = "{.c tabindex=2 role=x data-x=1 tabindex=3}"
+    for body in ["|t|\n|-|\n|u|\n$own", "```x $own\ny\n```\n"] {
+        let r = render(body, "p.md", 1, Options { })
+        let html = html_of(r.content)
+        assert "$body ${fault_in(html)} ${r.messages.len()}" == "$body  2"
+        assert html.count(" tabindex=\"0\"") == 1 && html.count(" tabindex=\"2\" role=\"x\"") == 1 && html.count("tabindex") == 2 && !html.contains("data-x")
+        assert notices(body).contains("the attribute `data-x` is ") && notices(body).contains("the attribute `tabindex` is given twice")
+    }
+    assert page("|t|\n|-|\n|u|\n{tabindex=2}").starts_with("<div class=\"table\" tabindex=\"0\"><table tabindex=\"2\">")
+    assert page("```x {tabindex=2}\ny\n```\n").starts_with("<div class=\"code\" tabindex=\"2\"><pre tabindex=\"0\">")
+}
+
 /// A search through all earlier names for each one took a third of a second for 20,000 in a release build, and four times as long for twice as many.
 @timeout(ms: 20000)
 test "very many attributes" {
