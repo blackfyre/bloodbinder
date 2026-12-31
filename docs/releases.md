@@ -21,10 +21,12 @@ The program is built once. The list, the image and the checks take that file, so
 
 ## What is checked
 
-- The checksums, and that the image holds the same program.
+- The checksums, and that the image holds the same program and no other file.
+- That the program names the version in `package.blood`.
 - The program in images of Debian 13 and Alpine to which nothing was added, and in its own image, all without a network and with a read-only
   system: `version`, and `explain` on an example site. If Docker is there, the image is tried with Docker too.
-- That the program has no instruction that needs AVX. Blood's default for x86-64 needs AVX2.
+- That the program has none of the instructions that came after the first x86-64 processors, from SSE3 to AVX-512, by a list of their names in
+  `tools/check-release.sh`. Blood's default for x86-64 needs AVX2.
 - The list of parts, see below.
 
 **Not checked yet:** `build`, and that files written by the container image belong to the user who started it, because the command `build` does not
@@ -52,14 +54,19 @@ its licence and origin.
 - **A grammar that is not in the program is not on the list.** At present that is all 241, because no command uses them yet; the compiler leaves them out.
   They appear by themselves when `build` uses them.
 
-The check looks into the program and compares it with the list in both directions. It would not notice a package of which the program shows no source file.
-Work of others inside Blood's own files is named in a comment, from Blood's `THIRD-PARTY-NOTICES.md`.
+The check looks into the program and compares it with the list in both directions. Then it makes the list again and expects the same text, so a changed
+version or licence is noticed too. A package of which the program shows no source file stays `DEPENDS_ON`, even if some of its code is there.
+
+Blood's own licence is MIT, and some of its files follow work of others. The licence of a package names the licences of all such work in its
+folder, and a comment names the work, both from Blood's `THIRD-PARTY-NOTICES.md` and without its test files. So the list can name a licence whose
+work is not in the program, but it does not leave one out that Blood names.
 
 ## Is the build repeatable?
 
-On one machine, with the same container image and the source at the same path in the container, yes: on 31 December 2026 three builds with Blood 0.0.28, two of
-them with empty caches, gave the same program byte for byte. Other machines, other paths and other versions of the tools were not compared, so
-we do not promise it. If `--again` finds a difference, it fails.
+So far, yes, but we do not promise it. On 31 December 2026 three builds with Blood 0.0.28 on one machine, two of them with empty caches, gave the same
+program byte for byte. For one commit, GitHub's machine gave the same program, image and list as that machine. Both used the same container
+file, and the source was at the same path in the container. Other paths and other versions of the tools were not compared. If `--again` finds a
+difference, it fails.
 
 ## Before the first release
 

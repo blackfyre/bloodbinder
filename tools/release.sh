@@ -56,7 +56,8 @@ image=$(podman build --quiet --network none --timestamp "$time" --label "org.ope
   --label org.opencontainers.image.licenses=MIT --label org.opencontainers.image.source=https://github.com/blackfyre/bloodbinder \
   -f "$here/container/release/Containerfile" "$out")
 podman push --quiet "$image" "docker-archive:$out/$name-image.tar:localhost/bloodbinder:$version"
-podman image rm "$image" > /dev/null 2>&1 || :
+# The same image can be here under a name already, loaded by the user. Then it stays.
+[ "$(podman image inspect --format '{{len .RepoTags}}' "$image")" != 0 ] || podman image rm "$image" > /dev/null
 
 (cd "$out" && sha256sum "$name" "$name-image.tar" "$name.spdx.json" > SHA256SUMS)
 cat "$out/SHA256SUMS"

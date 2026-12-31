@@ -17,17 +17,31 @@ alpine=docker.io/library/alpine:3.25.1@sha256:4982316723c1242097cdb63f1362899011
 [ -n "$debian" ] || { echo "error: container/Containerfile: expected FROM with debian:trixie-slim and its digest"; exit 1; }
 
 mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder"
+# Two checks at the same time would load and remove the same image.
+exec 9> "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder/release.lock"
+flock 9
 work=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder/release.XXXXXX")
-loaded=''
-clean_up() {
-  # shellcheck disable=SC2086 # an engine and an image
-  [ -z "$loaded" ] || printf '%s\n' "$loaded" | while read -r engine image; do $engine rmi "$image" > /dev/null 2>&1 || :; done
-  rm -rf "$work"
+engine=''
+# Leaves the images as they were: the user can have one of the same name.
+unload() {
+  [ -n "$engine" ] || return 0
+  if [ -z "$before" ]; then "$engine" rmi "$reference" > /dev/null 2>&1 || :
+  elif [ "$before" != "$image" ]; then
+    "$engine" tag "$before" "$reference"
+    [ "$("$engine" image inspect --format '{{len .RepoTags}}' "$image")" != 0 ] || "$engine" rmi "$image" > /dev/null 2>&1 || :
+  fi
+  engine=''
 }
+clean_up() { unload; rm -rf "$work"; }
 trap clean_up EXIT
 failed=0
 ok() { echo "ok    $1"; }
 bad() { echo "FAIL  $1"; [ ! -f "$work/log" ] || sed 's/^/      /' "$work/log"; failed=1; }
+
+# Otherwise Podman's messages about the download would be among those of the program.
+for image in "$debian" "$alpine"; do podman image exists "$image" || podman pull --quiet "$image" > /dev/null; done
+
+version=$(sed -n 's/^ *version: *"\([^"]*\)".*/\1/p' "$root/package.blood")
 
 # The example site. `explain` reads it and `build` writes into a copy.
 mkdir -p "$work/site/guide" "$work/site/templates"
@@ -42,8 +56,9 @@ try() {
   for command in $commands; do
     case "$command" in
       version)
-        want="bloodbinder $(sed -n 's/^pub const VERSION: str = "\(.*\)"/\1/p' "$root/src/main.blood")"
-        if "$@" version > "$work/log" 2>&1 && [ "$(cat "$work/log")" = "$want" ]; then ok "$place: version"; else bad "$place: version, expected '$want'"; fi ;;
+        # The program has its version from src/main.blood, everything else has it from package.blood.
+        if "$@" version > "$work/log" 2>&1 && [ "$(cat "$work/log")" = "bloodbinder $version" ]; then ok "$place: version"
+        else bad "$place: version, expected 'bloodbinder $version' as in package.blood"; fi ;;
       explain)
         if "$@" explain guide/start.md > "$work/log" 2>&1 && grep -qx 'address: /guide/start/' "$work/log" && grep -qx 'template: page.html' "$work/log"; then
           ok "$place: explain"
@@ -61,12 +76,12 @@ try() {
   done
 }
 # The options are the same everywhere: no network, and nothing of the system can be written except the site.
-in_image() { image=$1; shift; podman run --rm --network none --read-only --security-opt label=disable -v "$files/$name:/bloodbinder:ro" -v "$site:/site" -w /site "$image" /bloodbinder "$@"; }
+in_image() { from=$1; shift; podman run --rm --network none --read-only --security-opt label=disable -v "$files/$name:/bloodbinder:ro" -v "$site:/site" -w /site "$from" /bloodbinder "$@"; }
 own_image() {
-  engine=$1 image=$2; shift 2
+  with=$1 from=$2; shift 2
   user=''
-  [ "$engine" = podman ] || user="--user=$(id -u):$(id -g)"
-  "$engine" run --rm --network none --read-only --security-opt label=disable ${user:+"$user"} -v "$site:/site" "$image" "$@"
+  [ "$with" = podman ] || user="--user=$(id -u):$(id -g)"
+  "$with" run --rm --network none --read-only --security-opt label=disable ${user:+"$user"} -v "$site:/site" "$from" "$@"
 }
 
 (cd "$files" && sha256sum --strict -c SHA256SUMS) > "$work/log" 2>&1 || :
@@ -78,33 +93,47 @@ done
 mkdir -p "$root/out" && inside=$(mktemp -d "$root/out/parts.XXXXXX")
 cp "$files/$name" "$files/$name.spdx.json" "$inside"
 if "$here/dev" perl tools/parts.pl --check "out/${inside##*/}/$name.spdx.json" "out/${inside##*/}/$name" > "$work/log" 2>&1; then ok "list of parts: $(cat "$work/log")"; else bad 'list of parts'; fi
-# Blood's default for x86-64 uses AVX2, whose registers are called ymm.
-if "$here/dev" sh -c "objdump -d --no-show-raw-insn 'out/${inside##*/}/$name' > /tmp/code && test -s /tmp/code && ! grep -m 3 '%[yz]mm' /tmp/code" > "$work/log" 2>&1; then
-  ok 'no instruction needs AVX'
+# What came after the first x86-64 processors: SSE3 to SSE4.2, AVX and FMA, whose names begin with v, and the smaller additions. `tzcnt` is not
+# here, because an older processor runs it as `bsf`.
+newer='v[a-z0-9]+|popcnt|lzcnt|movbe|cmpxchg16b|crc32[a-z]*|andn|bextr|bls[a-z]+|bzhi|mulx|rorx|sarx|shlx|shrx|pdep|pext|adcx|adox|aes[a-z0-9]+|sha(1|256)[a-z0-9]+|pclmul[a-z]*'
+newer="$newer|addsub[a-z]+|hadd[a-z]+|hsub[a-z]+|lddqu|movddup|movs[hl]dup|pabs[bwd]|palignr|phadd[a-z]+|phsub[a-z]+|pmaddubsw|pmulhrsw|pshufb|psign[bwd]"
+newer="$newer|blend[a-z]+|pblend[a-z]+|dpp[sd]|extractps|insertps|movntdqa|mpsadbw|packusdw|pcmpeqq|pcmpgtq|pcmp[ei]str[im]|pextr[bdq]|phminposuw|pinsr[bdq]|pmax(sb|sd|ud|uw)"
+newer="$newer|pmin(sb|sd|ud|uw)|pmov[sz]x[a-z]+|pmuldq|pmulld|ptest|round[ps][sd]"
+if "$here/dev" sh -c "objdump -d --no-show-raw-insn 'out/${inside##*/}/$name' > /tmp/code && test -s /tmp/code && ! grep -m 3 -E '^ *[0-9a-f]+:[[:space:]]+($newer)([[:space:]]|\$)' /tmp/code" > "$work/log" 2>&1; then
+  ok 'no instruction of a newer x86-64 processor'
 else bad 'expected a program for generic x86-64'; fi
 rm -rf "$inside"
 
 try 'Debian 13' in_image "$debian"
 try 'Alpine' in_image "$alpine"
-for engine in podman docker; do
-  if [ "$engine" = docker ] && { ! command -v docker > /dev/null || ! docker info > /dev/null 2>&1 || docker --version | grep -qi podman; }; then
+
+# The image holds the released program, and at most the empty folder for the site: some versions of Podman make it already here.
+mkdir "$work/image" "$work/inside"
+tar -xf "$files/$name-image.tar" -C "$work/image"
+reference=$(sed -n 's/.*"RepoTags":\["\([^"]*\)"\].*/\1/p' "$work/image/manifest.json")
+number=$(sed -n 's/.*"Config":"\([0-9a-f]*\)\.json".*/\1/p' "$work/image/manifest.json")
+for layer in $(sed -n 's/.*"Layers":\[\([^]]*\)\].*/\1/p' "$work/image/manifest.json" | tr -d '"' | tr ',' ' '); do
+  tar -tf "$work/image/$layer"
+  tar -xf "$work/image/$layer" -C "$work/inside"
+done > "$work/list"
+cp "$work/list" "$work/log"
+if [ "$(grep -vx 'site/' "$work/list")" = bloodbinder ] && cmp "$files/$name" "$work/inside/bloodbinder" >> "$work/log" 2>&1; then
+  ok 'container image: the released program and nothing else'
+else bad 'container image: expected the released program and nothing else'; fi
+
+for tool in podman docker; do
+  if [ "$tool" = docker ] && { ! command -v docker > /dev/null || ! docker info > /dev/null 2>&1 || docker --version | grep -qi podman; }; then
     echo '--    container image with docker: not tried, Docker is not here'
     continue
   fi
-  if ! "$engine" load -i "$files/$name-image.tar" > "$work/log" 2>&1; then bad "container image with $engine: expected that it loads"; continue; fi
-  image=$(sed -n 's/^Loaded image: *//p' "$work/log")
-  # In Podman the number of the image is in the archive. A name can move to an image of another checkout in the meantime.
-  [ "$engine" = docker ] || image=$(tar -xOf "$files/$name-image.tar" manifest.json | sed -n 's/.*"Config":"\([0-9a-f]*\)\.json".*/\1/p')
-  loaded="$loaded$engine $image
-"
-  # The image has the program and an empty folder for the site, and the program is the released one.
-  id=$("$engine" create "$image")
-  "$engine" export "$id" > "$work/image.tar"; "$engine" rm "$id" > /dev/null
-  rm -rf "$work/inside" && mkdir "$work/inside"
-  tar -xf "$work/image.tar" -C "$work/inside" bloodbinder
-  tar -tf "$work/image.tar" > "$work/log"
-  if cmp "$files/$name" "$work/inside/bloodbinder" >> "$work/log" 2>&1; then ok "container image with $engine: the released program"; else bad "container image with $engine: another program"; fi
-  try "container image with $engine" own_image "$engine" "$image"
+  before=$("$tool" image inspect --format '{{.Id}}' "$reference" 2> /dev/null || :)
+  if ! "$tool" load -i "$files/$name-image.tar" > "$work/log" 2>&1; then bad "container image with $tool: expected that it loads"; continue; fi
+  # Docker can count the number of an image in another way.
+  image=$("$tool" image inspect --format '{{.Id}}' "$reference")
+  engine=$tool
+  if [ "$tool" = podman ] && [ "$image" != "$number" ]; then bad "container image with $tool: expected the image $number, got $image"; fi
+  try "container image with $tool" own_image "$tool" "$image"
+  unload
 done
 
 # When the program learns `build`, the word has to be added above; without this, nobody would notice that it is not tried.
