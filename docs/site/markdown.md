@@ -118,6 +118,8 @@ These attributes are possible:
 | quote | also `cite` |
 | code block | any name. Those that are not in the first row are for templates and do not become attributes in the page |
 
+The address in `cite` is written as it is: it is neither checked nor led to a page.
+
 Any other attribute is left out with a warning, above all those that could run a script:
 
 ```markdown
@@ -175,8 +177,9 @@ Measure twice.[^why]
 </section>
 ```
 
-A name holds no spaces, and its capitals do not count. A reference without a definition stays as it is written, with a warning. There is also a
-warning when a note is defined twice or never used.
+A name can be any word or number without quotes, spaces and the signs ``[ ] { } < > | = \ ` ``, and its capitals do not count. A reference without a
+definition stays as it is written, with a warning. There is also a warning when a note is defined twice or never used. With any of these it is
+no footnote: CommonMark reads `[^two words]: text` as the definition of a link.
 
 ## Images
 
@@ -206,7 +209,7 @@ See [how to start](start.md#install), [the plan](../files/plan.pdf),
 ```
 
 - **A path** leads to a Markdown file, another file, or a folder that has a page. With `/` at the start it begins at the source folder. Then
-  the address of a page, such as `/about/`, works too, without the path of the base address.
+  the address of a page, such as `/about/`, works too, without the path of the base address. If a file or folder has that name, the link leads there.
 - **What follows `#`** has to be the identifier of a heading or another element of that page. For files that are no pages it is not checked.
 - **Spaces** in a path are written `%20`, or the whole path stands between `<` and `>`. A `#`, `?` or `%` in the name of a file is written `%23`, `%3F`
   or `%25`.
@@ -227,7 +230,8 @@ PNG, GIF, JPEG, WebP or AVIF. Any other scheme could run a script, so the addres
 
 ## HTML
 
-HTML in a page is left out with a warning. The words between the tags stay, except those in `<script>` and `<style>`:
+HTML in a page is left out with a warning. The words between the tags stay. Comments are left out, and so is what stands in
+`<script>` and `<style>`, unless a link or emphasis starts inside and ends outside of them:
 
 ```markdown
 Press <kbd>Esc</kbd>.

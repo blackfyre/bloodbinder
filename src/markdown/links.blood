@@ -8,17 +8,19 @@ priv enum Goal { Page { at: u64 }, File { at: u64 } }
 priv struct Index {
     /// By path in the source folder, without a slash at the end.
     priv files: Map<str, Goal>,
-    /// Folders that have a page.
+    /// Folders that have a page, or a file `index.html`.
     priv folders: Map<str, Goal>,
     /// By address, with and without a slash at the end.
     priv addresses: Map<str, Goal>,
     /// The addresses of the files that are no pages, as links write them.
     priv urls: Vec<str>,
+    /// The Markdown file of a path that an author could have meant: in small letters, with and without its extension.
+    priv similar: Map<str, str>,
 }
 
-/// Whether an address is one that the site itself has to answer: no scheme, no other host, and more than a query.
+/// Whether an address is one that the site itself has to answer: no scheme and no other host.
 priv fn is_local(address: str) -> bool {
-    !address.is_empty() && !address.starts_with("//") && !address.starts_with("?") && scheme_of(address) is .None
+    !address.is_empty() && !address.starts_with("//") && scheme_of(address) is .None
 }
 
 priv fn insert(mut map: Map<str, Goal>, name: str, goal: Goal) {
@@ -26,7 +28,7 @@ priv fn insert(mut map: Map<str, Goal>, name: str, goal: Goal) {
 }
 
 priv fn index_of(site: pages.Site) -> Index {
-    let index = Index { files: Map.new<str, Goal>(), folders: Map.new<str, Goal>(), addresses: Map.new<str, Goal>(), urls: [] }
+    let index = Index { files: Map.new<str, Goal>(), folders: Map.new<str, Goal>(), addresses: Map.new<str, Goal>(), urls: [], similar: Map.new<str, str>() }
     // Exact names come first, so that they win over names that only become equal.
     for is_exact in [true, false] {
         for i in 0..site.pages.len() {
@@ -40,6 +42,11 @@ priv fn index_of(site: pages.Site) -> Index {
         }
         for f in site.files { add_file(mut index, f, is_exact) }
     }
+    for p in site.pages {
+        if !p.has_file { continue }
+        let small = small_name(p.file)
+        for name in [small.clone(), small[0..std.text.rfind(small, ".") ?? small.len()].clone()] { if index.similar.lookup(name) is .None { index.similar.insert(name.clone(), p.file.clone()) } }
+    }
     index
 }
 
@@ -48,7 +55,17 @@ priv fn add_file(mut index: Index, f: pages.File, is_exact: bool) {
     index.urls.push(f.url.clone())
     insert(mut index.files, form(f.file, is_exact), goal)
     insert(mut index.addresses, form(f.address, is_exact), goal)
+    // A server answers the address of a folder with this file.
+    if !f.address.ends_with("/index.html") || !f.url.ends_with("/index.html") { return }
+    let whole = Goal.File { at: index.urls.len() }
+    index.urls.push(f.url[0..f.url.len() - 10].clone())
+    insert(mut index.folders, form(folder_of(f.file), is_exact), whole)
+    let address = f.address[0..f.address.len() - 10].clone()
+    insert(mut index.addresses, form(address, is_exact), whole)
+    insert(mut index.addresses, form(address[0..address.len() - 1].clone(), is_exact), whole)
 }
+
+priv fn small_name(path: str) -> str { bloodbinder.composed(std.text.lower(path)) }
 
 priv fn form(name: str, is_exact: bool) -> str { if is_exact { name.clone() } else { bloodbinder.composed(name) } }
 
@@ -123,7 +140,7 @@ priv fn url_of(site: pages.Site, index: Index, drafts: [Draft], from: u64, link:
         // A name can hold a percent sign itself.
         if goal is .None { goal = goal_of(index, folder, path) }
         if goal is .None {
-            messages.push(broken(page.file, link.line, "$what leads nowhere: ${missing(site, folder, decoded_address(path))}"))
+            messages.push(broken(page.file, link.line, "$what leads nowhere: ${missing(index, folder, decoded_address(path))}"))
             return encoded_address(address)
         }
     }
@@ -150,7 +167,8 @@ priv fn fragment_of(goal: pages.Page, ids: [str], fragment: str, what: str, file
     let written = encoded_address(fragment)
     if end <= 1 { return written }
     let name = decoded_address(fragment[1..end])
-    for id in ids { if id == name { return written } }
+    // A browser first compares what is written.
+    for id in ids { if id == name || id == fragment[1..end] { return written } }
     for id in ids {
         if bloodbinder.composed(id) != bloodbinder.composed(name) { continue }
         let out = "#"
@@ -168,15 +186,10 @@ priv fn fragment_of(goal: pages.Page, ids: [str], fragment: str, what: str, file
 }
 
 /// What is wrong with a path that leads nowhere, and what was expected.
-priv fn missing(site: pages.Site, folder: str, path: str) -> str {
+priv fn missing(index: Index, folder: str, path: str) -> str {
     let seen_from = if path.starts_with("/") { "the source folder" } else { "the folder of this page" }
     let .Some(name) = joined(folder, path) else { return "it leads out of the source folder; expected a target inside it" }
-    let hint = ""
-    let small = bloodbinder.composed(std.text.lower(name))
-    for p in site.pages {
-        let file = bloodbinder.composed(std.text.lower(p.file))
-        if p.has_file && (file == small || file[0..std.text.rfind(file, ".") ?? file.len()] == small) { hint = ". Is it ${bloodbinder.shown(p.file)}?" }
-    }
+    let hint = if index.similar.lookup(small_name(name)) is .Some(file) { ". Is it ${bloodbinder.shown(file)}?" } else { "" }
     "the site publishes nothing from ${bloodbinder.shown(if name.is_empty() { "/" } else { name })}; expected the path of a Markdown file, another file or the folder of a page, seen from $seen_from$hint"
 }
 
@@ -221,7 +234,10 @@ priv fn remember_ids(mut s: State, html: [u8]) {
             if quote == '"' || quote == '\'' { from += 1; i += 1; while i < html.len() && html[i] != quote { i += 1 } } else {
                 while i < html.len() && !std.text.is_ascii_space(html[i]) && html[i] != '>' { i += 1 }
             }
-            if i > from { s.raw_ids.push(string(html[from..i])) }
+            if i == from { continue }
+            let id = string(html[from..i])
+            if id.contains("&") { s.raw_ids.push(id.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")) }
+            s.raw_ids.push(id)
         }
     }
 }

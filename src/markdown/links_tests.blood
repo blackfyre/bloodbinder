@@ -22,8 +22,8 @@ priv fn in_site(files: [(str, str)], file: str) -> str needs { std.sys.Fs } fail
 /// The address that `link` on the page `notes/a.md` becomes, or the message about it.
 priv fn led(link: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound } {
     let html = in_site([
-        ("bloodbinder.toml", "base_url = 'https://x.org/docs/'"), ("index.md", "# Home"), ("notes/a.md", "---\ntitle: A\n---\n\n[x](<$link>)\n\n# Own"), ("notes/pic.png", ""), ("notes/A b%.pdf", ""),
-        ("guide/_index.md", "# Guide"), ("guide/start.md", "---\nslug: first\n---\n# Install\n\ntext\n{#Ábra}\n\nx[^1]\n\n[^1]: n"), ("trip/index.md", "# Trip"), ("trip/map.png", ""), ("plain/x.txt", ""),
+        ("bloodbinder.toml", "base_url = 'https://x.org/docs/'"), ("index.md", "# Home"), ("notes/a.md", "---\ntitle: A\n---\n\n[x](<$link>)\n\n# Own\n\n## Q {#q%20r}"), ("notes/pic.png", ""), ("notes/A b%.pdf", ""),
+        ("guide/_index.md", "# Guide"), ("guide/start.md", "---\nslug: first\n---\n# Install\n\ntext\n{#Ábra}\n\nx[^1]\n\n[^1]: n"), ("trip/index.md", "# Trip"), ("trip/map.png", ""), ("plain/x.txt", ""), ("old/index.html", ""),
         ("deep/er/z.md", "z"), ("guide/Els\u{151}.md", "# É"), ("wip.md", "---\ndraft: true\n---\n"),
     ], "notes/a.md")?
     if html.contains("error: ") { return html[html.find("notes/a.md")?..].trim().split("; ")[0].clone() }
@@ -36,7 +36,7 @@ test "links to files of the site" {
         ("../guide/start.md#install", "/docs/guide/first/#install"), ("../guide/start.md", "/docs/guide/first/"), ("a.md", "/docs/notes/a/"), ("./a.md?x=1&y#own", "/docs/notes/a/?x=1&amp;y#own"),
         ("#own", "#own"), ("#", "#"), ("#top", "#top"), ("?q", "?q"), ("pic.png", "/docs/notes/pic.png"), ("A%20b%25.pdf#page=2", "/docs/notes/A%20b%25.pdf#page=2"), ("A b%.pdf", "/docs/notes/A%20b%25.pdf"),
         ("../guide/", "/docs/guide/"), ("../guide", "/docs/guide/"), ("../trip/", "/docs/trip/"), ("../trip/index.md", "/docs/trip/"), ("../trip/map.png", "/docs/trip/map.png"), ("..", "/docs/"), ("../", "/docs/"), ("../deep/er", "/docs/deep/er/"),
-        ("/guide/start.md", "/docs/guide/first/"), ("/guide/first/", "/docs/guide/first/"), ("/guide/first", "/docs/guide/first/"), ("/", "/docs/"), ("/plain/x.txt", "/docs/plain/x.txt"),
+        ("/guide/start.md", "/docs/guide/first/"), ("/guide/first/", "/docs/guide/first/"), ("/guide/first", "/docs/guide/first/"), ("/", "/docs/"), ("/plain/x.txt", "/docs/plain/x.txt"), ("/old/", "/docs/old/"), ("../old", "/docs/old/"), ("../old/index.html", "/docs/old/index.html"), ("?q#own", "?q#own"), ("#q%20r", "#q%20r"),
         ("../guide/els\u{151}.md", ""), ("../guide/Els\u{151}.md", "/docs/guide/els%C5%91/"), ("../guide/Elso\u{30B}.md", "/docs/guide/els%C5%91/"), ("../guide/Els%C5%91.md", "/docs/guide/els%C5%91/"),
         ("../guide/start.md#\u{C1}bra", "/docs/guide/first/#%C3%81bra"), ("../guide/start.md#A\u{301}bra", "/docs/guide/first/#%C3%81bra"), ("../guide/start.md#%C3%81bra", "/docs/guide/first/#%C3%81bra"), ("../guide/start.md#fn:1", "/docs/guide/first/#fn:1"),
         ("../guide/start.md#install:~:text=a", "/docs/guide/first/#install:~:text=a"), ("../guide/start.md#:~:text=a", "/docs/guide/first/#:~:text=a"),
@@ -60,6 +60,7 @@ test "broken links name the file, the line and the target" {
         ("/docs/guide/first/", "the link to \"/docs/guide/first/\" leads nowhere: the site publishes nothing from docs/guide/first"),
         ("pic.png/", "the link to \"pic.png/\" leads nowhere: the site publishes nothing from notes/pic.png"),
         ("../guide/start.md#x", "the link to \"../guide/start.md#x\" leads to no heading: guide/start.md has no identifier \"x\""),
+        ("?q#x", "the link to \"?q#x\" leads to no heading: notes/a.md has no identifier \"x\""),
         ("#x", "the link to \"#x\" leads to no heading: notes/a.md has no identifier \"x\""),
     ]
     for (link, expected) in cases {
@@ -85,9 +86,9 @@ test "links in footnotes, tables, headings and pictures" {
 test "raw HTML follows the setting of the site" {
     for allowed in [true, false] {
         provide { std.sys.MemFs } {
-            let html = in_site([("bloodbinder.toml", "raw_html = $allowed"), ("index.md", "<kbd>Esc</kbd> [x](#here) [y](#there)\n\n<div class=a ID='there'><a name=here></a></div>\n")], "index.md")?
+            let html = in_site([("bloodbinder.toml", "raw_html = $allowed"), ("index.md", "<kbd>Esc</kbd> [x](#here) [y](#there) [z](#a&b)\n\n<i id=\"a&amp;b\"></i> <div class=a ID='there'><a name=here></a></div>\n")], "index.md")?
             if allowed { assert html.starts_with("<p><kbd>Esc</kbd> <a href=\"#here\">x</a>") && !html.contains("error") }
-            else { assert html.starts_with("<p>Esc <a") && html.contains("index.md:1: warning: `<kbd>` is left out") && html.count("error") == 2 }
+            else { assert html.starts_with("<p>Esc <a") && html.contains("index.md:1: warning: `<kbd>` is left out") && html.count("error") == 3 }
         }
     }
 }
