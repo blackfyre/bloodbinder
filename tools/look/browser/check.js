@@ -47,6 +47,14 @@ async function main() {
     await run(page, requests);
     await context.close();
   };
+  const checkRequests = async (name, requests) => {
+    for (const r of requests) {
+      expect(r.url().startsWith(origin + base), `${name}: a request to ${r.url()}; expected only addresses below ${base}`);
+      expect(r.resourceType() !== 'script', `${name}: a request for the script ${r.url()}; expected none`);
+      const answer = await r.response();
+      expect(answer && answer.ok(), `${name}: ${r.url()} was not found`);
+    }
+  };
   const at = (width, scheme, more) => ({ viewport: { width, height: 800 }, colorScheme: scheme, ...more });
 
   const axe = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
@@ -58,18 +66,16 @@ async function main() {
       const [address, width, scheme] = c;
       const name = `${address} at ${width} pixels, ${scheme}`;
       await open(address, at(width, scheme), async (page, requests) => {
-        for (const r of requests) {
-          expect(r.url().startsWith(origin + base), `${name}: a request to ${r.url()}; expected only addresses below ${base}`);
-          expect(r.resourceType() !== 'script', `${name}: a request for the script ${r.url()}; expected none`);
-          const answer = await r.response();
-          expect(answer && answer.ok(), `${name}: ${r.url()} was not found`);
-        }
+        await checkRequests(name, requests);
+        expect(await page.locator('script').count() === 0, `${name}: the page holds a script; expected none`);
         expect(requests.some((r) => r.resourceType() === 'stylesheet'), `${name}: expected a style sheet`);
         expect(!await page.evaluate(tooWide), `${name}: the page scrolls sideways; expected that only code and tables do`);
         seen[`${address} ${width} ${scheme}`] = await page.evaluate(colours);
       });
-      // The checker is a script itself, so it gets a page of its own in which scripts may run. The closed parts are opened: it skips what is hidden.
-      await open(address, at(width, scheme, { javaScriptEnabled: true }), async (page) => {
+      // The checker is a script itself, so it gets a page of its own in which scripts may run. Only here would the browser ask for one of the page.
+      // The closed parts are opened: it skips what is hidden.
+      await open(address, at(width, scheme, { javaScriptEnabled: true }), async (page, requests) => {
+        await checkRequests(name, requests);
         await page.evaluate(() => { for (const d of document.querySelectorAll('details')) d.open = true; });
         await page.evaluate(axe);
         const found = await page.evaluate((values) => globalThis.axe.run({ runOnly: { type: 'tag', values } }), RULES);
