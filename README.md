@@ -5,7 +5,8 @@ A static site generator written in [Blood](https://github.com/anomalyco/blood), 
 
 ## Status
 
-**The generator is not built yet.** The program prints its version and nothing else.
+**The generator is not built yet.** The program prints its version and nothing else. The highlighting engine in `packages/highlight` exists and
+is measured against Chroma's test files; nothing uses it yet.
 
 What the first release will do, as specified in
 [`openspec/changes/folder-to-site`](openspec/changes/folder-to-site/proposal.md):
@@ -23,6 +24,7 @@ languages, a preview server. The [roadmap](docs/roadmap.md) has the order.
 | [openspec/changes/folder-to-site](openspec/changes/folder-to-site) | Proposal, design, specifications and tasks of the first release |
 | [docs/hugo-inventory.md](docs/hugo-inventory.md) | Hugo's features, and which of them we take, change or leave out |
 | [docs/existing-work.md](docs/existing-work.md) | Site generators and libraries that already exist in Blood |
+| [packages/grammars](packages/grammars/README.md) | Which languages can be highlighted, with the measured table |
 | [docs/blood-releases.md](docs/blood-releases.md) | How a new Blood release is tried, and what follows from the result |
 | [spikes/README.md](spikes/README.md) | Feasibility trials with their measured results |
 

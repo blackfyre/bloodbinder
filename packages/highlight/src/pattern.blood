@@ -1,0 +1,170 @@
+/// Chroma's patterns are written for a .NET-style engine. This file rewrites the parts that Blood's `regex` reads in another way.
+namespace highlight
+
+priv const MAX_CLASSES: u64 = 8
+
+/// The end of the character class that opens at `from`: the offset after its `]`, and where a subtraction `-[...]` begins in it.
+/// `None` when it has no end, or when something follows the subtraction, which .NET refuses too.
+priv fn class_end(text: [u8], from: u64, depth: u64 = 1) -> Option<(u64, Option<u64>)> {
+    if depth > MAX_CLASSES { return .None }
+    let at = from + 1
+    if at < text.len() && text[at] == '^' { at += 1 }
+    let first = at
+    while at < text.len() {
+        let b = text[at]
+        if b == '\\' { at += 2; continue }
+        if b == ']' && at > first { return .Some((at + 1, .None)) }
+        if b == '-' && at > first && at + 1 < text.len() && text[at + 1] == '[' {
+            let .Some((inner, _)) = class_end(text, at + 1, depth + 1) else { return .None }
+            if inner >= text.len() || text[inner] != ']' { return .None }
+            return .Some((inner + 1, .Some(at)))
+        }
+        at += 1
+    }
+    .None
+}
+
+/// Copies one class. `[A-[B]]` means "in A but not in B" and becomes `(?:(?![B])[A])`.
+priv fn put_class(mut out: std.bytes.Bytes, text: [u8], from: u64, end: u64, minus: Option<u64>) {
+    let last = minus ?? end
+    if minus is .Some(m) {
+        out.push_str("(?:(?!")
+        let nested: Option<u64> = .None
+        if class_end(text, m + 1) is .Some(inner) { nested = inner.1 }
+        put_class(mut out, text, m + 1, end - 1, nested)
+        out.push_str(")")
+    }
+    let at = from
+    while at < last {
+        // `\v` is one character in .NET and any vertical space, line breaks included, in PCRE.
+        if text[at] == '\\' && at + 1 < last {
+            if text[at + 1] >= 128 { at += 1; continue }
+            if text[at + 1] == 'v' { out.push_str("\\x0B") } else { out.push_bytes(text[at..at + 2]) }
+            at += 2
+            continue
+        }
+        out.push_byte(text[at])
+        at += 1
+    }
+    if minus is .Some(_) { out.push_str("])") }
+}
+
+/// The most repetitions of a blank, a digit or a word character that a look-behind takes where the pattern sets no end.
+priv const MAX_BEHIND: u64 = 50
+
+/// Whether the atom `text[from..to]` is one blank, digit or word character: a space, `\s`, `\t`, `\d`, `\w`, or a class of blanks.
+priv fn is_small(text: [u8], from: u64, to: u64) -> bool {
+    let atom: view str = std.text.from_utf8_slice(text[from..to]) ?? ""
+    if atom == " " || atom == "\\s" || atom == "\\t" || atom == "\\d" || atom == "\\w" { return true }
+    if text[from] != '[' || to - from < 3 { return false }
+    let at = from + 1
+    while at < to - 1 {
+        if text[at] == ' ' { at += 1; continue }
+        if text[at] != '\\' || !(text[at + 1] == 't' || text[at + 1] == 's' || text[at + 1] == 'n') { return false }
+        at += 2
+    }
+    true
+}
+
+/// Blood's engine needs an end to the width of a look-behind. `(?<=:[ \t]*)` becomes `(?<=:[ \t]{0,50})`, which differs only after
+/// more than 50 such characters. A repetition of anything else stays, and is then refused: `.*` can well reach further.
+/// The result is `None` for a pattern whose brackets do not match.
+priv fn translate(pattern: str) -> Option<str> {
+    let text: [u8] = pattern
+    let out = std.bytes.Bytes.with_capacity(text.len() + 8)
+    let at: u64 = 0
+    let depth: u64 = 0
+    // The depth of the outermost look-behind that is open, or 0.
+    let behind: u64 = 0
+    while at < text.len() {
+        let b = text[at]
+        let from = at
+        if b == '\\' && at + 1 < text.len() {
+            if text[at + 1] == 'v' {
+                out.push_str("\\x0B")
+            } else if text[at + 1] >= 128 {
+                // Some grammars escape characters such as `\‐`. PCRE knows this only for ASCII.
+                at += 1
+                continue
+            } else {
+                out.push_bytes(text[at..at + 2])
+            }
+            at += 2
+        } else {
+            if b == '[' {
+                let .Some(found) = class_end(text, at) else { return .None }
+                put_class(mut out, text, at, found.0, found.1)
+                at = found.0
+            } else {
+                if b == '(' {
+                    depth += 1
+                    let rest: [u8] = text[at..]
+                    if behind == 0 && rest.len() > 3 && rest[1] == '?' && rest[2] == '<' && (rest[3] == '=' || rest[3] == '!') { behind = depth }
+                }
+                if b == ')' {
+                    // It would close the group that the engine puts around every pattern.
+                    if depth == 0 { return .None }
+                    if depth == behind { behind = 0 }
+                    depth -= 1
+                }
+                // `{,2}` is plain text in .NET and a repetition in PCRE.
+                if b == '{' && at + 1 < text.len() && text[at + 1] == ',' { out.push_str("\\") }
+                out.push_byte(b)
+                at += 1
+            }
+        }
+        if behind > 0 && at < text.len() && (text[at] == '*' || text[at] == '+') && is_small(text, from, at) {
+            out.push_str(if text[at] == '*' { "{0,$MAX_BEHIND}" } else { "{1,$MAX_BEHIND}" })
+            at += 1
+        }
+    }
+    if depth != 0 { return .None }
+    let rewritten = out.to_str() ?? return .None
+    .Some(rewritten)
+}
+
+/// Whether a prefix or suffix of a word list only looks at the text around the word: `\b`, `^`, `$` and look-around.
+priv fn takes_no_text(pattern: str) -> bool {
+    let text: [u8] = pattern
+    let at: u64 = 0
+    while at < text.len() {
+        let b = text[at]
+        if b == '\\' {
+            if at + 1 >= text.len() { return false }
+            let c = text[at + 1]
+            if !(c == 'b' || c == 'B' || c == 'A' || c == 'z' || c == 'Z' || c == 'G') { return false }
+            at += 2
+            // `\b?` always fits.
+            if at < text.len() && text[at] == '?' { at += 1 }
+        } else if b == '(' {
+            let rest: view str = pattern[at..]
+            if !(rest.starts_with("(?=") || rest.starts_with("(?!") || rest.starts_with("(?<=") || rest.starts_with("(?<!")) {
+                if !rest.starts_with("(?:") { return false }
+                at += 3
+                continue
+            }
+            let depth: u64 = 0
+            while at < text.len() {
+                if text[at] == '\\' { at += 2; continue }
+                if text[at] == '[' {
+                    let .Some(found) = class_end(text, at) else { return false }
+                    at = found.0
+                    continue
+                }
+                if text[at] == '(' {
+                    depth += 1
+                    // A group that captures would change the numbers of the rule's groups.
+                    if at + 1 < text.len() && text[at + 1] != '?' { return false }
+                }
+                if text[at] == ')' { depth -= 1 }
+                at += 1
+                if depth == 0 { break }
+            }
+        } else if b == '^' || b == '$' || b == '|' || b == ')' {
+            at += 1
+        } else {
+            return false
+        }
+    }
+    true
+}

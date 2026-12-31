@@ -1,4 +1,115 @@
-/// Syntax highlighting for any language, from grammar files. The engine does not exist yet.
+/// Syntax highlighting for any language, from grammar files in the XML format of Chroma.
+/// The package reads no files: the caller hands over texts and gets lines of tokens.
 namespace highlight
 
 pub const VERSION: str = "0.0.0"
+
+pub struct Token { pub kind: Kind, pub text: str }
+
+/// Why a block is plain text, or what else its author should know.
+@derive(Copy, Eq, Show)
+pub enum Trouble {
+    /// There is no grammar for the language.
+    Language,
+    /// A regular expression used up its budget.
+    Budget,
+    /// The block took more steps than its length allows.
+    Steps,
+    /// Grammars used each other more than 16 levels deep.
+    Nesting,
+    /// The grammar lost, repeated or moved a part of the text.
+    Text,
+    /// A rule matched nothing and changed nothing, or states took turns without moving forward. The block keeps its tokens.
+    Idle,
+}
+
+/// `grammar` is the language's name, or the name that was asked for when there is no grammar. `file` and `line` are the place of the rule;
+/// `line` is 0 when no single rule is the reason, and `file` is empty when there is no grammar.
+@derive(Eq, Show)
+pub struct Warning { pub trouble: Trouble, pub grammar: str, pub file: str, pub line: u64 }
+
+pub fn Warning.message(w: Warning) -> str {
+    let place = if w.line == 0 { "" } else { " (${w.file}:${w.line})" }
+    match w.trouble {
+        .Language => "no grammar for '${w.grammar}'",
+        .Budget => "the grammar '${w.grammar}'$place has a regular expression that takes too long on this text",
+        .Steps => "the grammar '${w.grammar}' takes too many steps on this text",
+        .Nesting => "the grammar '${w.grammar}' is nested too deeply in this text",
+        .Text => "the grammar '${w.grammar}'$place does not keep the text",
+        .Idle => "the grammar '${w.grammar}'$place does not move forward in this text",
+    }
+}
+
+/// The tokens of a block, line by line. Each line ends with its line break, if it has one, and all tokens joined are the text.
+pub struct Highlighted { pub lines: Vec<Vec<Token>>, pub warning: Option<Warning> }
+
+/// Highlights `text`. An empty `language` and `text` ask for plain text. Whatever a grammar does, no text is lost: when a limit is
+/// reached or the text would change, the result is plain text with a warning.
+pub fn Library.highlight(lib: Library, language: str, text: str) -> Highlighted {
+    let ks = Kinds { text: kind("Text"), error: kind("Error"), other: kind("Other"), ignore: kind("Ignore") }
+    if language.is_empty() || language == "text" { return Highlighted { lines: lines_of(text, [], ks.text), warning: .None } }
+    let .Some(at) = find_grammar(lib, language) else {
+        let warning = Warning { trouble: .Language, grammar: language.clone(), file: "", line: 0 }
+        return Highlighted { lines: lines_of(text, [], ks.text), warning: .Some(move warning) }
+    }
+    let .Some(seed) = lib.seed else {
+        let warning = about(.Text, lib.grammars[at])
+        return Highlighted { lines: lines_of(text, [], ks.text), warning: .Some(move warning) }
+    }
+    // Grammars know "\n" only. The result has the line breaks of the source.
+    let plain = with_simple_breaks(text)
+    let run = Run { steps: 0, max: STEPS_PER_BLOCK + STEPS_PER_BYTE * plain.len(), scratch: seed.scratch(), idle: .None }
+    let pieces: Vec<Piece> = []
+    let stop: Option<Warning> = .None
+    run_whole(lib, at, "root", plain.view_of(), true, 0, ks, mut run, mut pieces) catch { e => { stop = .Some(move e) } }
+    if stop is .None && !fits(plain.view_of(), pieces) { stop = .Some(about(.Text, lib.grammars[at])) }
+    if stop is .Some(_) { return Highlighted { lines: lines_of(text, [], ks.text), warning: move stop } }
+    Highlighted { lines: lines_of(text, pieces, ks.text), warning: run.idle.clone() }
+}
+
+/// `\r\n` and a lone `\r` become `\n`.
+priv fn with_simple_breaks(text: str) -> std.bytes.Bytes {
+    let from: [u8] = text
+    let out = std.bytes.Bytes.with_capacity(from.len())
+    for i in 0..from.len() {
+        if from[i] != '\r' { out.push_byte(from[i]) } else if i + 1 >= from.len() || from[i + 1] != '\n' { out.push_byte('\n') }
+    }
+    out
+}
+
+/// Whether the pieces cover the text from start to end and cut no character in two.
+priv fn fits(text: [u8], pieces: [Piece]) -> bool {
+    let at: u64 = 0
+    for p in pieces {
+        if p.lo != at || p.hi <= p.lo || p.hi > text.len() { return false }
+        if p.hi < text.len() && (text[p.hi] & 0xC0) == 0x80 { return false }
+        at = p.hi
+    }
+    at == text.len()
+}
+
+/// Cuts the source into lines and gives each part its kind. Only the source decides where a line ends: at `\n`, `\r\n` or a lone `\r`.
+priv fn lines_of(source: str, pieces: [Piece], plain: Kind) -> Vec<Vec<Token>> {
+    let bytes: [u8] = source
+    let lines: Vec<Vec<Token>> = []
+    let line: Vec<Token> = []
+    let from: u64 = 0
+    let piece: u64 = 0
+    // Counts as the pieces do: "\r\n" is one byte there.
+    let seen: u64 = 0
+    for i in 0..bytes.len() {
+        let half = bytes[i] == '\r' && i + 1 < bytes.len() && bytes[i + 1] == '\n'
+        if !half { seen += 1 }
+        let k = if piece < pieces.len() { pieces[piece].kind } else { plain }
+        let piece_ends = !half && piece < pieces.len() && seen == pieces[piece].hi
+        let break_here = bytes[i] == '\n' || (bytes[i] == '\r' && !half)
+        if piece_ends || break_here || i + 1 == bytes.len() {
+            line.push(Token { kind: k, text: source[from..i + 1].clone() })
+            from = i + 1
+        }
+        if piece_ends { piece += 1 }
+        if break_here { lines.push(std.mem.take(mut line)) }
+    }
+    if !line.is_empty() { lines.push(move line) }
+    lines
+}

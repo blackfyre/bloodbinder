@@ -61,7 +61,8 @@ licence.
 ## Not Blood: Chroma's grammars
 
 [Chroma](https://github.com/alecthomas/chroma) (MIT) is the highlighter in Hugo. Version 3.1.1 describes 320 languages in XML
-files: states, regular expressions, token types. That is data, not Go code, and it comes with 729 test files of expected
-tokens. We gave every pattern to Blood's `regex` package: **10,177 of 10,219 compile**, and the 42 refused ones are in 19 of the
+files: states, regular expressions, token types. That is data, not Go code, and it comes with 707 test files of expected
+tokens (22 more hold scores for guessing a language). We gave every pattern to Blood's `regex` package: **10,177 of 10,219 compile**, and the 42 refused ones are in 19 of the
 320 languages, mostly for look-behind without a limited width. The count covers rules with a `pattern`; rules made from a word
-list were not counted. Whether the tokens are the same was not tested. The first change begins with that test.
+list were not counted. Our engine has since run the test files: 673 of the 707 give the same tokens, see
+[packages/grammars](../packages/grammars/README.md).

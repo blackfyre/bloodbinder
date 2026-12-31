@@ -13,6 +13,7 @@ next step. Behaviour is specified in `openspec/`; the specification is authorita
 ./dev blood lint
 openspec validate --all --strict
 tools/check.sh          # all of these, and pins, imports and spikes; PART... for some
+./dev sh tools/chroma.sh  # the table of languages; with a language, the first difference in each of its files
 tools/test-tools.sh     # shows that the checks can fail; run it after an edit in tools/
 tools/try-blood.sh      # tries the newest Blood release on a copy
 ```
@@ -25,8 +26,9 @@ Run `tools/check.sh` before a commit.
 - **Blood is not in your training data.** Do not guess its syntax or library. `./dev blood guide` lists the guides, and
   the source of each package is at the release's tag in `anomalyco/blood`.
 - **The Blood version is pinned in two places** that change together: `toolchain` in `workspace.blood`, and `BLOOD_VERSION`
-  with `BLOOD_SHA256` in `container/Containerfile`. The `spikes/*/package.blood` files move with them, because the checks build the
-  spikes; `spikes/README.md` names the version that was measured. How the pin moves is in `docs/blood-releases.md`.
+  with `BLOOD_SHA256` in `container/Containerfile`. `package.lock` follows with `./dev blood pkg update`. The
+  `spikes/*/package.blood` files move with them, because the checks build the spikes; `spikes/README.md` names the version that was
+  measured. How the pin moves is in `docs/blood-releases.md`.
 - **Blood stays behind our own interfaces.** Only the modules that the design names may use a Blood package, so that a
   breaking Blood release touches few files. The list is in `tools/check-imports.pl`.
 - **Text is never lost.** For any input, a code block's output with its tags removed equals its source. The trial

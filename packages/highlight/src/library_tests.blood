@@ -1,0 +1,75 @@
+namespace highlight
+
+/// The faults of a grammar whose <lexer> stands in line 1 and whose `rules` begin in line 3.
+priv fn fault(rules: str) -> str {
+    let lib = Library.load([Source { file: "g.xml", text: "<lexer><config><name>g</name></config>\n<rules>\n$rules\n</rules></lexer>" }])
+    let out: Vec<str> = []
+    for f in lib.faults { out.push("${f.file}:${f.line}: ${f.why}") }
+    assert lib.languages().is_empty() == !out.is_empty()
+    std.text.join(out, "; ")
+}
+
+test "a faulty grammar names the file, the line and the reason" {
+    assert fault(r#"<state name="root"><rule pattern="a"><token type="Name"/></rule></state>"#) == ""
+    assert fault("<state name=\"root\">\n<rule pattern=\"(\"><token type=\"Name\"/></rule></state>").starts_with("g.xml:4: the regular expression is refused: ")
+    assert fault("<state name=\"root\">\n\n<rule pattern=\"a\"><push state=\"b\"/></rule></state>") == "g.xml:5: enters the state 'b', which does not exist"
+    assert fault(r#"<state name="root"><rule pattern="a"><combined state="root" state="b"/></rule></state>"#) == "g.xml:3: enters the state 'b', which does not exist"
+    assert fault(r#"<state name="root"><rule><include state="b"/></rule></state>"#) == "g.xml:3: includes the state 'b', which does not exist"
+    assert fault(r#"<state name="root"><rule pattern="a"><usingself state="b"/></rule></state>"#) == "g.xml:3: uses the state 'b', which does not exist"
+    assert fault(r#"<state name="root"><rule pattern="a"><using lexer="b"/></rule></state>"#) == "g.xml:3: uses the grammar 'b', which is not there"
+    assert fault(r#"<import lexer="b"/>"#) == "g.xml:3: imports the grammar 'b', which is not there"
+    assert fault(r#"<import lexer="g"/>"#) == "g.xml:3: grammars import each other in a circle, or more than 100 times"
+    assert fault(r#"<state name="other"/>"#) == "g.xml:1: expected a state with the name 'root'"
+    assert fault(r#"<state name="root"><rule><include state="a"/></rule></state><state name="a"><rule><include state="root"/></rule></state>"#) == "g.xml:3: the state 'root' includes itself, or states more than 100 deep"
+    assert fault(r#"<state name="root"><rule pattern="(a)(b)"><bygroups><token type="Name"/></bygroups></rule></state>"#) == "g.xml:3: the rule has 2 groups and 1 token elements for them"
+    assert fault(r#"<state name="root"><rule pattern="a"><token type="Nam"/></rule></state>"#) == "g.xml:3: unknown token type 'Nam'"
+    assert fault(r#"<state name="root"><rule pattern="a"><tokens/></rule></state>"#) == "g.xml:3: unknown element <tokens> in <rule>"
+    assert fault(r#"<state name="root"><rule words="a" suffix="b"><token type="Name"/></rule></state>"#) == "g.xml:3: 'prefix' and 'suffix' may only look at the text, not match a part of it"
+}
+
+test "a prefix with an escape of several bytes, a pattern that closes the engine's own group, and an empty <combined> are faults" {
+    assert fault(r#"<state name="root"><rule words="a" prefix="\é"><token type="Name"/></rule></state>"#).starts_with("g.xml:3: 'prefix' and")
+    assert fault(r#"<state name="root"><rule pattern="a)|(?:b"><token type="Name"/></rule></state>"#).starts_with("g.xml:3: the regular expression is refused: ")
+    assert fault(r#"<state name="root"><rule pattern="a"><combined/></rule></state>"#) == "g.xml:3: <combined> needs the attribute 'state'"
+}
+
+test "states that include each other many times over load at once" {
+    let rules = "<state name=\"root\"><rule><include state=\"s0\"/></rule></state>"
+    for i in 0..60 { rules.push("<state name=\"s$i\"><rule><include state=\"s${i + 1}\"/></rule><rule><include state=\"s${i + 1}\"/></rule></state>") }
+    rules.push("<state name=\"s60\"><rule pattern=\"a\"><token type=\"Name\"/></rule></state>")
+    assert fault(rules) == ""
+}
+
+test "the line of a delegate that is not there" {
+    let lib = Library.load([Source { file: "d.xml", text: "<lexer><config><name>d</name>\n<delegate>nosuch</delegate></config><rules><state name=\"root\"/></rules></lexer>" }])
+    assert lib.faults[0].line == 2
+}
+
+test "a file that is no grammar is a fault" {
+    for text in ["", "<lexer>", "<html/>", "<lexer><config/></lexer>"] {
+        let lib = Library.load([Source { file: "x.xml", text: text.clone() }])
+        assert lib.faults.len() == 1 && lib.faults[0].file == "x.xml"
+    }
+}
+
+test "a grammar that needs a refused one is refused with it" {
+    let need = with_rule("a", r#"<rule pattern="a"><using lexer="b"/></rule>"#)
+    let broken = with_rule("b", r#"<rule pattern="("><token type="Name"/></rule>"#)
+    let lib = Library.load([need, broken])
+    assert lib.languages().is_empty() && lib.faults.len() == 2
+}
+
+test "a later grammar replaces one with the same name, and priority decides between file names" {
+    let first = with_rule("a", r#"<rule pattern="x"><token type="Name"/></rule>"#)
+    let second = with_rule("a", r#"<rule pattern="x"><token type="Keyword"/></rule>"#)
+    let lib = Library.load([first, second])
+    assert lib.languages().len() == 1 && lib.highlight("a", "x").lines[0][0].kind.name() == "Keyword"
+    let low = Source { file: "l.xml", text: r#"<lexer><config><name>l</name><filename>*.q</filename><priority>0.5</priority></config><rules><state name="root"/></rules></lexer>"# }
+    let high = Source { file: "h.xml", text: r#"<lexer><config><name>h</name><filename>*.q</filename></config><rules><state name="root"/></rules></lexer>"# }
+    assert Library.load([low.clone(), high.clone()]).find("q") == .Some("h")
+    assert Library.load([high, low]).find("q") == .Some("h")
+}
+
+priv fn with_rule(name: str, rule: str) -> Source {
+    Source { file: "$name.xml", text: "<lexer><config><name>$name</name></config><rules><state name=\"root\">$rule</state></rules></lexer>" }
+}

@@ -1,0 +1,36 @@
+/// What a token is: the names that Chroma's grammar files use.
+namespace highlight
+
+/// A token's class, such as `KeywordType`. `Text` is text without a class.
+@derive(Copy, Eq)
+pub struct Kind { priv id: u8 }
+
+/// `Ignore` marks a group whose text another group already has; it never reaches a result. `None` is for a rule that takes no text.
+priv const KIND_NAMES: [str; 91] = [
+    "Error", "Other", "Ignore", "Keyword", "KeywordConstant", "KeywordDeclaration", "KeywordNamespace",
+    "KeywordPseudo", "KeywordReserved", "KeywordType", "Name", "NameAttribute", "NameClass", "NameConstant",
+    "NameDecorator", "NameEntity", "NameException", "NameKeyword", "NameLabel", "NameNamespace", "NameOperator",
+    "NameOther", "NamePseudo", "NameProperty", "NameTag", "NameBuiltin", "NameBuiltinPseudo", "NameVariable",
+    "NameVariableAnonymous", "NameVariableClass", "NameVariableGlobal", "NameVariableInstance", "NameVariableMagic",
+    "NameFunction", "NameFunctionMagic", "Literal", "LiteralDate", "LiteralOther", "LiteralString",
+    "LiteralStringAffix", "LiteralStringAtom", "LiteralStringBacktick", "LiteralStringBoolean", "LiteralStringChar",
+    "LiteralStringDelimiter", "LiteralStringDoc", "LiteralStringDouble", "LiteralStringEscape",
+    "LiteralStringHeredoc", "LiteralStringInterpol", "LiteralStringName", "LiteralStringOther", "LiteralStringRegex",
+    "LiteralStringSingle", "LiteralStringSymbol", "LiteralNumber", "LiteralNumberBin", "LiteralNumberFloat",
+    "LiteralNumberHex", "LiteralNumberInteger", "LiteralNumberIntegerLong", "LiteralNumberOct", "LiteralNumberByte",
+    "Operator", "OperatorWord", "OperatorReserved", "Punctuation", "Comment", "CommentHashbang", "CommentMultiline",
+    "CommentSingle", "CommentSpecial", "CommentPreproc", "CommentPreprocFile", "Generic", "GenericDeleted",
+    "GenericEmph", "GenericError", "GenericHeading", "GenericInserted", "GenericOutput", "GenericPrompt",
+    "GenericStrong", "GenericSubheading", "GenericTraceback", "GenericUnderline", "Text", "TextWhitespace",
+    "TextSymbol", "TextPunctuation", "None",
+]
+
+pub fn Kind.name(k: Kind) -> str { KIND_NAMES[k.id.to_u64()].clone() }
+
+/// The kind with this name; the names are case-sensitive.
+pub fn Kind.named(name: str) -> Option<Kind> {
+    for i in 0..KIND_NAMES.len() {
+        if KIND_NAMES[i] == name { return .Some(Kind { id: i.to_u8() }) }
+    }
+    .None
+}

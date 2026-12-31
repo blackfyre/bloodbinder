@@ -56,6 +56,8 @@ expect() {
 } > "$work/2.out" &
 {
   mistake openspec 'FAIL  openspec' "sed -i 's/SHALL/will/g' openspec/changes/folder-to-site/specs/blood-tracking/spec.md"
+  mistake chroma 'expected the table above' "sed -i 's/ n -= 1/ n = 0/' packages/highlight/src/engine.blood"
+  mistake chroma 'expected this line with the languages to ship' "sed -i 's/^1C Enterprise, //' packages/grammars/README.md"
 } > "$work/3.out" &
 {
   mistake spikes 'FAIL  theme does not build' "echo 'nonsense' >> spikes/theme/main.blood"
@@ -116,6 +118,6 @@ wait
 cat "$work"/[1-5].out
 count=$(cat "$work"/[1-5].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=40
+expected=42
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]

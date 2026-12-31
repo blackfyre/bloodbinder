@@ -1,0 +1,189 @@
+/// Runs the test files of Chroma through `packages/highlight` and prints a table of languages.
+/// Usage: chroma_table FOLDER [LANGUAGE], where FOLDER holds Chroma's source. With LANGUAGE it prints the first difference of each
+/// of that language's files. Run it through `tools/chroma.sh`, which gets the right version of Chroma.
+namespace chroma_table
+
+@derive(std.Json)
+struct Expected { r#type: str, value: str }
+
+/// A pair of files: a source and the tokens that Chroma gives for it.
+struct Sample { name: str, language: str, source: str, expected: str }
+
+struct Outcome { same: bool, note: str }
+
+struct Mark { kind: str, text: str }
+
+fn stem(name: str) -> str {
+    let at = name.find(".") ?? return name.clone()
+    name[0..at].clone()
+}
+
+/// Reads a file, and names it when that fails.
+fn read(path: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    try { std.sys.Fs.read_text(path)? } catch {
+        e => {
+            std.sys.Stdio.eprintln("error: $path: expected a file of UTF-8 text")
+            fail e
+        }
+    }
+}
+
+fn samples_in(folder: str, language: str, mut out: Vec<Sample>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    for entry in std.sys.Fs.list(folder)? {
+        if !entry.name.ends_with(".actual") { continue }
+        let base = entry.name[0..entry.name.len() - 7].clone()
+        out.push(Sample {
+            name: if language.is_empty() { base.clone() } else { "$language/$base" },
+            language: if language.is_empty() { stem(base) } else { language.clone() },
+            source: read("$folder/$base.actual")?,
+            expected: read("$folder/$base.expected")?,
+        })
+    }
+}
+
+/// Joins neighbours of the same kind. Chroma's tests do the same, up to a length of 8 KiB for one token.
+fn add(mut out: Vec<Mark>, kind: str, text: str) {
+    if text.is_empty() { return }
+    let n = out.len()
+    if n > 0 && out[n - 1].kind == kind { out[n - 1].text.push(text) } else { out.push(Mark { kind: kind.clone(), text: text.clone() }) }
+}
+
+fn short(text: str) -> str {
+    let end = text.floor_char_boundary(std.num.min(text.len(), 60))
+    std.json.encode(text[0..end].clone())
+}
+
+/// Compares kind and text of every token with Chroma's.
+fn compare(lib: highlight.Library, s: Sample) -> Outcome {
+    let result = lib.highlight(s.language, s.source)
+    if result.warning is .Some(w) { return Outcome { same: false, note: "${s.name}: ${w.message()}" } }
+    let ours: Vec<Mark> = []
+    let joined = ""
+    for line in result.lines {
+        for t in line {
+            joined.push(t.text)
+            // Chroma changes the line breaks of its input; our result has those of the source.
+            add(mut ours, t.kind.name(), t.text.replace("\r\n", "\n").replace("\r", "\n"))
+        }
+    }
+    if joined != s.source { return Outcome { same: false, note: "${s.name}: TEXT LOST" } }
+    let parsed = try { std.json.decode<Vec<Expected>>(s.expected)? } catch { std.json.Bad { .. } => [] }
+    let theirs: Vec<Mark> = []
+    for t in parsed { add(mut theirs, t.r#type, t.value) }
+    // Some grammars make Chroma add a line break at the end, and then the result has it too. Ours never has more than the source.
+    let source = s.source.replace("\r\n", "\n").replace("\r", "\n")
+    let total: u64 = 0
+    for t in theirs { total += t.text.len() }
+    if total == source.len() + 1 && !source.ends_with("\n") {
+        let last = theirs.len() - 1
+        let text = theirs[last].text.clone()
+        if text.ends_with("\n") {
+            theirs[last].text = text[0..text.len() - 1].clone()
+            if theirs[last].text.is_empty() { theirs.truncate(last) }
+        }
+    }
+    let line: u64 = 1
+    for i in 0..std.num.max(ours.len(), theirs.len()) {
+        let a = if i < ours.len() { "${ours[i].kind} ${short(ours[i].text)}" } else { "the end" }
+        let b = if i < theirs.len() { "${theirs[i].kind} ${short(theirs[i].text)}" } else { "the end" }
+        let equal = i < ours.len() && i < theirs.len() && ours[i].kind == theirs[i].kind && ours[i].text == theirs[i].text
+        if !equal { return Outcome { same: false, note: "${s.name}:$line: Chroma has $b, we have $a" } }
+        for c in std.bytes.of_str(ours[i].text) { if c == '\n' { line += 1 } }
+    }
+    Outcome { same: true, note: "" }
+}
+
+/// The text of each `<tag>` in a grammar file.
+fn inside(text: str, tag: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let parts = text.split("<$tag>")
+    for i in 1..parts.len() {
+        let end = parts[i].find("</$tag>") ?? continue
+        out.push(parts[i][0..end].clone())
+    }
+    out
+}
+
+struct Row { language: str, state: str, passed: u64, total: u64, note: str }
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    if args.is_empty() { std.sys.Stdio.eprintln("usage: chroma_table FOLDER [LANGUAGE]"); return 2 }
+    let grammars = "${args[0]}/lexers/embedded"
+    let tests = "${args[0]}/lexers/testdata"
+    let sources: Vec<highlight.Source> = []
+    for entry in std.sys.Fs.list(grammars)? {
+        if entry.name.ends_with(".xml") {
+            sources.push(highlight.Source { file: entry.name.clone(), text: read("$grammars/${entry.name}")? })
+        }
+    }
+    sources.sort_by { (a: highlight.Source, b: highlight.Source) -> Ordering => a.file.cmp(b.file) }
+    let samples: Vec<Sample> = []
+    samples_in(tests, "", mut samples)?
+    let guesses: Vec<Sample> = []
+    for entry in std.sys.Fs.list(tests)? {
+        if entry.name.contains(".") { continue }
+        // These files hold a score for guessing the language of a text. We do not guess.
+        if entry.name == "analysis" { samples_in("$tests/analysis", "", mut guesses)? } else { samples_in("$tests/${entry.name}", entry.name, mut samples)? }
+    }
+    samples.sort_by { (a: Sample, b: Sample) -> Ordering => a.name.cmp(b.name) }
+    if args.len() > 1 { samples.retain { s => s.language == args[1] } }
+    let lib = highlight.Library.load(sources)
+    let outcomes: Vec<Outcome> = []
+    provide { std.tasks.PoolTasks } { outcomes = std.tasks.par_map_dynamic(samples, 1) { s => compare(lib, s) } }
+    if args.len() > 1 {
+        for f in lib.faults { std.sys.Stdio.write_out("${f.file}:${f.line}: ${f.why}\n")? }
+        for i in 0..samples.len() { std.sys.Stdio.write_out(if outcomes[i].same { "same  ${samples[i].name}\n" } else { "other ${outcomes[i].note}\n" })? }
+        return 0
+    }
+    let rows: Vec<Row> = []
+    let places: Map<str, u64> = Map.new()
+    for name in lib.languages() {
+        places.insert(name.clone(), rows.len())
+        rows.push(Row { language: name.clone(), state: "no test", passed: 0, total: 0, note: "" })
+    }
+    // A refused grammar has a name too, and its test files count for it and not for another grammar with that short name.
+    let refused: Map<str, str> = Map.new()
+    for f in lib.faults {
+        let name = f.file.clone()
+        for s in sources {
+            if s.file != f.file { continue }
+            for n in inside(s.text, "name") { name = n.clone() }
+            for a in inside(s.text, "alias") { refused.insert(a.clone(), name.clone()) }
+        }
+        refused.insert(name.clone(), name.clone())
+        refused.insert(std.text.lower(name), name.clone())
+        places.insert(name.clone(), rows.len())
+        rows.push(Row { language: name.clone(), state: "not readable", passed: 0, total: 0, note: "${f.file}:${f.line}: ${f.why}" })
+    }
+    for i in 0..samples.len() {
+        let language = refused.lookup(samples[i].language) ?? (lib.find(samples[i].language) ?? samples[i].language)
+        if !places.contains(language) {
+            places.insert(language.clone(), rows.len())
+            rows.push(Row { language: language.clone(), state: "not readable", passed: 0, total: 0, note: "no grammar file" })
+        }
+        let at = places.lookup(language) ?? 0
+        rows[at].total += 1
+        if rows[at].state == "not readable" { continue }
+        if outcomes[i].same {
+            rows[at].passed += 1
+            if rows[at].state == "no test" { rows[at].state = "same tokens" }
+        } else {
+            if rows[at].note.is_empty() { rows[at].note = outcomes[i].note.clone() }
+            rows[at].state = "other tokens"
+        }
+    }
+    rows.sort_by { (a: Row, b: Row) -> Ordering => std.text.lower(a.language).cmp(std.text.lower(b.language)) }
+    let out = "language\tstate\tfiles\tsame\tnote\n"
+    for r in rows { out.push("${r.language}\t${r.state}\t${r.total}\t${r.passed}\t${r.note}\n") }
+    std.sys.Stdio.write_out(out)?
+    for state in ["same tokens", "other tokens", "not readable", "no test"] {
+        let languages: u64 = 0
+        let files: u64 = 0
+        let same: u64 = 0
+        for r in rows { if r.state == state { languages += 1; files += r.total; same += r.passed } }
+        std.sys.Stdio.eprintln("$state: $languages languages, $files files, $same of them the same")
+    }
+    std.sys.Stdio.eprintln("not run: ${guesses.len()} files for guessing a language")
+    0
+}

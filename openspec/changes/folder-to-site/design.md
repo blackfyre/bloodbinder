@@ -9,8 +9,9 @@ See `proposal.md` for the reasons. Facts that shape the design, all measured or 
   (`docs/existing-work.md`).
 - **The trials in `spikes/` work** with Blood 0.0.28, with one exception that this change does not need: lossy WebP.
 - **Blood's `syntax` package** has a fixed set of languages. **Its `md` package** has no footnotes and no attributes.
-- **Chroma's grammars** are data: 320 XML files, 729 test files with expected tokens. 10,177 of 10,219 patterns compile with
-  Blood's `regex`. Whether they give the same tokens is not known.
+- **Chroma's grammars** are data: 320 XML files, 707 test files with expected tokens (22 more hold scores for guessing a language).
+  10,177 of 10,219 patterns compile with Blood's `regex`. Our engine gives the same tokens for 673 of the 707 files; `packages/grammars/README.md`
+  has the languages and the reasons for the rest.
 - **Blood documents no way to embed a file.** A test compiled all 320 grammars as text constants: 2.3 MB of data, 0.8 s to
   build, 2.4 MB of program.
 - **A static program works.** The highlighting trial, linked with musl for generic x86-64, ran in a bare Debian image. Linked
@@ -93,6 +94,9 @@ to plain text with a warning if they do not. That check stays in release builds.
 Limits: 16 nested states of other grammars, a number of steps in proportion to the length of the block, and the budget that Blood's `regex`
 puts on each search. All give plain text and a warning. The simple search functions of `regex` answer "no match" when the budget is used
 up; only the `try_` variants report it. The engine must use those. The trial does not.
+
+The budget counts for one search and cannot be read or set. A grammar whose searches all stay just below it can therefore still take long, in
+proportion to the steps. We set no limit in seconds, because the same source has to give the same result on every machine.
 
 ### 3. The highlighter is a separate package in the same repository
 
