@@ -52,10 +52,16 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
         c.settings.output = std.path.join(folder, if c.settings.output.is_empty() { "public" } else { c.settings.output.clone() })
     }
     // An output folder that does not exist yet has nothing in it that could be read as content.
-    let output = std.path.normalize(c.settings.output)
-    let output_real = std.sys.Fs.resolve(output) ?? ""
-    if is_inside(output_real, source.real) && output_real != source.real { source.output_real = output_real.clone() }
-    source.output_entry = std.path.join(std.sys.Fs.resolve(std.path.parent(output) ?? ".") ?? "", std.path.file_name(output) ?? "")
+    // The path is followed as it is written: `link/../public` is beside the target of the link.
+    let written = c.settings.output.clone()
+    let output_real = std.sys.Fs.resolve(written) ?? ""
+    if !output_real.is_empty() { c.settings.output = output_real.clone() }
+    let is_there = try { std.sys.Fs.stat(output_real)?.kind is .Dir } catch { std.sys.IoError { .. } => false }
+    if is_there && is_inside(output_real, source.real) && output_real != source.real { source.output_real = output_real.clone() }
+    while written.len() > 1 && (written.ends_with("/") || written.ends_with("/.")) { written = written[0..written.len() - 1].clone() }
+    let holder = std.path.parent(written) ?? "."
+    if holder.is_empty() { holder = "." }
+    source.output_entry = std.path.join(std.sys.Fs.resolve(holder) ?? "", std.path.file_name(written) ?? "")
     if output_real == source.real {
         let (file, line) = if options.output.is_empty() { (SETTINGS_FILE, c.output_line) } else { ("", 0u64) }
         work.messages.push(error(file, line, "the output folder is the source folder itself; expected another folder"))

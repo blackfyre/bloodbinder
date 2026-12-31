@@ -34,7 +34,15 @@ priv fn reason(kind: std.sys.IoKind) -> str {
 priv fn look_at(source: Source, path: str, name: str, real_folder: str, is_link: bool) -> Target needs { std.sys.Fs } fails { Fault } {
     let real = std.path.join(real_folder, name)
     let is_output = real == source.output_entry || (!is_link && real == source.output_real)
-    if is_output && is_link { return .Output }
+    if is_output && is_link {
+        // A link to a folder that does not exist yet is no mistake here.
+        let is_folder = try { std.sys.Fs.stat(std.sys.Fs.resolve(on_disk(source, path))?)?.kind is .Dir } catch {
+            std.sys.IoError { kind: .NotFound, .. } => true,
+            std.sys.IoError { kind, .. } => fail Fault { line: 0, text: "this link to the output folder cannot be followed: ${reason(kind)}" },
+        }
+        if is_folder { return .Output }
+        fail Fault { line: 0, text: "the output folder has this name, but this link does not lead to a folder; expected another name for one of them" }
+    }
     if is_link {
         real = std.sys.Fs.resolve(on_disk(source, path)) catch {
             std.sys.IoError { kind, .. } => fail Fault { line: 0, text: "this link cannot be followed: ${reason(kind)}" },

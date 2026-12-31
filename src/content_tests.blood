@@ -377,6 +377,55 @@ test "links and the output folder" {
     }
 }
 
+test "the path of the output folder, relative and through links, on a real disk" {
+    provide { std.sys.Host } {
+        // The tests run in the project's folder, so a relative path starts there. `out` is not part of the repository.
+        std.sys.Fs.make_dir_all("out")?
+        let dir = std.r#test.TempDir.new_in(std.sys.Fs.resolve("out")?, "links")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        let near = std.path.relative(std.sys.Fs.resolve(".")?, root)
+        put("$root/s/a.md", "# A")?
+        put("$root/www/old.md", "")?
+        put("$root/s/deep/inner/x", "")?
+        put("$root/s/deep/public/old.md", "")?
+        std.sys.Fs.symlink("../www", "$root/s/public")?
+        let rest = "home / \"S\" /\n  page /a/ \"A\" a.md\n+ deep/inner/x -> /deep/inner/x\n"
+        let with_old = read("$near/s", Options { output: "$near/s/public/" })
+        assert with_old.site is .Some(site) && site.settings.output == "$root/www" && site.pages.len() == 5
+        std.sys.Fs.symlink("s/deep/inner", "$root/l")?
+        // `l/..` is `s/deep`.
+        std.sys.Fs.remove("$root/s/public")?
+        let r = read("$near/s", Options { output: "$near/l/../public" })
+        assert outline(r) == rest
+    }
+}
+
+test "an output folder without a folder in its path" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("a.md", std.bytes.of_str("# A"))?
+        put("/www/old.md", "")?
+        std.sys.Fs.symlink("/www", "public")?
+        for options in [Options { }, Options { output: "public" }, Options { output: "./public/" }, Options { output: "public/." }] {
+            let r = read(".", options)
+            assert lines(r.messages) == "" && r.site is .Some(site) && site.pages.len() == 2 && site.files.is_empty()
+        }
+    }
+}
+
+test "a link in the place of the output folder that leads to a file" {
+    provide { std.sys.MemFs } {
+        put("/s/a.md", "")?
+        std.sys.Fs.symlink("a.md", "/s/public")?
+        assert lines(read("/s", Options { }).messages).starts_with("public: error: the output folder has this name, but this link")
+    }
+    provide { std.sys.MemFs } {
+        put("/s/a.md", "")?
+        std.sys.Fs.symlink("/later", "/s/public")?
+        assert lines(read("/s", Options { }).messages) == ""
+    }
+}
+
 test "folders that are too deep are an error and not a crash" {
     provide { std.sys.MemFs } {
         put("/s/${std.text.repeat("a/", 100)}x.md", "")?

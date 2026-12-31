@@ -64,6 +64,15 @@ test "an unknown key is a warning with its line, and a parameter" {
     assert said("---\nsize: 1\nparams: {size: 2}\n---\n").contains("a.md:3: error: `size` is there twice")
 }
 
+test "a key that looks like the start of a later one keeps its line" {
+    for text in ["\"dr\\u0061ft\": 3\nother: 1\ndraft_note: x", "!!str draft: 3\nother: 1\ndraft_note: 1", ":x: 1\nother: 3\nx: 1"] {
+        let said_lines = said("---\n$text\n---\n").lines()
+        assert said_lines.len() == 3
+        for i in 0..3 { assert said_lines[i].starts_with("a.md:${i + 2}: ") }
+    }
+    assert said("---\n? date\n: x\ntitle: A\ndate2: 1\n---\n").starts_with("a.md:2: error: `date`")
+}
+
 test "front matter that cannot be read names its line" {
     assert said("---\ntitle: A\ndescription: \"x\nweight: 1\n---\n").starts_with("a.md:")
     assert said("---\ntitle: A\n  bad: [\n---\n").contains("error: the front matter cannot be read: this is not valid YAML")

@@ -156,21 +156,16 @@ priv fn key_place(text: str, name: str, from: u64) -> Option<u64> {
     while line_start > 0 && b[line_start - 1] != '\n' { line_start -= 1 }
     let column = first - line_start
     let at = line_start
-    let found: Option<u64> = .None
     while at < b.len() {
         let (end, next) = line_at(b, at)
         let start = at
         while start < end && b[start] == ' ' { start += 1 }
-        // A list may stand at the column of its key.
-        let is_item = start < end && b[start] == '-' && (start + 1 == end || b[start + 1] == ' ')
-        if start >= from && start < end && start - at == column && b[start] != '#' && b[start] != ':' && !is_item {
-            if found is .None { found = .Some(start) }
-            let quote: u64 = if b[start] == '"' || b[start] == '\'' { 1 } else { 0 }
-            if text[start + quote..end].starts_with(name) { return .Some(start) }
-        }
+        // A list may stand at the column of its key, and so does the value of a key that starts with `? `.
+        let is_value = start < end && (b[start] == '-' || b[start] == ':') && (start + 1 == end || b[start + 1] == ' ' || b[start + 1] == '\t')
+        if start >= from && start < end && start - at == column && b[start] != '#' && !is_value { return .Some(start) }
         at = next
     }
-    found
+    .None
 }
 
 priv fn key_in_braces(text: str, name: str, from: u64) -> Option<u64> {
