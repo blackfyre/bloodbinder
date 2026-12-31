@@ -16,7 +16,7 @@ which of [Chroma](https://github.com/alecthomas/chroma)'s grammars we take, whic
 Chroma is under the MIT licence, and more than half of its grammars come from [Pygments](https://pygments.org) (BSD-2-Clause). Some name another
 source: an editor's grammar or a language's own project, under MIT, ISC, 0BSD, CC0 or Apache-2.0. We read the commit that brought each file
 into Chroma, and compared its expressions with those of Pygments 2.19.1 and of the grammars that Chroma converted from Pygments. Where the history
-names no source, `origins.tsv` says exactly that. If even one expression of 14 characters or more is the same, it says how many are, and the notice
+names no source, `origins.tsv` says exactly that. If even one expression of 14 characters or more, without a group around it, is the same, it says how many are, and the notice
 of Pygments is listed too. Lists of words were not compared. "Converted from Pygments" means that the commit says so, or that at least three in ten
 expressions are the same. No grammar had to be left out because of its origin.
 
@@ -75,7 +75,7 @@ before. Only after that did the engine run. In one place the grammar is less exa
 
 `./dev sh tools/chroma.sh --random [SEED [ROUNDS]]` gives each shipped language, an unknown one and none 6,000 texts, made of parts of its test
 files, marks and any characters. For each it compares the lines with the source, and the HTML with tags removed and entities decoded. It prints
-the seed; the same seed gives the same texts. A language also fails when more than one text in 20 is shown as plain text. `tools/check.sh random` uses a new seed each time.
+the seed; the same seed gives the same texts. A language also fails when more than one text in 20, and more than five, is shown as plain text. `tools/check.sh random` uses a new seed each time.
 
 What it found in Chroma's files, which we leave as they are. The block is plain text with a warning, and nothing is lost:
 

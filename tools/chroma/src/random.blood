@@ -100,6 +100,7 @@ const PLAIN_ONE_IN: u64 = 20
 fn try_batch(lib: highlight.Library, b: Batch) -> Tried {
     let warned: Vec<str> = []
     let plain: u64 = 0
+    let why = ""
     for i in 0..b.rounds {
         let r = std.rand.seeded(std.rand.splitmix_word(b.seed, i))
         let text = random_text(mut r, b.own)
@@ -107,11 +108,11 @@ fn try_batch(lib: highlight.Library, b: Batch) -> Tried {
         if wrong(result, text) is .Some(why) { return Tried { bad: "${b.language}, text ${i + 1}: $why\n  the text: ${std.json.encode(text)}", warned } }
         if result.warning is .Some(w) {
             warned.push(w.message())
-            if w.trouble != .Idle && w.trouble != .Language { plain += 1 }
+            if w.trouble != .Idle && w.trouble != .Language { plain += 1; why = w.message() }
         }
     }
     if plain > 5 && plain * PLAIN_ONE_IN > b.rounds {
-        return Tried { bad: "${b.language}: $plain of ${b.rounds} texts are plain text, expected at most one in $PLAIN_ONE_IN; the last warning: ${warned[warned.len() - 1]}", warned }
+        return Tried { bad: "${b.language}: $plain of ${b.rounds} texts are plain text, expected at most one in $PLAIN_ONE_IN; the last warning: $why", warned }
     }
     Tried { bad: "", warned }
 }
