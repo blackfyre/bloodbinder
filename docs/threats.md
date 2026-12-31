@@ -168,14 +168,14 @@ The workflow `blood-newest` downloads the newest Blood release and runs it befor
 
 Nothing is released yet. The specification
 [`release-package`](../openspec/changes/folder-to-site/specs/release-package/spec.md) asks for a SHA-256 checksum and for trials in bare images;
-tasks 7.2 and 7.3 build them.
+`tools/release.sh` makes these files and `tools/check-release.sh` tries them. The quick start of task 7.3 is missing.
 
 | What happens, and who could cause it | What prevents it | Test or check | State |
 |---|---|---|---|
 | A download is damaged | A checksum | None yet | Open |
 | Somebody replaces the program and the checksum beside it | Nothing: a checksum in the same place does not show where a file comes from | None | Open |
 | The program differs from what its source gives | Nothing planned: the specification asks for equal bytes of sites, not of the program | None | Open |
-| Licences of what the program contains are missing | The table of origins. That the program itself holds them comes with task 6.2 | Check `grammars` for the files in the repository | Open |
+| Licences of what the program contains are missing | The command `licences` prints them, from copies in the repository | `src/build_tests.blood`: "help, version and licences"; checks `grammars` and `licences` for the copies, `release` for the list of parts | Covered, except that the text for the start files of GCC is only named |
 
 ## Gaps in Blood's memory safety
 
