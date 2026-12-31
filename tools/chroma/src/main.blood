@@ -1,6 +1,9 @@
-/// Runs the test files of Chroma through `packages/highlight` and prints a table of languages.
+/// Runs the test files of Chroma through `packages/highlight` and prints a table of languages. Also tests the grammars that we ship.
 /// Usage: chroma_table FOLDER [LANGUAGE], where FOLDER holds Chroma's source. With LANGUAGE it prints the first difference of each
-/// of that language's files. Run it through `tools/chroma.sh`, which gets the right version of Chroma.
+/// of that language's files.
+///        chroma_table FOLDER --shipped GRAMMARS, which runs the test files with the grammars in packages/grammars alone.
+///        chroma_table FOLDER --random GRAMMARS SEED ROUNDS, which gives them random text.
+/// Run it through `tools/chroma.sh`, which gets the right version of Chroma.
 namespace chroma_table
 
 @derive(std.Json)
@@ -39,6 +42,13 @@ fn samples_in(folder: str, language: str, mut out: Vec<Sample>) needs { std.sys.
             expected: read("$folder/$base.expected")?,
         })
     }
+}
+
+fn grammars_in(folder: str, mut out: Vec<highlight.Source>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    for entry in std.sys.Fs.list(folder)? {
+        if entry.name.ends_with(".xml") { out.push(highlight.Source { file: entry.name.clone(), text: read("$folder/${entry.name}")? }) }
+    }
+    out.sort_by { (a: highlight.Source, b: highlight.Source) -> Ordering => a.file.cmp(b.file) }
 }
 
 /// Joins neighbours of the same kind. Chroma's tests do the same, up to a length of 8 KiB for one token.
@@ -93,6 +103,10 @@ fn compare(lib: highlight.Library, s: Sample) -> Outcome {
     Outcome { same: true, note: "" }
 }
 
+fn number(text: str) -> Option<u64> {
+    try { .Some(std.text.parse_u64(text)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+}
+
 /// The text of each `<tag>` in a grammar file.
 fn inside(text: str, tag: str) -> Vec<str> {
     let out: Vec<str> = []
@@ -109,15 +123,7 @@ struct Row { language: str, state: str, passed: u64, total: u64, note: str }
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
     let args = std.os.args()
     if args.is_empty() { std.sys.Stdio.eprintln("usage: chroma_table FOLDER [LANGUAGE]"); return 2 }
-    let grammars = "${args[0]}/lexers/embedded"
     let tests = "${args[0]}/lexers/testdata"
-    let sources: Vec<highlight.Source> = []
-    for entry in std.sys.Fs.list(grammars)? {
-        if entry.name.ends_with(".xml") {
-            sources.push(highlight.Source { file: entry.name.clone(), text: read("$grammars/${entry.name}")? })
-        }
-    }
-    sources.sort_by { (a: highlight.Source, b: highlight.Source) -> Ordering => a.file.cmp(b.file) }
     let samples: Vec<Sample> = []
     samples_in(tests, "", mut samples)?
     let guesses: Vec<Sample> = []
@@ -126,6 +132,31 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std
         // These files hold a score for guessing the language of a text. We do not guess.
         if entry.name == "analysis" { samples_in("$tests/analysis", "", mut guesses)? } else { samples_in("$tests/${entry.name}", entry.name, mut samples)? }
     }
+    if args.len() > 2 && args[1].starts_with("--") {
+        let own: Vec<Sample> = []
+        samples_in("${args[2]}/tests", "", mut own)?
+        let shipped: Vec<highlight.Source> = []
+        for part in ["chroma", "own"] { grammars_in("${args[2]}/$part", mut shipped)? }
+        let lib = highlight.Library.load(shipped)
+        for f in lib.faults { std.sys.Stdio.eprintln("error: ${f.file}:${f.line}: ${f.why}") }
+        let unknown = false
+        for s in own {
+            if lib.find(s.language) is .None { unknown = true; std.sys.Stdio.eprintln("error: tests/${s.name}: expected a name that starts with a shipped language") }
+        }
+        if unknown || !lib.faults.is_empty() { return 1 }
+        for s in own { samples.push(s.clone()) }
+        samples.sort_by { (a: Sample, b: Sample) -> Ordering => a.name.cmp(b.name) }
+        if args[1] == "--shipped" && args.len() == 3 { provide { std.tasks.PoolTasks } { return check_shipped(lib, samples)? } }
+        if args[1] == "--random" && args.len() == 5 {
+            if number(args[3]) is .Some(seed) && number(args[4]) is .Some(rounds) {
+                provide { std.tasks.PoolTasks } { return check_random(lib, samples, seed, rounds)? }
+            }
+        }
+        std.sys.Stdio.eprintln("usage: chroma_table FOLDER --shipped GRAMMARS, or FOLDER --random GRAMMARS SEED ROUNDS")
+        return 2
+    }
+    let sources: Vec<highlight.Source> = []
+    grammars_in("${args[0]}/lexers/embedded", mut sources)?
     samples.sort_by { (a: Sample, b: Sample) -> Ordering => a.name.cmp(b.name) }
     if args.len() > 1 { samples.retain { s => s.language == args[1] } }
     let lib = highlight.Library.load(sources)

@@ -1,0 +1,7 @@
+{{/* a note
+     in two lines */}}
+<h1>{{ .Title | html }}</h1>
+{{- range $i, $page := .Site.Pages -}}
+  {{if and (eq $i 2) $page.Draft}}{ {{ printf "%s \"%d\"" $page.Name 0x1F }} }{{else}}{{ template `row` . }}{{end}}
+{{end}}
+<p>{{ nil 'x' 1.5 }}</p>

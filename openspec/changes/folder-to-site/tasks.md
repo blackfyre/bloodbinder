@@ -18,11 +18,11 @@ depends on highlighting because it decides whether the plan holds (design, decis
 - [x] 2.1 Read Chroma's grammar format and run rules, groups, states, includes and nested grammars; verify with unit tests for each part, for the step limit and for an expression that uses up its budget
 - [x] 2.2 Add a test that runs Chroma's test files and prints a table of languages: same tokens, other tokens, not readable; verify that the table covers all 707 files with expected tokens, counts the 22 files for guessing a language separately, and marks the grammars without one
 - [x] 2.3 Decide with that table: list the languages to ship and those that need an own grammar, in `packages/grammars/README.md`; verify that all 25 minimum languages have a way, or stop and surface it
-- [ ] 2.4 Write the missing minimum grammars, starting from `spikes/highlight/grammars`; verify that each has its own test file and that the outer language continues after a nested part
-- [ ] 2.5 Add property tests for "text is never lost" and "one element per line" over random text in all shipped languages; verify that a deliberately broken grammar is caught
-- [ ] 2.6 Read themes, write CSS for both schemes, refuse contrast below 4.5 to 1; verify with the cases of `spikes/theme`
-- [ ] 2.7 Record origin and licence of each grammar and add the notices; verify that every file in `packages/grammars` is on the list
-- [ ] 2.8 Write the package's README with a complete example; verify by building that example as a separate package that takes the highlighter through Git
+- [x] 2.4 Write the missing minimum grammars, starting from `spikes/highlight/grammars`; verify that each has its own test file and that the outer language continues after a nested part
+- [x] 2.5 Add property tests for "text is never lost" and "one element per line" over random text in all shipped languages; verify that a deliberately broken grammar is caught
+- [x] 2.6 Read themes, write CSS for both schemes, refuse contrast below 4.5 to 1; verify with the cases of `spikes/theme`
+- [x] 2.7 Record origin and licence of each grammar and add the notices; verify that every file in `packages/grammars` is on the list
+- [x] 2.8 Write the package's README with a complete example; verify by building that example as a separate package that takes the highlighter through Git
 
 ## 3. Content
 

@@ -83,7 +83,7 @@ About 70 of the 320 grammars have no test file of their own, HTML among them; fo
 languages are partly Go code (HTTP, for example). The trial has own grammars for HTTP and Markdown to start from.
 
 Licence: Chroma is MIT, and its README says that many lexers were translated from Pygments (BSD). The program and the package
-carry both notices. Which grammars come from Pygments is recorded when they are taken over.
+carry both notices. Some grammars name a third source. `packages/grammars/origins.tsv` has origin, licence and notices of each.
 
 ### 2. The structure of a code block does not depend on the language
 

@@ -1,0 +1,31 @@
+namespace highlight
+
+priv fn html_of(language: str, text: str) -> str {
+    let grammar = r#"<lexer><config><name>Note</name></config><rules><state name="root">
+<rule pattern="[a-z]+"><token type="KeywordType"/></rule><rule pattern="[0-9]+"><token type="NameClass"/></rule>
+<rule pattern="\#.*\n"><token type="CommentSingle"/></rule><rule pattern="[^a-z0-9\#]"><token type="Text"/></rule>
+</state></rules></lexer>"#
+    Library.load([Source { file: "note.xml", text: grammar }]).highlight(language, text).html()
+}
+
+test "each line is an element that holds its line break, in every language" {
+    assert html_of("nosuch", "a\n\nb") == "<span class=\"line\">a\n</span><span class=\"line\">\n</span><span class=\"line\">b</span>"
+    assert html_of("", "a\n") == "<span class=\"line\">a\n</span>"
+    assert html_of("", "") == ""
+}
+
+test "tokens with a class are elements, neighbours of one class are one, and a line break has no colour" {
+    assert html_of("note", "ab12 c\n") == "<span class=\"line\"><span class=\"tok-type\">ab12</span> <span class=\"tok-type\">c</span>\n</span>"
+    assert html_of("note", "# a\nb") == "<span class=\"line\"><span class=\"tok-comment\"># a</span>\n</span><span class=\"line\"><span class=\"tok-type\">b</span></span>"
+}
+
+test "the text cannot become a tag, and carriage returns survive" {
+    assert html_of("", "<b> &amp;\r\nx\ry") == "<span class=\"line\">&lt;b&gt; &amp;amp;&#13;\n</span><span class=\"line\">x&#13;</span><span class=\"line\">y</span>"
+}
+
+test "a longer name of a kind decides before a shorter one" {
+    for (kind, class) in [("KeywordType", "type"), ("KeywordReserved", "keyword"), ("CommentPreprocFile", "string"), ("CommentPreproc", "keyword"), ("CommentSingle", "comment"), ("NameOther", ""), ("NameFunctionMagic", "function"), ("Text", ""), ("Error", "")] {
+        let .Some(k) = Kind.named(kind) else { assert false }
+        assert k.class() == class
+    }
+}

@@ -58,9 +58,28 @@ expect() {
   mistake openspec 'FAIL  openspec' "sed -i 's/SHALL/will/g' openspec/changes/folder-to-site/specs/blood-tracking/spec.md"
   mistake chroma 'expected the table above' "sed -i 's/ n -= 1/ n = 0/' packages/highlight/src/engine.blood"
   mistake chroma 'expected this line with the languages to ship' "sed -i 's/^1C Enterprise, //' packages/grammars/README.md"
+  mistake chroma 'http.short:1: Chroma has NameTag' "sed -i 's/NameFunction/NameTag/' packages/grammars/tests/http.short.expected"
+  mistake chroma 'XML: expected at least one test file' "rm packages/grammars/tests/xml.*"
+  mistake chroma 'tests/htlm.page: expected a name' "for f in actual expected; do mv packages/grammars/tests/html.page.\$f packages/grammars/tests/htlm.page.\$f; done"
+  mistake chroma 'expected the unchanged file' "sed -i 's/Keyword/Name/' packages/grammars/chroma/go.xml"
   mistake commonmark 'expected exactly the examples that differ' "sed -i '/^| 611 /d' docs/commonmark.md"
   mistake commonmark 'expected exactly the examples that differ' "sed -i 's/<blockquote/<quote/' src/markdown/render.blood"
 } > "$work/3.out" &
+{
+  # A rule that takes text and gives no token for it, and an engine that ends lines in other places.
+  mistake random 'does not keep the text' "perl -0pi -e 's/(<rule pattern=\"\\\\n\">)\\s*<token type=\"Text\"\\/>/\\1/g' packages/grammars/own/http.xml"
+  mistake random 'texts are plain text' "sed -i 's/STEPS_PER_BLOCK: u64 = [0-9_]*/STEPS_PER_BLOCK: u64 = 5/; s/STEPS_PER_BYTE: u64 = [0-9_]*/STEPS_PER_BYTE: u64 = 0/' packages/highlight/src/*.blood"
+  mistake random 'lines, got' "sed -i \"s/ || (bytes\\[i\\] == '.r' \&\& !half)//\" packages/highlight/src/highlight.blood"
+  mistake example 'expected that its example prints' "sed -i 's/^Keyword /Text /' packages/highlight/README.md"
+  mistake example 'expected that its example builds' "sed -i 's/pub fn Theme.css/priv fn Theme.css/' packages/highlight/src/theme.blood"
+  mistake random 'the HTML has another text' "sed -i 's/.replace(\"<\", \"&lt;\")//' packages/highlight/src/html.blood"
+} > "$work/6.out" &
+{
+  mistake grammars 'its origin and licence are unknown' "cp packages/grammars/chroma/go.xml packages/grammars/chroma/new.xml"
+  mistake grammars 'expected the notice' "rm packages/grammars/notices/pygments.txt"
+  mistake grammars "needs the notice 'pygments'" "sed -i 's/chroma pygments/chroma/' packages/grammars/origins.tsv"
+  mistake grammars 'there is no file' "rm packages/grammars/chroma/go.xml"
+} > "$work/7.out" &
 {
   mistake spikes 'FAIL  theme does not build' "echo 'nonsense' >> spikes/theme/main.blood"
   mistake spikes 'FAIL  a table goes through its hook' "sed -i 's/scroll/other/' spikes/markdown/hooks/table.html"
@@ -117,9 +136,9 @@ END
   expect 'a closed issue is opened again' 0 'gh issue reopen 7' post "$failed" 7
 } > "$work/5.out" &
 wait
-cat "$work"/[1-5].out
-count=$(cat "$work"/[1-5].out | grep -c '^ok ')
+cat "$work"/[1-7].out
+count=$(cat "$work"/[1-7].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=44
+expected=58
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]

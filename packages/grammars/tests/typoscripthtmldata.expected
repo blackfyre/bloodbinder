@@ -1,0 +1,23 @@
+[
+  {"type":"LiteralString","value":"<h1>"},
+  {"type":"LiteralStringSymbol","value":"{"},
+  {"type":"Operator","value":"$"},
+  {"type":"NameConstant","value":"plugin.title"},
+  {"type":"LiteralStringSymbol","value":"}"},
+  {"type":"LiteralString","value":"</h1>"},
+  {"type":"Text","value":"\n"},
+  {"type":"LiteralString","value":"EXT:site/Resources/Page.html"},
+  {"type":"Text","value":"\n"},
+  {"type":"LiteralString","value":"<b>"},
+  {"type":"NameConstant","value":"###MARKER###"},
+  {"type":"LiteralString","value":"</b>"},
+  {"type":"Text","value":"\n"},
+  {"type":"LiteralString","value":"<i>"},
+  {"type":"LiteralStringSymbol","value":"{"},
+  {"type":"NameConstant","value":"field"},
+  {"type":"Operator","value":":"},
+  {"type":"NameConstant","value":"title"},
+  {"type":"LiteralStringSymbol","value":"}"},
+  {"type":"LiteralString","value":"</i>"},
+  {"type":"Text","value":"\n"}
+]
