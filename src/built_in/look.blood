@@ -1,0 +1,6 @@
+// Made by tools/built-in.pl from built-in. Do not edit it here.
+namespace built_in
+
+/// The path of each file in `built-in`, and its text.
+priv const LOOK: [(str, str); 0] = [
+]

@@ -7,7 +7,7 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 root=${BLOODBINDER_ROOT:-$here}
 export BLOODBINDER_ROOT="$root"
-parts='pins imports grammars check test lint chroma commonmark random example look openspec spikes'
+parts='pins imports grammars check test lint built_in chroma commonmark random example look openspec spikes'
 
 # The Blood version has to be the same in the workspace, the container and the trials that the checks build.
 part_pins() {
@@ -25,6 +25,7 @@ part_pins() {
 
 part_imports() { perl "$here/tools/check-imports.pl" "$root"; }
 part_grammars() { perl "$here/tools/check-grammars.pl" "$root/packages/grammars"; }
+part_built_in() { perl "$here/tools/built-in.pl" --check "$root"; }
 part_check() { "$here/dev" blood check; }
 part_test() { "$here/dev" blood test; }
 # Unlike the other commands, lint does not fetch the packages that are missing.
@@ -57,7 +58,7 @@ lane() {
 }
 # The image is built once, before the lanes ask for it together. If that fails, the parts that need it fail and say why.
 case "$chosen" in *" check "*|*" test "*|*" lint "*|*" chroma "*|*" commonmark "*|*" random "*|*" example "*|*" look "*|*" spikes "*) "$here/dev" true || : ;; esac
-lane pins imports grammars &
+lane pins imports grammars built_in &
 lane check test lint chroma commonmark random example look &
 lane openspec &
 lane spikes &

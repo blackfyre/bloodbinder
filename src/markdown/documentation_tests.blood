@@ -3,8 +3,8 @@ namespace markdown
 
 test "each example in the documentation" {
     let body = ""
-    let grammars: Vec<highlight.Source> = []
-    provide { std.sys.Host } { body = std.sys.Fs.read_text("docs/site/markdown.md")?; grammars = shipped()? }
+    let grammars = built_in.grammars()
+    provide { std.sys.Host } { body = std.sys.Fs.read_text("docs/site/markdown.md")? }
     let blocks: Vec<pages.CodeBlock> = []
     for part in render(body, "markdown.md", 1, Options { }).content.parts { if part is .Code { block } { blocks.push(block.clone()) } }
     let examples: u64 = 0
@@ -34,7 +34,7 @@ test "the links of the documentation" {
         let r = content.read("docs/site", content.Options { })
         let .Some(site) = r.site else { assert false; return }
         let out = ""
-        for m in render_site(site, highlight.Library.load(shipped()?)).messages { out.push("${m.line_of_text()}\n") }
+        for m in render_site(site, highlight.Library.load(built_in.grammars())).messages { out.push("${m.line_of_text()}\n") }
         assert out == ""
     }
 }

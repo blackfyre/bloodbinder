@@ -12,7 +12,8 @@ next step. Behaviour is specified in `openspec/`; the specification is authorita
 ./dev blood test
 ./dev blood lint
 openspec validate --all --strict
-tools/check.sh          # all of these, and pins, imports, grammars, the example, the look and spikes; PART... for some
+tools/built-in.pl       # after an edit in built-in/ or packages/grammars: makes src/built_in/, which is committed
+tools/check.sh          # all of these, and pins, imports, grammars, built-in files, the example, the look and spikes; PART... for some
 ./dev sh tools/chroma.sh  # the table of languages; with a language, the first difference in each of its files
 ./dev sh tools/chroma.sh --random  # random text in all shipped languages; with a seed, the same texts again
 ./dev sh tools/commonmark.sh  # the CommonMark examples; with numbers, the difference in each
