@@ -1,0 +1,62 @@
+namespace highlight
+
+priv const SMALL: str = "# class light dark
+background  #ffffff  #16181d
+text        #1f2328  #e6e6e6
+comment     #59636e  #9aa4b2
+"
+
+/// The faults of a theme, one in each line.
+priv fn faults_of(text: str) -> str {
+    let out = ""
+    let _ = Theme.read(Source { file: "theme.txt", text: text.clone() }) catch { e => {
+        for f in e.faults { out.push("${e.file}:${f.line}: ${f.why}\n") }
+        return out
+    } }
+    out
+}
+
+test "a theme gives CSS for both schemes" {
+    let theme = Theme.read(Source { file: "theme.txt", text: SMALL })?
+    assert theme.css() == ".code { background-color: #ffffff }
+.code { color: #1f2328 }
+.code .tok-comment { color: #59636e }
+@media (prefers-color-scheme: dark) {
+.code { background-color: #16181d }
+.code { color: #e6e6e6 }
+.code .tok-comment { color: #9aa4b2 }
+}
+"
+}
+
+test "the theme of the trial passes, also with other line breaks and tabs" {
+    let text = "${SMALL}keyword #a0111f #ff8a80\nstring #0a3069 #a5d6ff\nnumber #0550ae #79c0ff\ntype #7a3e00 #ffb77c\nfunction #6639ba #d2a8ff
+property #116329 #7ee787\nvariable #1f2328 #e6e6e6\noperator #59636e #b6c0cc\ninserted #116329 #7ee787\ndeleted #a0111f #ff8a80"
+    assert faults_of(text) == ""
+    assert faults_of(text.replace("\n", "\r\n").replace(" ", "\t")) == ""
+}
+
+test "a pale colour is refused with class, scheme and contrast" {
+    assert faults_of(SMALL.replace("#59636e", "#b0b0b0")) == "theme.txt:4: 'comment' has a contrast of 2.16 to 1 in the light scheme (#b0b0b0 on #ffffff); expected at least 4.5 to 1\n"
+    assert faults_of(SMALL.replace("#e6e6e6", "#16181D")) == "theme.txt:3: 'text' has a contrast of 1.00 to 1 in the dark scheme (#16181D on #16181d); expected at least 4.5 to 1\n"
+}
+
+test "4.5 to 1 is the limit" {
+    // On white, #767676 has 4.54 and #777777 has 4.47.
+    assert faults_of(SMALL.replace("#59636e", "#767676")) == ""
+    assert faults_of(SMALL.replace("#59636e", "#777777")).contains("a contrast of 4.47 to 1 in the light scheme")
+}
+
+test "the order of the lines does not matter for the contrast" {
+    assert faults_of("text #b0b0b0 #e6e6e6\nbackground #ffffff #16181d").starts_with("theme.txt:1: 'text' has a contrast of 2.16 to 1 in the light scheme")
+}
+
+test "every other fault names its line and what was expected" {
+    let bad = faults_of("text #fff #zzzzzz\nbackground #ffffff\ncoment #000000 #ffffff\ncomment #000000 #ffffff\ncomment #000000 #ffffff\n")
+    assert bad.contains("theme.txt:1: expected a colour like #1f2328 for 'text', got '#fff'\n")
+    assert bad.contains("theme.txt:1: expected a colour like #1f2328 for 'text', got '#zzzzzz'\n")
+    assert bad.contains("theme.txt:2: expected a class, a light and a dark colour, got 2 words\n")
+    assert bad.contains("theme.txt:3: there is no class 'coment'; expected one of background, text, ")
+    assert bad.contains("theme.txt:5: the class 'comment' already has colours in line 4\n")
+    assert faults_of("") == "theme.txt:0: expected a line for 'background'\ntheme.txt:0: expected a line for 'text'\n"
+}
