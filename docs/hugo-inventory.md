@@ -142,7 +142,7 @@ add it without us.
 | `try` | Catches an error in a template | change | Reading optional things returns "nothing"; other errors stop the build | 1 |
 | Template lookup by kind, layout, type, section, language, output format | Finds the most specific file | change | Shorter documented order, and `bloodbinder explain PAGE` prints it | 1 |
 | View templates (`_views`) | A page rendered with a named view | change | A partial does the same | 1 |
-| Embedded templates: Open Graph, schema, X cards, pagination | Ready-made partials | take | Open Graph and pagination; others later | 3 |
+| Embedded templates: Open Graph, schema, X cards, pagination | Ready-made partials | take | Open Graph, structured data for articles and pagination; preview pictures come with the images; others later | 3, 4 |
 | Embedded Disqus and Google Analytics | Third-party | leave out | | – |
 | Build hooks (`_build/search-meta`) | Template that adds data during a build | change | *Build step* extension point | 2 |
 

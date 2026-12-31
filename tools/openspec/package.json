@@ -3,6 +3,6 @@
   "description": "Pins OpenSpec and everything it needs for the workflows.",
   "private": true,
   "dependencies": {
-    "@fission-ai/openspec": "2.4.1"
+    "@fission-ai/openspec": "2.5.0"
   }
 }
