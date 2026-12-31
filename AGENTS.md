@@ -12,7 +12,7 @@ next step. Behaviour is specified in `openspec/`; the specification is authorita
 ./dev blood test
 ./dev blood lint
 openspec validate --all --strict
-tools/check.sh          # all of these, and pins, imports, grammars and spikes; PART... for some
+tools/check.sh          # all of these, and pins, imports, grammars, the example and spikes; PART... for some
 ./dev sh tools/chroma.sh  # the table of languages; with a language, the first difference in each of its files
 ./dev sh tools/chroma.sh --random  # random text in all shipped languages; with a seed, the same texts again
 tools/test-tools.sh     # shows that the checks can fail; run it after an edit in tools/
