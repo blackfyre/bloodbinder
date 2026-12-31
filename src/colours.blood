@@ -49,8 +49,8 @@ priv fn push_names(library: highlight.Library, own: [str], mut messages: Vec<blo
             let names = k.aliases.clone()
             names.push(k.name.clone())
             for name in names {
-                if name == "text" {
-                    messages.push(message(.Warning, file, 0, "`text` always means code without colours, so it does not lead to this grammar; expected another name"))
+                if std.text.eq_ignore_ascii_case(name, "text") {
+                    messages.push(message(.Warning, file, 0, "`${bloodbinder.shown(name)}` always means code without colours, so it does not lead to this grammar; expected another name"))
                     continue
                 }
                 let other = library.find(name) ?? continue

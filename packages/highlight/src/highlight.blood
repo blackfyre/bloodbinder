@@ -43,11 +43,11 @@ pub fn Warning.message(w: Warning) -> str {
 /// The tokens of a block, line by line. Each line ends with its line break, if it has one, and all tokens joined are the text.
 pub struct Highlighted { pub lines: Vec<Vec<Token>>, pub warning: Option<Warning> }
 
-/// Highlights `text`. An empty `language` and `text` ask for plain text. Whatever a grammar does, no text is lost: when a limit is
+/// Highlights `text`. An empty `language` and `text`, in capitals or not, ask for plain text. Whatever a grammar does, no text is lost: when a limit is
 /// reached or the text would change, the result is plain text with a warning.
 pub fn Library.highlight(lib: Library, language: str, text: str) -> Highlighted {
     let ks = Kinds { text: kind("Text"), error: kind("Error"), other: kind("Other"), ignore: kind("Ignore") }
-    if language.is_empty() || language == "text" { return Highlighted { lines: lines_of(text, [], ks.text), warning: .None } }
+    if language.is_empty() || std.text.eq_ignore_ascii_case(language, "text") { return Highlighted { lines: lines_of(text, [], ks.text), warning: .None } }
     let .Some(at) = find_grammar(lib, language) else {
         let warning = Warning { trouble: .Language, grammar: language.clone(), file: "", line: 0 }
         return Highlighted { lines: lines_of(text, [], ks.text), warning: .Some(move warning) }

@@ -130,7 +130,7 @@ example with the address and the commit above. Run it when the example or the in
 | | |
 |---|---|
 | `Library.load(sources)` | Loads grammar files together, because one can use another. A later one replaces an earlier one with the same name. `faults` names file, line and reason for each that cannot be used |
-| `library.highlight(language, text)` | Gives `lines` of tokens and a `warning`, or none. `language` is a grammar's name or alias, in capitals or not, or the end of a file name, such as `yml`; empty or `text` means plain text |
+| `library.highlight(language, text)` | Gives `lines` of tokens and a `warning`, or none. `language` is a grammar's name or alias, in capitals or not, or the end of a file name, such as `yml`; empty or `text`, in capitals or not, means plain text |
 | `library.find(name)`, `library.languages()` | The name of the grammar for a language, if there is one, and the names of all grammars |
 | `library.known()` | For each grammar its `file`, `name` and `aliases` |
 | `result.html()` | The lines as HTML, for the inside of `<pre class="code"><code>` |

@@ -65,7 +65,7 @@ test "similar names are few, can be written behind a fence, and are left out whe
 }
 
 test "no language and text give no warning" {
-    let html = notes_with("```\na\n```\n\n```text\nb\n```\n\n    c\n", [])
+    let html = notes_with("```\na\n```\n\n```Text\nb\n```\n\n    c\n", [])
     assert !html.contains("warning") && html.count("<span class=\"line\">") == 3 && !html.contains("tok-")
 }
 
@@ -94,10 +94,10 @@ test "a grammar of the site takes the place of the shipped one, in capitals or n
 }
 
 test "a name that leads to another grammar gives a warning" {
-    let html = notes_with("```go\nx\n```\n", [("grammars/a.xml", words("Mine", "go", "Keyword")), ("grammars/b.xml", words("text", "plain", "Keyword"))])
+    let html = notes_with("```go\nx\n```\n", [("grammars/a.xml", words("Mine", "go", "Keyword")), ("grammars/b.xml", words("Text", "plain", "Keyword"))])
     assert !html.contains("tok-")
     assert html.contains("grammars/a.xml: warning: `go` leads to the grammar `Go` and not to this one; ")
-    assert html.contains("grammars/b.xml: warning: `text` always means code without colours, ")
+    assert html.contains("grammars/b.xml: warning: `Text` always means code without colours, ")
     let twice = notes_with("x\n", [("grammars/a.xml", words("Mine", "m", "Keyword")), ("grammars/b.xml", words("mine", "m", "Keyword"))])
     assert twice.contains("grammars/a.xml: warning: another file in this folder has a grammar with the same name") && twice.count("warning") == 1
 }
@@ -163,6 +163,9 @@ test "marked lines" {
     assert marks("{mark=1}", "") == "|7: `mark` names 1, but this code has no lines"
     assert marks("{mark=2}", "a\n") == "|7: `mark` names 2, but this code has one line"
     assert marks("", five) == ""
+    // The line of `mark`, also when other attributes stand elsewhere.
+    assert notices("```x {mark=9}\na\n```\n{#c}\n") == "1: `mark` names 9, but this code has one line"
+    assert notices("```x {#c}\na\n```\n{mark=9}\n") == "4: `mark` names 9, but this code has one line"
 }
 
 test "marked lines are bold without a style sheet and add no text" {

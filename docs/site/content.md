@@ -143,6 +143,8 @@ A grammar describes a language, so that code in it gets colours. Each file in th
 
 - **A code block** uses it with `recipe` or `rcp` behind the fence.
 - **A grammar with the `<name>` of one that comes with the program** replaces it, also where other languages use it. Capitals do not count.
+  Its aliases replace the old ones too, so list all that your pages use. If another language needs a state of the old grammar that the new one does not
+  have, the build has an error that names both.
 - **A name or alias that leads to another grammar** gives a warning.
 - **A faulty grammar is an error** with file, line and reason, also when no page uses it.
 - **Other files** in the folder are not read, so a licence can stand beside a grammar.
