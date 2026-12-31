@@ -116,7 +116,28 @@ priv fn rendered_page(t: Templates, name: str, data: Data, i: u64, place: str, o
         }
     }
     found.failed = found.failed || had_failed
-    html
+    without_controls(html)
+}
+
+/// `html` with U+FFFD, the sign for a character that cannot be shown, in place of each control character that HTML does not allow: all but tab, line feed, form
+/// feed and carriage return. It looks at the finished page, so it does not matter where the character came from.
+priv fn without_controls(html: str) -> str {
+    let s = std.bytes.of_str(html)
+    let out = std.bytes.Bytes.new()
+    let (from, i): (u64, u64) = (0, 0)
+    while i < s.len() {
+        let b = s[i]
+        // U+0080 to U+009F are 0xC2 and a second byte below 0xA0.
+        let len: u64 = if (b < 32 && b != 9 && b != 10 && b != 12 && b != 13) || b == 127 { 1 } else if b == 0xC2 && i + 1 < s.len() && s[i + 1] < 0xA0 { 2 } else { 0 }
+        if len == 0 { i += 1; continue }
+        out.push_bytes(s[from..i])
+        out.push_str("\u{FFFD}")
+        i += len
+        from = i
+    }
+    if from == 0 { return html.clone() }
+    out.push_bytes(s[from..])
+    std.text.from_utf8_lossy(out.view_of())
 }
 
 /// `i` is the page, and `place` says for messages what the template is used for.

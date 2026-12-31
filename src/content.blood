@@ -59,6 +59,10 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
     // The path is followed as it is written: `link/../public` is beside the target of the link.
     let written = c.settings.output.clone()
     let output_real = std.sys.Fs.resolve(written) ?? ""
+    if bloodbinder.repository_holding(output_real, written) is .Some(what) {
+        let (file, line) = if options.output.is_empty() { (SETTINGS_FILE, c.output_line) } else { ("", 0u64) }
+        work.messages.push(error(file, line, "the output folder ${bloodbinder.shown(written)} is in $what; expected a folder for the site alone"))
+    }
     if !output_real.is_empty() { c.settings.output = output_real.clone() }
     let is_there = try { std.sys.Fs.stat(output_real)?.kind is .Dir } catch { std.sys.IoError { .. } => false }
     if is_there && is_inside(output_real, source.real) && output_real != source.real { source.output_real = output_real.clone() }
@@ -93,7 +97,14 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
 
     let open: Vec<str> = []
     let name = std.path.file_name(source.real) ?? ""
-    let root = walk(source, "", name, source.real, mut open, mut work.messages)
+    let links = Links { }
+    let root = walk(source, "", name, source.real, mut open, mut links, mut work.messages)
+    if is_over(links) {
+        // What was found behind links is the same again and again. The next build finds the rest.
+        work.messages.truncate(links.messages ?? 0)
+        work.messages.push(error(links.first, 0, "links in the source folder lead to more than $MAX_LINKED files and folders. ${most_read(links, source)}; expected fewer. Remove links to folders that hold links themselves, or link to a smaller folder"))
+        return .None
+    }
     warn_of_hidden_pages(source, mut work.messages)
     warn_of_former(source, old, mut work.messages)
     let parts: Vec<str> = []
@@ -284,7 +295,7 @@ priv fn address_of(base: str, name: str, front: Front, file: str, mut messages: 
     if front.url is .Some(url) {
         if front.slug is .Some(_) { messages.push(error(file, front.slug_line, "`url` gives the whole address, so `slug` has no effect; expected one of them")) }
         if address_from_url(url) is .Some(address) {
-            if bloodbinder.is_in_repository(address) { messages.push(in_repository(file, front.url_line, address)) }
+            check_repository(address, address, file, front.url_line, mut messages)
             return address.clone()
         }
         messages.push(error(file, front.url_line, "`url` is ${std.text.fmt_quoted(url)}; expected an address in this site such as /about/ or /old/page.html, in plain letters and without `?`, `#`, `%`, `.` and `..`"))
@@ -296,15 +307,19 @@ priv fn address_of(base: str, name: str, front: Front, file: str, mut messages: 
             messages.push(error(file, front.slug_line, "`slug` is ${std.text.fmt_quoted(slug)}; expected one part of an address, such as first-steps. `url` sets the whole address"))
         } else {
             let address = "$base$part/"
-            if base == "/" && bloodbinder.is_in_repository(address) { messages.push(in_repository(file, front.slug_line, address)) }
+            check_repository(part, address, file, front.slug_line, mut messages)
             return address
         }
     }
-    "$base${segment(name)}/"
+    let part = segment(name)
+    let address = "$base$part/"
+    check_repository(part, address, file, 0, mut messages)
+    address
 }
 
-priv fn in_repository(file: str, line: u64, address: str) -> bloodbinder.Message {
-    error(file, line, "the address ${std.text.fmt_quoted(address)} is in ${bloodbinder.REPOSITORY}, where Git keeps its own files when the output folder is a repository; expected another address")
+/// `part` is what this file adds to the address of the folder above it, which has been checked for itself.
+priv fn check_repository(part: str, address: str, file: str, line: u64, mut messages: Vec<bloodbinder.Message>) {
+    if bloodbinder.repository_in(part) is .Some(name) { messages.push(error(file, line, "the address ${std.text.fmt_quoted(address)} is in $name; expected another address")) }
 }
 
 /// The address that an author wrote. A name that ends with `.html` is a file; any other address gets a slash at the end.

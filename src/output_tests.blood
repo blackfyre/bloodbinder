@@ -328,3 +328,39 @@ test "two builds at the same time" {
         assert build([("/", "home 2")])?.written == 1
     }
 }
+
+/// Names that some disk takes for `.git`, and names that none does.
+priv const LIKE_GIT: [str; 14] = [".git", ".GIT", ".Git.", ".git ", ".git. .", ".git::$$INDEX_ALLOCATION", ".git:x", "git~1", "GIT~12", ".g\u{200C}it", "\u{FEFF}.git", ".git\u{2063}. ", ".gi\u{AD}T", "x\\.git\\y"]
+priv const UNLIKE_GIT: [str; 11] = [".github", ".gitignore", "git", "a.git", ".git-x", "git~", "git~x", "git~1x", "digit~1", ". git", "..git"]
+
+test "no address leads into a repository at any depth, however a disk spells its name" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        for name in LIKE_GIT {
+            for address in ["/$name", "/$name/", "/a/b/$name/hooks/pre-commit", "/a/$name/x.html"] {
+                let r = build([("/", "home"), (address.clone(), "x")])?
+                assert r.messages.len() == 1 && r.messages[0].text.contains("where Git keeps its own files") && !r.is_begun
+            }
+        }
+        assert tree("/s/public") == ""
+        for name in UNLIKE_GIT { assert bloodbinder.repository_in("/a/$name/x") is .None }
+        let r = build([("/", "home"), ("/a/.github/x", "x"), ("/a.git/", "x")])?
+        assert told(r) == "" && r.written == 3
+    }
+}
+
+test "a repository is refused as output folder" {
+    for to in ["/r/.git", "/r/.git/", "/r/.git/hooks/site", "/r/.GIT/x", "/to-git", "/to-git/new", "/w/.git", "/w/.git/site", "/s/.git"] {
+        provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+            put_file("/r/.git/config", "x")?
+            put_file("/kept/config", "x")?
+            std.sys.Fs.make_dir_all("/s")?
+            std.sys.Fs.make_dir_all("/w")?
+            std.sys.Fs.symlink("/r/.git", "/to-git")?
+            // Git can keep the repository elsewhere.
+            std.sys.Fs.symlink("/kept", "/w/.git")?
+            let r = write("/s", to, site([("/", "home")]), false)
+            assert r.messages.len() == 1 && r.messages[0].text.contains("where Git keeps its own files; expected a folder for the site alone") && !r.is_begun
+            assert tree("/r") == ".git/config: x\n" && tree("/kept") == "config: x\n" && tree("/s") == ""
+        }
+    }
+}

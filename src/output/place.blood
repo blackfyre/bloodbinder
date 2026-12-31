@@ -17,6 +17,7 @@ priv fn find_place(folder: str, to: str) -> Place needs { std.sys.Fs, std.sys.En
     if there is .Some(kind) {
         if !(kind is .Dir) { fail Fault { file: "", text: "$name is not a folder; expected a folder or a name that is not taken" } }
     }
+    if bloodbinder.repository_holding(root, to) is .Some(what) { fail Fault { file: "", text: "$name is in $what; expected a folder for the site alone" } }
     if root == "/" { fail Fault { file: "", text: "$name is the root of the file system; expected a folder for the site alone" } }
     if is_same(root, source) { fail Fault { file: "", text: "$name is the source folder itself; expected another folder" } }
     if is_held(source, root) { fail Fault { file: "", text: "$name holds the source folder; expected a folder for the site alone" } }
