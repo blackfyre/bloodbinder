@@ -1,0 +1,64 @@
+/// Writes a highlighted text as HTML.
+namespace highlight
+
+/// The class that a theme colours, and the names of the kinds that have it. The first name that a kind starts with decides, so that a longer
+/// name comes before a shorter one. An empty class is text in the usual colour.
+priv const CLASSES: [(str, str); 39] = [
+    ("KeywordType", "type"), ("KeywordConstant", "number"), ("KeywordNamespace", "keyword"), ("Keyword", "keyword"),
+    ("NameAttribute", "property"), ("NameProperty", "property"), ("NameLabel", "property"),
+    ("NameClass", "type"), ("NameException", "type"), ("NameNamespace", "type"),
+    ("NameFunction", "function"), ("NameBuiltin", "function"), ("NameDecorator", "function"),
+    ("NameTag", "keyword"), ("NameKeyword", "keyword"), ("NameOperator", "operator"),
+    ("NameConstant", "number"), ("NameEntity", "number"), ("NameVariable", "variable"), ("Name", ""),
+    ("LiteralNumber", "number"), ("LiteralDate", "number"), ("LiteralOther", "string"), ("LiteralString", "string"), ("Literal", "string"),
+    ("OperatorWord", "keyword"), ("OperatorReserved", "keyword"), ("Operator", "operator"),
+    ("CommentPreprocFile", "string"), ("CommentPreproc", "keyword"), ("Comment", "comment"),
+    ("GenericInserted", "inserted"), ("GenericDeleted", "deleted"), ("GenericHeading", "keyword"), ("GenericSubheading", "function"),
+    ("GenericPrompt", "comment"), ("GenericStrong", "type"), ("GenericEmph", "type"), ("GenericUnderline", "function"),
+]
+
+/// The class of this kind in HTML and in a theme, such as `keyword`. It is empty for text in the usual colour.
+pub fn Kind.class(k: Kind) -> str {
+    let name = k.name()
+    for (start, class) in CLASSES { if name.starts_with(start) { return class.clone() } }
+    ""
+}
+
+/// The lines as HTML, for the inside of `<pre class="code"><code>`. Each line is a `<span class="line">` that holds its line break. In it, each
+/// token with a class is a `<span class="tok-CLASS">`. With tags removed and entities decoded, the result is the text.
+pub fn Highlighted.html(h: Highlighted) -> str {
+    let out = ""
+    for line in h.lines {
+        out.push("<span class=\"line\">")
+        let open = ""
+        for t in line {
+            // The line break belongs to no colour. Neighbours of one class share an element.
+            let bytes: [u8] = t.text
+            let end = bytes.len()
+            loop {
+                if end == 0 || (bytes[end - 1] != '\n' && bytes[end - 1] != '\r') { break }
+                end -= 1
+            }
+            let class = t.kind.class()
+            if end > 0 && class != open {
+                if !open.is_empty() { out.push("</span>") }
+                if !class.is_empty() { out.push("<span class=\"tok-$class\">") }
+                open = move class
+            }
+            out.push(escape(t.text[0..end].clone()))
+            if end < bytes.len() {
+                if !open.is_empty() { out.push("</span>") }
+                open = ""
+                out.push(escape(t.text[end..].clone()))
+            }
+        }
+        if !open.is_empty() { out.push("</span>") }
+        out.push("</span>")
+    }
+    out
+}
+
+/// A browser turns a carriage return into a line feed unless it is written as a number.
+priv fn escape(text: str) -> str {
+    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\r", "&#13;")
+}
