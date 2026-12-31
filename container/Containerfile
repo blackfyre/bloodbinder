@@ -30,5 +30,7 @@ RUN --mount=type=bind,from=download,source=/blood.tar.gz,target=/tmp/blood.tar.g
  && ln -s /opt/blood/blood /usr/local/bin/blood \
  && timeout 60 blood --version
 
+# A new cache volume takes over the permissions of this folder, so that the user of ./dev can write to it.
+RUN mkdir -m 1777 /cache
 ENV HOME=/cache/home XDG_CACHE_HOME=/cache/xdg BLOOD_TOOLCHAIN_AUTO=0
 WORKDIR /work

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs the project's checks: tools/check.sh for all, tools/check.sh PART... for some, --list for their names.
 # Needs Podman (through ./dev), Perl, and OpenSpec for the part "openspec". BLOODBINDER_ROOT checks another copy of the
-# project with the scripts of this one. Do not run it twice at the same time in one checkout: both use the same compiler state.
+# project with the scripts of this one. Do not run it twice at the same time in one checkout: both use the same compiler state and the same `out` folders.
 # shellcheck disable=SC2329 # the parts are called by name
 set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)

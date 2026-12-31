@@ -19,4 +19,4 @@ tty=''
 cache="/cache/$(printf %s "$root" | sha256sum | cut -c1-12)"
 # Label separation is off so that Podman does not relabel the checkout on SELinux hosts.
 exec podman run --rm --name "bloodbinder-dev-$$" -i $tty --memory 6g --cpus 6 --timeout "${BLOODBINDER_TIMEOUT:-0}" --userns keep-id --security-opt label=disable \
-  -v "$root:/work" -v "${BLOODBINDER_CACHE_VOLUME:-bloodbinder-dev-cache}:/cache:U" -e "XDG_CACHE_HOME=$cache" -w "/work/${BLOODBINDER_DIR:-}" "$image" "$@"
+  -v "$root:/work" -v "${BLOODBINDER_CACHE_VOLUME:-bloodbinder-dev-cache}:/cache" -e "XDG_CACHE_HOME=$cache" -w "/work/${BLOODBINDER_DIR:-}" "$image" "$@"
