@@ -36,6 +36,13 @@ case "${1:-}" in
   *) echo "usage: tools/release.sh [--again]" >&2; exit 2 ;;
 esac
 
+# Another checkout of the same commit makes the same image. Neither may remove it while the other needs it. With -o Podman does not get the open
+# lock file, which SELinux would report.
+if [ -z "${BLOODBINDER_RELEASE_LOCK:-}" ]; then
+  mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder"
+  BLOODBINDER_RELEASE_LOCK=held exec flock -o "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder/release.lock" "$here/tools/release.sh" "$@"
+fi
+
 version=$(sed -n 's/^ *version: *"\([^"]*\)".*/\1/p' "$root/package.blood")
 [ -n "$version" ] || { echo "error: package.blood: expected a line version: \"X.Y.Z\"" >&2; exit 1; }
 # Only for this checkout: a Blood release that is tried can change the copy, and Git runs programs that a changed .git names. A changed checkout is
@@ -61,10 +68,6 @@ plain
 "$here/dev" perl tools/parts.pl "out/release/$name" "$commit" "$time" > "$out/$name.spdx.json"
 plain
 
-# Another checkout of the same commit makes the same image. Neither may remove it while the other needs it.
-mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder"
-exec 9> "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder/release.lock"
-flock 9
 # The image takes the finished file. The time of the commit is the time of the image, so that it does not depend on when it is built. It gets its
 # name only in the archive, because another checkout can make an image of the same name at the same time.
 image=$(podman build --quiet --network none --timestamp "$time" --label "org.opencontainers.image.version=$version" --label "org.opencontainers.image.revision=$commit" \

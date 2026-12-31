@@ -118,6 +118,9 @@ expect() {
   expect 'release notices another file in the image' 1 'FAIL  container image: expected the released program and nothing else' tried
   files; sed -i 's,"localhost/bloodbinder:[^"]*",&\,"localhost/other:1",' "$image/manifest.json"; (cd "$image" && tar -cf "$program-image.tar" -- *)
   expect 'release does not load an image with another name' 1 'FAIL  container image: expected one image with the name' tried
+  files; tar -xf "$program-image.tar" -C "$image" manifest.json; mkdir "$image/x"; cp "$image/manifest.json" "$image/x"
+  (cd "$image/x" && tar -rf "$program-image.tar" ./manifest.json)
+  expect 'release does not load an image with two descriptions' 1 'FAIL  container image: expected one image with the name' tried
   files; mv "$program" "$work/program"; ln -s "$work/program" "$program"
   expect 'release does not read through a link' 1 'expected a file and not a link' env BLOODBINDER_ROOT="$copy" "$root/tools/check-release.sh" "$copy/changed"
   files; sed -i.before 's/^\( *version: *\)"[^"]*"/\1"9.9.9"/' "$copy/package.blood"
@@ -192,6 +195,6 @@ wait
 cat "$work"/[1-8].out
 count=$(cat "$work"/[1-8].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=86
+expected=87
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]

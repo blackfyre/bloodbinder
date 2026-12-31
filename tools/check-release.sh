@@ -22,8 +22,9 @@ for image in "$debian" "$alpine"; do podman image exists "$image" || podman pull
 given=$(CDPATH='' cd -- "${1:-$root/out/release}" && pwd)
 mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder"
 # Two checks at the same time would load and remove the same image; tools/release.sh takes this lock too.
-exec 9> "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder/release.lock"
-flock 9
+if [ -z "${BLOODBINDER_RELEASE_LOCK:-}" ]; then
+  BLOODBINDER_RELEASE_LOCK=held exec flock -o "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder/release.lock" "$here/tools/check-release.sh" "$given"
+fi
 work=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder/release.XXXXXX")
 engine=''
 # Leaves the images as they were: the user can have one of the same name.
@@ -127,7 +128,10 @@ if [ "$(wc -l < "$work/manifest")" -le 1 ] && grep -qxE "\[\{\"Config\":\"[0-9a-
   number=$(sed -n 's/.*"Config":"\([0-9a-f]*\)\.json".*/\1/p' "$work/manifest")
 fi
 tools='podman docker'
-if [ "${reference:-}" != "localhost/bloodbinder:$version" ] || tar -tf "$archive" | grep -qE '^(\./)?(index\.json|oci-layout)$'; then
+# Exactly the names that Podman writes, each once, so that Podman and Docker read the same description as this script.
+tar -tf "$archive" > "$work/names"
+if [ "${reference:-}" != "localhost/bloodbinder:$version" ] || [ -n "$(sort "$work/names" | uniq -d)" ] ||
+  grep -vxE '[0-9a-f]{64}(\.tar|\.json|/|/layer\.tar|/VERSION|/json)|manifest\.json|repositories' "$work/names" >> "$work/log"; then
   cat "$work/manifest" >> "$work/log"
   bad "container image: expected one image with the name localhost/bloodbinder:$version"
   tools=''
