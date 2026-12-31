@@ -240,7 +240,12 @@ entries. Two of them are equal when they are the same page.
 | `code.attributes` | map of all other attributes, for example `code.attributes.file`. Not every block has each one, so ask with `is defined` or give a `default` |
 | `code.html_attributes` | those that belong into a tag, as finished HTML with a space in front: `<pre{{ code.html_attributes }}>` |
 | `code.source` | the whole text |
-| `code.lines` | the lines. `line.tokens` is a list of pieces with a `text` and a `class`, which is empty for plain text |
+| `code.lines` | the lines |
+
+| Entry of a line | Value |
+|---|---|
+| `tokens` | the pieces of the line. Each has a `text` and a `class`, such as `tok-keyword`, which is empty for text without a colour |
+| `marked` | whether the attribute `mark` names the line |
 
 The texts of all pieces together are the source: each line ends with its line break. Write every piece without white space around it, or
 the reader sees and copies other code.
@@ -351,7 +356,7 @@ With this file as `templates/code.html`, all code blocks of the site have number
 ```html
 <h2 id="download">Download</h2>
 <h2 id="check">Check it</h2>
-<pre><code><span class="line" data-number="1"># &#34;x&#34; is fine
+<pre><code><span class="line" data-number="1"><span class="tok-comment"># &#34;x&#34; is fine</span>
 </span><span class="line" data-number="2">sha256sum -c SUMS
 </span></code></pre>
 ```

@@ -30,9 +30,9 @@ priv const BUILT_IN: [(str, str); 6] = [
     ("code.html", r#"<div{% if code.id %} id="{{ code.id }}"{% endif %} class="code{% for class in code.classes %} {{ class }}{% endfor %}"{{ code.html_attributes }}>
 {%- if code.attributes.file is defined %}<p class="code-file">{{ code.attributes.file }}</p>{% endif -%}
 <pre><code{% if code.language %} class="language-{{ code.language }}"{% endif %}>
-{%- for line in code.lines %}<span class="line">
+{%- for line in code.lines %}{% if line.marked %}<strong class="line marked">{% else %}<span class="line">{% endif %}
 {%- for token in line.tokens %}{% if token.class %}<span class="{{ token.class }}">{{ token.text }}</span>{% else %}{{ token.text }}{% endif %}{% endfor -%}
-</span>{% endfor -%}
+{% if line.marked %}</strong>{% else %}</span>{% endif %}{% endfor -%}
 </code></pre></div>"#),
     ("footer.html", r#"<footer>{{ site.title }}</footer>"#),
     ("home.html", LIST),

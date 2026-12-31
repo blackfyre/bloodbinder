@@ -1,0 +1,76 @@
+/// What gives code its colours: the grammars that come with the program, those of the site, and the theme of the site.
+namespace colours
+
+/// Made once for a build. `theme` is there when the settings name one. Nothing may be written when a message is an error.
+pub struct Colours { pub library: highlight.Library, pub theme: Option<highlight.Theme>, pub messages: Vec<bloodbinder.Message> }
+
+/// `folder` is the source folder that `site` was read from, and `shipped` are the grammars that come with the program. A grammar of the site takes the
+/// place of a shipped one with the same name.
+pub fn load(folder: str, site: pages.Site, shipped: [highlight.Source]) -> Colours needs { std.sys.Fs } {
+    let messages: Vec<bloodbinder.Message> = []
+    let own: Vec<str> = []
+    let sources = shipped.to_vec()
+    for path in site.parts {
+        if !path.starts_with("grammars/") || !std.text.ascii_lower_str(path).ends_with(".xml") { continue }
+        let text = content.text_of(folder, path) catch { m => { messages.push(move m); continue } }
+        own.push(path.clone())
+        sources.push(highlight.Source { file: path.clone(), text })
+    }
+    let library = highlight.Library.load(sources)
+    push_faults(library, own, mut messages)
+    if !bloodbinder.has_errors(messages) { push_names(library, own, mut messages) }
+    let theme: Option<highlight.Theme> = .None
+    if !site.settings.theme.is_empty() { theme = theme_of(folder, site.settings.theme, mut messages) }
+    bloodbinder.sort_messages(mut messages)
+    Colours { library, theme, messages }
+}
+
+priv fn message(level: bloodbinder.Level, file: str, line: u64, text: str) -> bloodbinder.Message {
+    bloodbinder.Message { level, file: file.clone(), line, text: text.clone() }
+}
+
+priv fn push_faults(library: highlight.Library, own: [str], mut messages: Vec<bloodbinder.Message>) {
+    for f in library.faults {
+        if own.find_index({ path => path == f.file }) is .Some(_) { messages.push(message(.Error, f.file, f.line, "this grammar cannot be used: ${f.why}")) }
+        else if own.find_index({ path => path == f.importer }) is .Some(_) { messages.push(message(.Error, f.importer, 0, "this grammar cannot be used: ${f.file}:${f.line}: ${f.why}")) }
+    }
+    // One faulty grammar makes others faulty that use it, so those that are shipped are named only when the site's own are in order.
+    if bloodbinder.has_errors(messages) { return }
+    for f in library.faults {
+        messages.push(message(.Error, "grammars", 0, "the shipped grammar ${f.file} does not work with the grammars in this folder: line ${f.line}: ${f.why}; expected that a grammar with the name of a shipped one has all that others use of it"))
+    }
+}
+
+/// Warns of names in the site's grammars that lead to another grammar, because blocks with such a name do not get the colours that the author expects.
+priv fn push_names(library: highlight.Library, own: [str], mut messages: Vec<bloodbinder.Message>) {
+    let known = library.known()
+    for file in own {
+        let found = false
+        for k in known {
+            if k.file != file { continue }
+            found = true
+            let names = k.aliases.clone()
+            names.push(k.name.clone())
+            for name in names {
+                if std.text.eq_ignore_ascii_case(name, "text") {
+                    messages.push(message(.Warning, file, 0, "`${bloodbinder.shown(name)}` always means code without colours, so it does not lead to this grammar; expected another name"))
+                    continue
+                }
+                let other = library.find(name) ?? continue
+                if other != k.name { messages.push(message(.Warning, file, 0, "`${bloodbinder.shown(name)}` leads to the grammar `${bloodbinder.shown(other)}` and not to this one; expected a name that no other grammar has. To replace that grammar, use its name in <name>")) }
+            }
+        }
+        if !found { messages.push(message(.Warning, file, 0, "another file in this folder has a grammar with the same name, which is used in place of this one; expected one file for each name")) }
+    }
+}
+
+priv fn theme_of(folder: str, path: str, mut messages: Vec<bloodbinder.Message>) -> Option<highlight.Theme> needs { std.sys.Fs } {
+    let text = content.text_of(folder, path) catch { m => { messages.push(move m); return .None } }
+    let theme = highlight.Theme.read(highlight.Source { file: path.clone(), text }) catch {
+        bad => {
+            for f in bad.faults { messages.push(message(.Error, path, f.line, f.why)) }
+            return .None
+        }
+    }
+    .Some(theme)
+}

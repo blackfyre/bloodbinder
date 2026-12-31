@@ -67,9 +67,6 @@ priv const ADDRESSES: [str; 18] = ["href", "src", "action", "formaction", "xlink
 /// Bytes of a list of addresses, in the attribute `values`. All of it is read again for each value.
 priv const MAX_LIST: u64 = 20_000
 
-/// How an address may start. An address without any of these is inside the site or on the same kind of connection.
-priv const SCHEMES: [str; 12] = ["http", "https", "mailto", "tel", "sms", "ftp", "geo", "xmpp", "irc", "ircs", "matrix", "magnet"]
-
 /// Adds text as it is and follows it.
 priv fn put(mut p: Page, t: str, spot: Spot) {
     p.out.push(t)
@@ -280,13 +277,13 @@ priv fn write_in_attribute(mut p: Page, t: str, form: Option<Form>, spot: Spot) 
             before = unescaped(before)
             let earlier: Vec<str> = if is_list { before.split(";") } else { [before.clone()] }
             for part in earlier {
-                if scheme_of(part) is .Some(s) && !contains_name(SCHEMES, s) { fail Fault { line, text: "this value is $place in an address that starts with `${bloodbinder.shown(s)}:`; expected an address that starts with ${allowed_schemes()}, or the filter `raw`" } }
+                if scheme_of(part) is .Some(s) && !contains_name(bloodbinder.SCHEMES, s) { fail Fault { line, text: "this value is $place in an address that starts with `${bloodbinder.shown(s)}:`; expected an address that starts with ${allowed_schemes()}, or the filter `raw`" } }
             }
             if !is_list && is_settled(before) { p.settled = true; put_value(mut p, escaped(t), spot); return .None }
             before.push(t)
             let parts: Vec<str> = if is_list { before.split(";") } else { [before.clone()] }
             for part in parts {
-                if scheme_of(part) is .Some(s) && !contains_name(SCHEMES, s) {
+                if scheme_of(part) is .Some(s) && !contains_name(bloodbinder.SCHEMES, s) {
                     put_value(mut p, NO_ADDRESS, spot)
                     return .Some(refused_address(t, s))
                 }
@@ -352,7 +349,7 @@ priv fn is_after_url(p: Page) -> bool { ends_with(p, p.out.len(), "url(") || end
 /// What is written in place of an address that would run a script: the page itself.
 priv const NO_ADDRESS: str = "#"
 
-priv fn allowed_schemes() -> str { std.text.join(["`$s:`" for s in SCHEMES], ", ") }
+priv fn allowed_schemes() -> str { std.text.join(["`$s:`" for s in bloodbinder.SCHEMES], ", ") }
 
 priv fn refused_address(t: str, scheme: str) -> str {
     "the address is ${described_text(t)} and was replaced by `$NO_ADDRESS`, because ${if scheme.len() > 30 { "what stands before its first colon" } else { "`${bloodbinder.shown(scheme)}:`" }} is not one of ${allowed_schemes()}"

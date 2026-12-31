@@ -79,8 +79,14 @@ priv fn count_headings(list: [pages.Heading]) -> u64 {
     n
 }
 
-/// A line is a map and not a list of tokens, so that it can say more about itself later, such as whether it is marked.
 priv fn code_data(b: pages.CodeBlock) -> Value {
+    let lines: Vec<Value> = []
+    let next: u64 = 0
+    for i in 0..b.lines.len() {
+        let is_marked = next < b.marks.len() && b.marks[next] == i + 1
+        if is_marked { next += 1 }
+        lines.push(.Map([entry("tokens", .List([.Map([entry("class", text(t.class)), entry("text", text(t.text))]) for t in b.lines[i]])), entry("marked", .Flag(is_marked))]))
+    }
     // A tag has no place for the name of an attribute as a value. The Markdown part lets only harmless names and values through.
     let attributes = ""
     for a in b.html_attributes { attributes.push(" ${a.name}=\"${escaped(a.value)}\"") }
@@ -91,6 +97,6 @@ priv fn code_data(b: pages.CodeBlock) -> Value {
         entry("attributes", .Map([entry(a.name, text(a.value)) for a in b.attributes])),
         entry("html_attributes", .Marked { text: attributes, form: .Raw }),
         entry("source", text(b.source)),
-        entry("lines", .List([.Map([entry("tokens", .List([.Map([entry("class", text(t.class)), entry("text", text(t.text))]) for t in line]))]) for line in b.lines])),
+        entry("lines", .List(lines)),
     ])
 }

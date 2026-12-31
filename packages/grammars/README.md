@@ -1,6 +1,6 @@
 # Grammars
 
-This folder holds the 241 grammars that Bloodbinder ships, as data. They are not part of a program yet: that comes with task 6.2. This page says
+This folder holds the 241 grammars that Bloodbinder ships, as data. `src/colours.blood` loads the grammars that its caller hands over, together with those of a site. So far only tests hand over these. They are not part of a program yet: that comes with task 6.2. This page says
 which of [Chroma](https://github.com/alecthomas/chroma)'s grammars we take, which languages needed work of our own, and why the others are left out.
 
 | Path | Content |

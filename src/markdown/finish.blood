@@ -95,7 +95,7 @@ priv fn finish(mut s: State) -> Draft {
             _ => {
                 if !html.is_empty() { parts.push(.Html { html: string(html.view_of()) }) }
                 html.clear()
-                let block = finished_code(s, place.number)
+                let block = finished_code(mut s, place.number)
                 if !block.id.is_empty() { ids.push(block.id.clone()) }
                 parts.push(.Code { block })
             },
@@ -107,13 +107,16 @@ priv fn finish(mut s: State) -> Draft {
     Draft { content: pages.Content { parts, headings }, messages, links: std.mem.take(mut s.links), ids }
 }
 
-priv fn finished_code(s: State, number: u64) -> pages.CodeBlock {
+priv fn finished_code(mut s: State, number: u64) -> pages.CodeBlock {
     let block = s.codes[number].clone()
     let slot = s.slots[s.code_slots[number]]
     block.id = slot.id.clone()
     block.classes = slot.classes.clone()
     block.attributes = slot.others.clone()
-    for a in slot.others { if is_for_tag(a.name) { block.html_attributes.push(a.clone()) } }
+    for a in slot.others {
+        if is_for_tag(a.name) { block.html_attributes.push(a.clone()) }
+        if a.name == "mark" { block.marks = marked_lines(mut s, a.value, block.lines.len(), slot.mark_line) }
+    }
     block
 }
 

@@ -3,7 +3,8 @@ namespace markdown
 
 test "each example in the documentation" {
     let body = ""
-    provide { std.sys.Host } { body = std.sys.Fs.read_text("docs/site/markdown.md")? }
+    let grammars: Vec<highlight.Source> = []
+    provide { std.sys.Host } { body = std.sys.Fs.read_text("docs/site/markdown.md")?; grammars = shipped()? }
     let blocks: Vec<pages.CodeBlock> = []
     for part in render(body, "markdown.md", 1, Options { }).content.parts { if part is .Code { block } { blocks.push(block.clone()) } }
     let examples: u64 = 0
@@ -18,14 +19,14 @@ test "each example in the documentation" {
         }
         assert k > i + 1
         provide { std.sys.MemFs } {
-            let r = in_site([
+            let r = in_site_with([
                 ("about.md", ""), ("files/plan.pdf", ""), ("guide/_index.md", ""), ("guide/start.md", "# Install"), ("guide/saw.jpg", ""), ("guide/example.md", blocks[i].source.clone()),
-            ], "guide/example.md")?
+            ], "guide/example.md", grammars)?
             // A broken link gives no page, so there the documentation shows the message only.
             if html.is_empty() { assert r.ends_with(messages) && messages.contains(" error: ") } else { assert r.trim() == "$html$messages".trim() }
         }
     }
-    assert examples == body.count("markdown\n") && examples == 11
+    assert examples == body.count("markdown\n") && examples == 12
 }
 
 test "the links of the documentation" {
@@ -33,7 +34,7 @@ test "the links of the documentation" {
         let r = content.read("docs/site", content.Options { })
         let .Some(site) = r.site else { assert false; return }
         let out = ""
-        for m in render_site(site).messages { out.push("${m.line_of_text()}\n") }
+        for m in render_site(site, highlight.Library.load(shipped()?)).messages { out.push("${m.line_of_text()}\n") }
         assert out == ""
     }
 }

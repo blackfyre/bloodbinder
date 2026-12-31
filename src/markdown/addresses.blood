@@ -1,8 +1,6 @@
 /// Addresses in links and images: which are safe, and how they are written.
 namespace markdown
 
-priv const SCHEMES: [str; 12] = ["http", "https", "mailto", "tel", "sms", "ftp", "xmpp", "irc", "ircs", "matrix", "geo", "magnet"]
-
 /// Pictures that cannot hold a script.
 priv const PICTURES: [str; 6] = ["png", "gif", "jpeg", "jpg", "webp", "avif"]
 
@@ -22,7 +20,7 @@ priv fn scheme_of(address: str) -> Option<str> {
 /// Only known schemes are safe, and addresses without one.
 priv fn is_safe_address(address: str, image: bool) -> bool {
     let .Some(scheme) = scheme_of(address) else { return true }
-    for known in SCHEMES { if scheme == known { return true } }
+    for known in bloodbinder.SCHEMES { if scheme == known { return true } }
     if !image || scheme != "data" { return false }
     let small = std.text.ascii_lower_str(address)
     for kind in PICTURES { if small.starts_with("data:image/$kind;") || small.starts_with("data:image/$kind,") { return true } }

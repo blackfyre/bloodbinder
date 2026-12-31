@@ -32,6 +32,11 @@ pub fn read(folder: str, options: Options) -> Reading needs { std.sys.Fs } {
     Reading { site: if bloodbinder.has_errors(messages) { .None } else { move site }, messages }
 }
 
+/// The text of a file that `read` found, such as a grammar or the theme. `path` is relative to the source folder.
+pub fn text_of(folder: str, path: str) -> str needs { std.sys.Fs } fails { bloodbinder.Message } {
+    read_text(Source { path: folder.clone(), real: "", output_real: "", output_entry: "" }, path) catch { Fault { line, text } => fail error(path, line, text) }
+}
+
 priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages.Site> needs { std.sys.Fs } {
     let real = std.sys.Fs.resolve(folder) catch {
         std.sys.IoError { kind, .. } => { work.messages.push(error("", 0, "the source folder ${bloodbinder.shown(folder)} cannot be read: ${reason(kind)}")); return .None },

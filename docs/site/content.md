@@ -114,7 +114,56 @@ A page whose first line is `---` needs a second such line. For a horizontal line
 | `base_url` | address such as `"https://example.org/docs/"` | addresses start at `/` |
 | `output` | path of a folder, seen from the source folder | `"public"` |
 | `raw_html` | `true` or `false` | `false` |
-| `theme` | path of a theme file in the source folder | the built-in colours |
+| `theme` | path of a theme file in the source folder | the built-in colours, which do not exist yet |
 | `params` | table with your own keys | empty |
 
-What `raw_html` allows is described in [Markdown](markdown.md#html). `theme` is read and checked, but nothing uses it yet.
+What `raw_html` allows is described in [Markdown](markdown.md#html). `theme` is described [below](#theme).
+
+## Grammars
+
+A grammar describes a language, so that code in it gets colours. Each file in the folder `grammars` whose name ends with `.xml` is one, in the
+[XML format of Chroma](https://github.com/alecthomas/chroma/tree/v3.1.1/lexers/embedded). This one is for recipes:
+
+```xml {file="grammars/recipe.xml"}
+<lexer>
+  <config>
+    <name>Recipe</name>
+    <alias>rcp</alias>
+  </config>
+  <rules>
+    <state name="root">
+      <rule pattern="#[^\n]*"><token type="CommentSingle"/></rule>
+      <rule pattern="\d+"><token type="LiteralNumber"/></rule>
+      <rule words="mix bake" suffix="\b"><token type="Keyword"/></rule>
+      <rule pattern="\w+|\s+|."><token type="Text"/></rule>
+    </state>
+  </rules>
+</lexer>
+```
+
+- **A code block** uses it with `recipe` or `rcp` behind the fence.
+- **A grammar with the `<name>` of one that comes with the program** replaces it, also where other languages use it. Capitals do not count.
+  Its aliases replace the old ones too, so list all that your pages use. If another language needs a state of the old grammar that the new one does not
+  have, the build has an error that names the grammar of that language and the state.
+- **A name or alias that leads to another grammar** gives a warning.
+- **A faulty grammar is an error** with file, line and reason, also when no page uses it.
+- **Other files** in the folder are not read, so a licence can stand beside a grammar.
+
+## Theme
+
+`theme` names a text file with the colours of code. Each line has a class, its colour in the light scheme and its colour in the dark one:
+
+```text {file="colours.txt"}
+# class     light    dark
+background  #ffffff  #16181d
+text        #1f2328  #e6e6e6
+comment     #59636e  #9aa4b2
+keyword     #a0111f  #ff8a80
+```
+
+- **`background` and `text`** are needed. The other classes are `comment`, `keyword`, `string`, `number`, `type`, `function`, `property`, `variable`,
+  `operator`, `inserted` and `deleted`. Without a line they look like `text`.
+- **A line that starts with `#`** is a remark.
+- **A colour that is hard to read is an error:** each needs a contrast of at least 4.5 to 1 against `background`, in both schemes.
+
+The file is read and checked. The style sheet that uses it comes with the built-in look, which does not exist yet.

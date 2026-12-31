@@ -1,0 +1,16 @@
+/// Reads the templates of a site. The module `template` itself reads no files.
+namespace bloodbinder
+
+/// `sources` are for `template.write_site`. Nothing may be written when a message is an error.
+pub struct OwnTemplates { pub sources: Vec<template.Source>, pub messages: Vec<Message> }
+
+/// `folder` is the source folder that `site` was read from.
+pub fn own_templates(folder: str, site: pages.Site) -> OwnTemplates needs { std.sys.Fs } {
+    let out = OwnTemplates { sources: [], messages: [] }
+    for path in site.parts {
+        let name = template.template_name(path) ?? continue
+        let text = content.text_of(folder, path) catch { m => { out.messages.push(move m); continue } }
+        out.sources.push(template.Source { name, file: path.clone(), text })
+    }
+    out
+}
