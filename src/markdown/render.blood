@@ -59,6 +59,8 @@ priv struct State {
     /// References inside a link or image, which are written behind it.
     priv waiting: Vec<u64>,
     priv image: Option<u64>,
+    /// The text `[ ]` or `[x]` at the start of a footnote, until its paragraph comes.
+    priv box: str,
     /// The visible text without markup, while a heading is read.
     priv plain: str,
     /// `script` or `style` while its content is skipped.
@@ -75,7 +77,7 @@ priv fn state(p: Prepared, file: str, first_line: u64, options: Options) -> Stat
         p: p.clone(), file: file.clone(), raw_html: options.raw_html, heading_ids: options.heading_ids, starts, first_line,
         out: [std.bytes.Bytes.new()], open: [], last: [.None], slots: [], headings: [], codes: [], code_slots: [], references: [], notes: [],
         note_of: Map.new<str, u64>(), note_at: Map.new<u64, u64>(), cursor: Cursor { text: "", at: 0, line: 0, last_break: 0 }, targets: [], in_link: 0, in_image: 0,
-        waiting: [], image: .None, plain: "", skipping: "", html_line: 0, messages: [],
+        waiting: [], image: .None, box: "", plain: "", skipping: "", html_line: 0, messages: [],
     }
     for i in 0..p.notes.len() {
         let n = p.notes[i]
@@ -207,7 +209,8 @@ priv fn write_blocks(mut s: State, batch: md.Batch, mut inlines: md.Inlines) {
                 new_line(mut s)
                 put(mut s, "<p")
                 put_place(mut s, "A", slot)
-                put(mut s, ">")
+                put(mut s, ">${s.box}")
+                s.box = ""
                 write_inline(mut s, bytes, first, false, mut inlines)
                 put(mut s, "</p>\n")
                 set_last(mut s, .Some(slot))
@@ -225,6 +228,8 @@ priv fn write_item(mut s: State, kind: md.ListKind, first: bool, task: md.TaskSt
     if s.note_at.lookup(at) is .Some(note) {
         s.out.push(std.bytes.Bytes.new())
         go_in(mut s, .Note { note })
+        // A box to tick belongs to a list of tasks. Here it is text.
+        s.box = match task { .None => "", .Unchecked => "[ ] ", .Checked => "[x] " }
         return
     }
     let top = s.open.len() - 1

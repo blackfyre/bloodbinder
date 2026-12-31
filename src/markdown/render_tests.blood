@@ -151,18 +151,24 @@ test "a script that starts or ends inside a link or emphasis" {
 }
 
 test "a definition or attributes behind any white space" {
-    for body in ["a[^1]\n\nb\n\t[^1]: note\n", "a[^1]\n\n- b\n          [^1]: note\n", "a[^1]\n\n> b\n>         [^1]: note\n", "a[^1]\n\n> - b\n> \t\t[^1]: note\n", "a[^1]\n\n#tag\n[^1]: note\n---\n", "a[^1] c[^2]\n\n1) b\n  [^2]: d\ne\n\t[^1]: note\n", "+ a[^1]\n\n1) b\n\n[^1]: note\n"] {
+    for body in ["a[^1]\n\nb\n\t[^1]: note\n", "a[^1]\n\n- b\n          [^1]: note\n", "a[^1]\n\n> b\n>         [^1]: note\n", "a[^1]\n\n> - b\n> \t\t[^1]: note\n", "a[^1]\n\n#tag\n[^1]: note\n---\n", "a[^1] c[^2]\n\n1) b\n  [^2]: d\ne\n\t[^1]: note\n", "+ a[^1]\n\n1) b\n\n[^1]: note\n",
+        "a[^1]\n\n> > b\n>      [^1]: note\n", "a[^1]\n\n> > > > b\n>              [^1]: note\n", "a[^1]\n\n1. a\n   > b\n        [^1]: note\n", "a[^1]\n\n- b\n{.c}\n    [^1]: note\n", "a[^1]\n\n100. b\n    [^1]: note\n"] {
         assert page(body).contains("<p>note${back("fnref:1", "")}</p>") && !page(body).contains("!")
     }
     assert page("a\n\t{.c}\n") == "<p class=\"c\">a</p>\n" && page("- a\n\n  b\n\t\t{.c}\n").contains("<p class=\"c\">b</p>")
+    for body in ["> > b\n>      {.c}\n", "> - b\n>   > c\n>         {.c}\n", "100. b\n    {.c}\n"] { assert page(body).contains("class=\"c\"") && !page(body).contains("{") }
+    assert page("[[x [^1]]: y](z)\n\n[^1]: n\n").starts_with("<p><a href=\"z\">[x ]: y</a><sup")
+    assert page("a[^1]\n\n[^1]: [x] done\n").contains("<p>[x] done")
     assert page("[see [^1]]: words\n\n[^1]: n\n").starts_with("<p>[see ${reference(1, "fnref:1")}]: words</p>")
     // The list beside a definition stays as it is.
-    assert page("+ a\n+ b\n\n[^1]: note\n\nx (y) [^1]\n").starts_with("<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n<p>x")
+    assert page("+ a\n+ b\n\n[^1]: note\n\nx (in 2021) [^1]\n").starts_with("<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n<p>x")
 }
 
 test "lines are counted through links, code and headings" {
     assert notices("[Docs][d] and [API](https://e.org/api)\n<b>x</b>\nmore\nmore\n\n[d]: https://e.org/\n").starts_with("2: ")
     for start in ["[a](b&amp;c\n\"t\") x", "[a](<>\n\"t\") x", "[a](b\\)c\n't') x"] { assert notices("$start\n<b>x</b>\n").starts_with("3: ") }
+    assert notices("See [r] <b>x</b> [x][r\nr] z\n\n[r]: /a\n[r r]: /b\n").starts_with("1: ")
+    assert notices("\\[w](x) ![w](x\n'\nt') <b>x</b>\nz\n").starts_with("3: ") && notices("[a](b&ngE;c\n\"t\")\n<b>x</b>\n").starts_with("3: ")
     assert notices("`\na\n` c\n<b>x</b>\n").starts_with("4: ")
     assert notices("a\nb {onclick=x}\n===\n").starts_with("2: ")
 }
@@ -175,7 +181,7 @@ test "an attribute stands once, and an identifier is one word" {
 
 test "what is left out is named" {
     assert page("<table><tr><td>One</td><td>Two</td></tr></table>\n").contains("One  Two")
-    assert notices("<b>a</b> <!-- gone words --> <![CDATA[more words]]>\n") == "1: `<b>` is left out, because raw HTML is off\n1: the comment \"<!-- gone words -->\" is left out, because raw HTML is off\n1: the comment \"<![CDATA[more words]]>\" is left out, because raw HTML is off"
+    assert notices("<b>a</b> <!-- gone words --> <![CDATA[more words]]> <?x gone ?>\n") == "1: `<b>` is left out, because raw HTML is off\n1: the comment \"<!-- gone words -->\" is left out, because raw HTML is off\n1: the comment \"<![CDATA[more words]]>\" is left out, because raw HTML is off\n1: the comment \"<?x gone ?>\" is left out, because raw HTML is off"
     assert notices("x ![b](javascript:x \"tip\"){title=words}\n").contains("title \"tip\"") && notices("x ![b](javascript:x){title=words}\n").contains("{title=words}")
 }
 
