@@ -90,6 +90,27 @@ expect() {
   mistake built_in 'expected text in UTF-8' "mkdir -p built-in/style && printf '\\377' > built-in/style/new.css"
 } > "$work/7.out" &
 {
+  # One release, and copies of its files with one mistake each. The checksums are made again, so that they are not what fails.
+  copy="$work/release"; fresh "$copy"
+  files() { rm -rf "$copy/changed"; cp -r "$copy/out/release" "$copy/changed"; }
+  tried() { (cd "$copy/changed" && sha256sum bloodbinder* > SHA256SUMS); BLOODBINDER_ROOT="$copy" "$root/tools/check-release.sh" "$copy/changed"; }
+  program="$copy/changed/bloodbinder-linux-x86_64"
+  expect 'the files of a release are made' 0 'bloodbinder-linux-x86_64-image.tar' env BLOODBINDER_ROOT="$copy" "$root/tools/release.sh"
+  files; expect 'the files of a release pass' 0 'ok    container image with podman: explain' tried
+  files; echo >> "$program"
+  expect 'release notices a changed file' 1 'FAIL  checksum of bloodbinder-linux-x86_64' env BLOODBINDER_ROOT="$copy" "$root/tools/check-release.sh" "$copy/changed"
+  expect 'release notices an image with another program' 1 'podman: another program' tried
+  expect 'release notices a list for another program' 1 'the checksum is another one' tried
+  files; sed -i 's/"SPDXRef-musl"/"SPDXRef-other"/' "$program.spdx.json"
+  expect 'release notices a part that is not on the list' 1 "contains 'musl', which is not on the list" tried
+  files; printf '<config>\n    <name>New</name>' >> "$program"
+  expect 'release notices a grammar that is not on the list' 1 "contains 'grammar New', which is not on the list" tried
+  files; printf 'bloodbinder build' >> "$program"
+  expect 'release notices a command that it does not try' 1 'add it to commands' tried
+  files; BLOODBINDER_ROOT="$copy" "$root/dev" blood build --release --target x86_64-unknown-linux-musl -o changed/bloodbinder-linux-x86_64 > /dev/null 2>&1
+  expect 'release notices a program for newer processors' 1 'FAIL  expected a program for generic x86-64' tried
+} > "$work/8.out" &
+{
   mistake spikes 'FAIL  theme does not build' "echo 'nonsense' >> spikes/theme/main.blood"
   mistake spikes 'FAIL  a table goes through its hook' "sed -i 's/scroll/other/' spikes/markdown/hooks/table.html"
 } > "$work/4.out" &
@@ -145,9 +166,9 @@ END
   expect 'a closed issue is opened again' 0 'gh issue reopen 7' post "$failed" 7
 } > "$work/5.out" &
 wait
-cat "$work"/[1-7].out
-count=$(cat "$work"/[1-7].out | grep -c '^ok ')
+cat "$work"/[1-8].out
+count=$(cat "$work"/[1-8].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=67
+expected=76
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]

@@ -1,0 +1,71 @@
+# Draft: makes the files of a release and a draft release on GitHub that only maintainers can see. It starts only by hand and publishes nothing: no
+# tag, no package and no image. docs/releases.md describes what a person does before and after it.
+name: release
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+
+jobs:
+  # Everything that runs code of the project or of others runs here, and can only read.
+  files:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the version
+        id: version
+        run: |
+          version=$(sed -n 's/^ *version: *"\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' package.blood)
+          if [ -z "$version" ] || [ "$version" = 0.0.0 ]; then echo "package.blood: expected the version of the release, got '$version'"; exit 1; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Install OpenSpec
+        run: |
+          npm ci --prefix tools/openspec --ignore-scripts --no-audit --no-fund
+          echo "$PWD/tools/openspec/node_modules/.bin" >> "$GITHUB_PATH"
+      # The part "release" builds the program once and checks that file. It is the one that is uploaded.
+      - name: Run the checks
+        run: tools/check.sh
+      - name: Build it again and compare
+        run: tools/release.sh --again
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: out/release/
+          if-no-files-found: error
+          retention-days: 7
+
+  # This job can write, so it runs nothing but gh.
+  draft:
+    needs: files
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.files.outputs.version }}
+        run: |
+          cd release
+          sha256sum --strict -c SHA256SUMS
+          { echo "Checksums (SHA-256):"; echo; sed 's/^/    /' SHA256SUMS; } > ../notes.md
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Bloodbinder $VERSION" --notes-file ../notes.md \
+            bloodbinder-linux-x86_64 bloodbinder-linux-x86_64-image.tar bloodbinder-linux-x86_64.spdx.json SHA256SUMS

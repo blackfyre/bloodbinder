@@ -1,0 +1,75 @@
+# Files of a release
+
+Nothing has been released yet. This page describes the files that a release will have and how they are made and checked.
+
+```sh
+tools/release.sh           # makes the files in out/release
+tools/check-release.sh     # checks these files, and builds none of them
+tools/release.sh --again   # builds the program two more times without a cache and compares
+```
+
+`tools/check.sh release` runs the first two. They need Podman.
+
+| File | Content |
+|---|---|
+| `bloodbinder-linux-x86_64` | The program, linked statically with musl for generic x86-64 |
+| `bloodbinder-linux-x86_64-image.tar` | A container image that holds this program and nothing else, for `podman load` or `docker load` |
+| `bloodbinder-linux-x86_64.spdx.json` | The list of all parts of the program, as SPDX 2.3 |
+| `SHA256SUMS` | The checksums of the three files above |
+
+The program is built once. The list, the image and the checks take that file, so what is released is what was tested.
+
+## What is checked
+
+- The checksums, and that the image holds the same program.
+- The program in images of Debian 13 and Alpine to which nothing was added, and in its own image, all without a network and with a read-only
+  system: `version`, and `explain` on an example site. If Docker is there, the image is tried with Docker too.
+- That the program has no instruction that needs AVX. Blood's default for x86-64 needs AVX2.
+- The list of parts, see below.
+
+**Not checked yet:** `build`, and that files written by the container image belong to the user who started it, because the command `build` does not
+exist yet (task 6.4). The check is written. Add the word `build` to `commands` in `tools/check-release.sh` when the command is there; until
+then, the check fails as soon as the program's help names it. Nobody has tried the image on macOS or Windows.
+
+## Running the image
+
+```sh
+podman run --rm -v "$PWD:/site" localhost/bloodbinder:VERSION explain guide/start.md
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/site" localhost/bloodbinder:VERSION explain guide/start.md
+```
+
+The site is in `/site`. Podman without root maps root in the container to the user who started it, so the image names no other user. Docker
+does not do that by default and needs `--user`. On a system with SELinux, add `:Z` to the folder, or `--security-opt label=disable`.
+
+## The list of parts
+
+`tools/parts.pl` makes it from `package.blood`, `package.lock`, `packages/grammars/origins.tsv`, and the files of Blood and Debian in the build
+container. It has our packages, Blood's packages with their versions, Blood's library and runtime, musl, the start files of GCC, and each grammar with
+its licence and origin.
+
+- **A part is `CONTAINS`** when the program shows it. Blood keeps the names of source files in a program, and a grammar is there as text.
+- **A package is `DEPENDS_ON`** when the program is built from it, but none of its code was found in the program.
+- **A grammar that is not in the program is not on the list.** At present that is all 241, because no command uses them yet; the compiler leaves them out.
+  They appear by themselves when `build` uses them.
+
+The check looks into the program and compares it with the list in both directions. It would not notice a package of which the program shows no source file.
+Work of others inside Blood's own files is named in a comment, from Blood's `THIRD-PARTY-NOTICES.md`.
+
+## Is the build repeatable?
+
+On one machine, with the same container image and the source at the same path in the container, yes: on 31 December 2026 three builds with Blood 0.0.28, two of
+them with empty caches, gave the same program byte for byte. Other machines, other paths and other versions of the tools were not compared, so
+we do not promise it. If `--again` finds a difference, it fails.
+
+## Before the first release
+
+- `build` has to be checked, as said above.
+- The command `licences` (task 6.4) has to print more than the notices of the grammars: also Blood's licence with the notices of others in its library,
+  and the notices of musl. `src/built_in/notices.blood` has only those of the grammars.
+- `package.blood` and `src/main.blood` need the version.
+
+## Making a release
+
+The workflow `release` is a draft that has never run. It starts only by hand and on `main`, runs all checks, and makes a draft release that only
+maintainers see. It sets no tag and pushes no image. Its job that runs code can only read; the job that writes the draft runs only `sha256sum` and
+`gh`. Publishing the draft, which also sets the tag, is done by the maintainer.
