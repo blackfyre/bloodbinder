@@ -174,3 +174,34 @@ test "names that are there twice, wherever they stand" {
     assert said("---\nparams:\n  size: 2\nsize: 1\n---\n").contains("a.md:4: error: `size` is there twice")
     assert said("---\na: 1\nb: 1\n\"\\u0061\": 2\n---\n").starts_with("a.md:4: error: the front matter cannot be read: ")
 }
+
+test "a text that needs quotation marks" {
+    let cases: Vec<(str, str)> = [
+        ("---\ntitle: Saws: a guide\n---\n", "A text with a colon and a space behind it needs quotation marks: `title: \"Saws: a guide\"`"),
+        ("---\nweight: 1\nparams:\n  say: a \"b\": c # note\n---\n", "A text with a colon and a space behind it needs quotation marks: `say: 'a \"b\": c'`"),
+        ("---\ntitle: Saws:\n---\n", "A text with a colon at its end needs quotation marks: `title: \"Saws:\"`"), ("---\ntitle: @home\n---\n", "A text that starts with `@` needs quotation marks: `title: \"@home\"`"),
+        ("---\ntitle: `ls` and more\n---\n", "A text that starts with a backtick needs quotation marks: `title: \"`ls` and more\"`"), ("---\ntitle: *Dune*, a review\n---\n", "A text that starts with `*` needs quotation marks: `title: \"*Dune*, a review\"`"),
+        ("---\ntitle: A: ${"long ".repeat(20)}\n---\n", "A text with a colon and a space behind it needs quotation marks"),
+        ("+++\ntitle = Saws\n+++\n", "A text needs quotation marks: `title = \"Saws\"`"), ("+++\ntitle = 10 tips # x\n+++\n", "A text needs quotation marks: `title = \"10 tips\"`"),
+        ("+++\nweight = 1\n[params]\nauthor = Élodie\n+++\n", "A text needs quotation marks: `author = \"Élodie\"`"), ("+++\ntitle = \u{201C}Saws\u{201D}\n+++\n", "A text needs quotation marks: `title = \"Saws\"`"),
+        ("+++\ntitle = C:\\x\n+++\n", "A text needs quotation marks: `title = 'C:\\x'`"),
+    ]
+    for (text, hint) in cases {
+        let got = said(text)
+        assert got.starts_with("a.md:") && got.contains("this is not valid ") && got.ends_with(". $hint\n") && got.lines().len() == 1
+        // What the message shows is right.
+        if hint.contains(": `") {
+            let row = hint[(hint.find(": `") ?? 0) + 3..hint.len() - 1].clone()
+            assert !said(if text.starts_with("---") { "---\n$row\n---\n" } else { "+++\n$row\n+++\n" }).contains("error")
+        }
+    }
+    // Quotation marks would not solve these, or it cannot be told.
+    for text in ["title: [a: b", "title: \"a\" b", "title: 'it's'", "title: *a", "date: 1: 2", "draft: a: b", "title: {a: b} c", "title: | a: b", "title: a: b\nx: [", "title: \"a: b", "- a: b: c", "title: a \"b's\": c"] {
+        let got = said("---\n$text\n---\n")
+        assert got.contains("error: ") && (text.ends_with("[") || !got.contains("quotation"))
+    }
+    for text in ["title =", "title = \"a\" b", "draft = yes", "weight = ten", "date = 31 December", "x = True", "x = no", "x = 1.2.3", "x = [a]", "x = {a = b}", "title Saws", "title: Saws", "x = a \"b's\" c"] {
+        let got = said("+++\n$text\n+++\n")
+        assert got.contains("error: ") && !got.contains("quotation")
+    }
+}

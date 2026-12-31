@@ -35,19 +35,40 @@ priv fn index_of(site: pages.Site) -> Index {
             let p = site.pages[i]
             let goal = Goal.Page { at: i }
             if p.has_file { insert(mut index.files, form(p.file, is_exact), goal) }
-            if folder_of_page(p) is .Some(folder) { insert(mut index.folders, form(folder, is_exact), goal) }
-            insert(mut index.addresses, form(p.address, is_exact), goal)
-            if p.address.len() > 1 && p.address.ends_with("/") { insert(mut index.addresses, form(p.address[0..p.address.len() - 1].clone(), is_exact), goal) }
+            if folder_of_page(p.file) is .Some(folder) { insert(mut index.folders, form(folder, is_exact), goal) }
+            add_address(mut index, p.address, is_exact, goal)
             for f in p.files { add_file(mut index, f, is_exact) }
         }
         for f in site.files { add_file(mut index, f, is_exact) }
     }
-    for p in site.pages {
-        if !p.has_file { continue }
-        let small = small_name(p.file)
-        for name in [small.clone(), small[0..std.text.rfind(small, ".") ?? small.len()].clone()] { if index.similar.lookup(name) is .None { index.similar.insert(name.clone(), p.file.clone()) } }
+    let files = [p.file.clone() for p in site.pages if p.has_file]
+    for l in site.left_out { if l.is_page && !l.file.ends_with("/") { files.push(l.file.clone()) } }
+    for file in files {
+        let small = small_name(file)
+        for name in [small.clone(), small[0..std.text.rfind(small, ".") ?? small.len()].clone()] { if index.similar.lookup(name) is .None { index.similar.insert(name.clone(), file.clone()) } }
     }
     index
+}
+
+/// The same for what is left out because of a draft: each goal is a position in `Site.left_out`. It is apart, so that a draft never takes the place of a target that the site has.
+priv fn index_of_left_out(site: pages.Site) -> Index {
+    let index = Index { files: Map.new<str, Goal>(), folders: Map.new<str, Goal>(), addresses: Map.new<str, Goal>(), others: [], similar: Map.new<str, str>() }
+    for is_exact in [true, false] {
+        for i in 0..site.left_out.len() {
+            let l = site.left_out[i]
+            let goal = Goal.File { at: i }
+            if !l.file.ends_with("/") { insert(mut index.files, form(l.file, is_exact), goal) }
+            if l.is_page && folder_of_page(l.file) is .Some(folder) { insert(mut index.folders, form(folder, is_exact), goal) }
+            add_address(mut index, l.address, is_exact, goal)
+        }
+    }
+    index
+}
+
+/// With and without a slash at the end.
+priv fn add_address(mut index: Index, address: str, is_exact: bool, goal: Goal) {
+    insert(mut index.addresses, form(address, is_exact), goal)
+    if address.len() > 1 && address.ends_with("/") { insert(mut index.addresses, form(address[0..address.len() - 1].clone(), is_exact), goal) }
 }
 
 priv fn add_file(mut index: Index, f: pages.File, is_exact: bool) {
@@ -69,11 +90,11 @@ priv fn small_name(path: str) -> str { bloodbinder.composed(std.text.lower(path)
 
 priv fn form(name: str, is_exact: bool) -> str { if is_exact { name.clone() } else { bloodbinder.composed(name) } }
 
-/// The folder whose page this is, if it is one.
-priv fn folder_of_page(p: pages.Page) -> Option<str> {
-    if !p.has_file { return .Some(p.file[0..p.file.len() - 1].clone()) }
-    let folder = folder_of(p.file)
-    let name = std.text.ascii_lower_str(if folder.is_empty() { p.file.clone() } else { p.file[folder.len() + 1..].clone() })
+/// The folder whose page this is, if it is one. The file of a page without one ends with a slash.
+priv fn folder_of_page(file: str) -> Option<str> {
+    if file.ends_with("/") { return .Some(file[0..file.len() - 1].clone()) }
+    let folder = folder_of(file)
+    let name = std.text.ascii_lower_str(if folder.is_empty() { file.clone() } else { file[folder.len() + 1..].clone() })
     if name.starts_with("index.") || name.starts_with("_index.") { .Some(folder) } else { .None }
 }
 
@@ -168,7 +189,7 @@ priv fn shaped(name: str, given: str, part: u64, whole: u64) -> str {
 }
 
 /// The address to write for a link on the page at `from`. When the link is broken, the message says so and the address stays as it is.
-priv fn url_of(site: pages.Site, index: Index, drafts: [Draft], from: u64, link: Link, mut messages: Vec<bloodbinder.Message>) -> str {
+priv fn url_of(site: pages.Site, index: Index, left_out: Index, drafts: [Draft], from: u64, link: Link, mut messages: Vec<bloodbinder.Message>) -> str {
     let address = link.address
     let hash = address.find("#") ?? address.len()
     let mark = address[0..hash].find("?") ?? hash
@@ -180,7 +201,8 @@ priv fn url_of(site: pages.Site, index: Index, drafts: [Draft], from: u64, link:
         let folder = folder_of(page.file)
         goal = goal_of_address(index, folder, path)
         if goal is .None {
-            messages.push(broken(page.file, link.line, "$what leads nowhere: ${missing(index, folder, decoded_address(path))}"))
+            let why = if goal_of_address(left_out, folder, path) is .Some(.File { at }) { to_draft(site.left_out[at]) } else { "leads nowhere: ${missing(index, folder, decoded_address(path))}" }
+            messages.push(broken(page.file, link.line, "$what $why"))
             return encoded_address(address)
         }
     }
@@ -226,6 +248,11 @@ priv fn fragment_of(goal: pages.Page, ids: [str], fragment: str, what: str, file
     let expected = if some.is_empty() { "a link without `#`, because that page has no headings" } else if some.len() < 8 { "one of ${std.text.join(some, ", ")}" } else { "an identifier of that page, such as ${std.text.join(some, ", ")}" }
     messages.push(broken(file, line, "$what leads to no heading: ${bloodbinder.shown(goal.file)} has no identifier ${std.text.fmt_quoted(name)}; expected $expected"))
     written
+}
+
+priv fn to_draft(l: pages.LeftOut) -> str {
+    let which = if l.file == l.draft { "a draft, which is left out" } else { "${bloodbinder.shown(l.file)}, which is left out with the draft ${bloodbinder.shown(l.draft)}" }
+    "leads to $which; expected a target that is published. The option `--drafts` builds drafts too"
 }
 
 /// What is wrong with a path that leads nowhere, and what was expected.

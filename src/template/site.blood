@@ -49,7 +49,40 @@ pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source], st
     }
     let failed = found.failed
     messages = reported(move found)
+    let used = [c.name.clone() for c in choices]
+    for name in [NOT_FOUND[1..].clone(), "code.html"] { used.push(name.clone()) }
+    for l in site.left_out { if !l.template.is_empty() { used.push(l.template.clone()) } }
+    for m in misspelt_files(site, names, used, t) { messages.push(m.clone()) }
+    for m in unknown_words(site.settings, own) { messages.push(m.clone()) }
+    bloodbinder.sort_messages(mut messages)
     Written { pages: if failed { .None } else { .Some(out) }, not_found, messages }
+}
+
+/// The words that the built-in templates and the page for unknown addresses take from `params.words`.
+priv const LOOK_WORDS: [str; 5] = ["navigation", "contents", "skip", "updated", "not_found"]
+
+/// Keys of `params.words` that nothing uses. A site's own templates can have words of their own, so a key whose name stands anywhere in one of them is left alone, and
+/// so are all when one of them uses `words` or `params` in another way than with a name behind it, because it can then read any word.
+priv fn unknown_words(settings: pages.Settings, own: [Source]) -> Vec<bloodbinder.Message> {
+    let out: Vec<bloodbinder.Message> = []
+    for s in own {
+        // The built-in base template has this, and so has each copy of it.
+        let text = s.text.replace("set words = site.params.words | default({})", "")
+        for table in ["words", "params"] {
+            for behind in text.split(table)[1..] { if behind.len() < 2 || behind.byte(0) != '.' || !std.text.is_ascii_alpha(behind.byte(1)) { return out } }
+        }
+    }
+    for e in settings.params {
+        if e.name != "words" { continue }
+        let .Map { entries } = e.value else { continue }
+        for word in entries {
+            if contains_name(LOOK_WORDS, word.name) || own.find_index({ s => s.text.contains(word.name) }) is .Some(_) { continue }
+            let line = if settings.word_lines.find_index({ w => w.0 == word.name }) is .Some(i) { settings.word_lines[i].1 } else { 0 }
+            out.push(bloodbinder.Message { level: .Warning, file: content.SETTINGS_FILE.clone(), line,
+                text: "no template uses the word `${bloodbinder.shown(word.name)}` below `params.words`; expected one of ${std.text.join(["`$w`" for w in LOOK_WORDS], ", ")}" })
+        }
+    }
+    out
 }
 
 /// Whether the site has something at the address, or below it, which would need a folder of this name.

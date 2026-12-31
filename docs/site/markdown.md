@@ -259,7 +259,8 @@ See [how to start](start.md#install), [the plan](../files/plan.pdf),
 - **What follows `#`** has to be the identifier of a heading or another element of that page. For files that are no pages it is not checked.
 - **Spaces** in a path are written `%20`, or the whole path stands between `<` and `>`. A `#`, `?` or `%` in the name of a file is written `%23`, `%3F`
   or `%25`.
-- **A link that leads nowhere is an error**, and so is one to a draft that is left out:
+- **A link to a draft that is left out is an error**, and the message says that it is a draft.
+- **A link that leads nowhere is an error**:
 
 ```markdown
 [Next](next.md)

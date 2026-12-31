@@ -50,6 +50,11 @@ priv fn order_key(title: str) -> str {
     out
 }
 
+priv fn is_one_of(name: str, names: [str]) -> bool {
+    for n in names { if n == name { return true } }
+    false
+}
+
 /// The known name that is most like `name`, and how many letters differ.
 priv fn nearest(name: str, known: [str]) -> (str, u64) {
     let best = known[0].clone()

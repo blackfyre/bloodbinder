@@ -1,7 +1,7 @@
 /// `bloodbinder.toml` and the options of the command that take precedence over it.
 namespace content
 
-priv const SETTINGS_FILE: str = "bloodbinder.toml"
+pub const SETTINGS_FILE: str = "bloodbinder.toml"
 priv const SETTING_KEYS: [str; 8] = ["title", "description", "language", "base_url", "output", "raw_html", "theme", "params"]
 
 /// The settings and the lines of those that are checked against the folder later.
@@ -13,11 +13,23 @@ priv fn read_settings(text: str, mut messages: Vec<bloodbinder.Message>) -> Conf
     let read: Result<Vec<Field>, Fault> = try toml_fields(text[start..].clone(), 1)
     match move read {
         .Err(fault) => messages.push(error(SETTINGS_FILE, fault.line, fault.text)),
-        .Ok(fields) => for f in fields {
-            use_setting(mut c, f) catch { Fault { line, text: why } => messages.push(error(SETTINGS_FILE, line, why)) }
+        .Ok(fields) => {
+            for f in fields { use_setting(mut c, f) catch { Fault { line, text: why } => messages.push(error(SETTINGS_FILE, line, why)) } }
+            warn_of_misplaced(text[start..].clone(), [f.name.clone() for f in fields], mut messages)
+            c.settings.word_lines = [(k.name.clone(), k.line) for k in keys_below(text[start..].clone(), ["params", "words"])]
         },
     }
     c
+}
+
+/// A setting that is written below the line `[params]` has no effect. `top` are the keys that are not in a table. With the setting there as well, the author knows both.
+/// `params.title = "x"` and `params = { title = "x" }` say what they mean, so only the place below that line gives a warning.
+priv fn warn_of_misplaced(text: str, top: [str], mut messages: Vec<bloodbinder.Message>) {
+    for k in keys_below(text, ["params"]) {
+        if !k.is_under_header || k.name == "params" || !is_one_of(k.name, SETTING_KEYS) || is_one_of(k.name, top) { continue }
+        messages.push(bloodbinder.Message { level: .Warning, file: SETTINGS_FILE.clone(), line: k.line,
+            text: "`${k.name}` is below `[params]`, so it is a key of your own and not the setting `${k.name}`; expected the setting above the line `[params]`. If it is a key of your own, give it another name" })
+    }
 }
 
 priv fn use_setting(mut c: Configured, f: Field) fails { Fault } {

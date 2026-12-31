@@ -26,6 +26,10 @@ A folder with `index.md`, other than the source folder itself, SHALL be one page
 - **WHEN** `trip/` holds `index.md` and `notes.md`
 - **THEN** the build fails, names `trip/notes.md` and says that `_index.md` makes a folder with several pages
 
+#### Scenario: Command in the folder above the site
+- **WHEN** the source folder has no home page of its own, and `notes/` in it holds `index.md` and other Markdown files
+- **THEN** the first of these messages also names the source folder and says how the command is written for another one
+
 #### Scenario: Source folder
 - **WHEN** the source folder holds `index.md`, `about.md` and `guide/start.md`
 - **THEN** `index.md` is the home page and the other two are pages of their own
@@ -48,6 +52,14 @@ A page SHALL accept YAML front matter between `---` lines or TOML front matter b
 - **WHEN** the front matter cannot be parsed
 - **THEN** the build fails with the file and the line inside that file
 
+#### Scenario: Text that needs quotation marks
+- **WHEN** the front matter has the line `title: Saws: a guide` in YAML, or `title = Saws` in TOML
+- **THEN** the message also says that the text needs quotation marks, and shows the line with them
+
+#### Scenario: Mistake that quotation marks do not solve
+- **WHEN** a line cannot be read, and it still cannot with its value in quotation marks, or the value is a list, a map or already in quotation marks, or the key takes no text
+- **THEN** the message says nothing about quotation marks
+
 ### Requirement: Title without front matter
 A page without `title` SHALL take its title from its first level-one heading, or else from its file name.
 
@@ -61,6 +73,10 @@ A page with `draft: true` SHALL be left out unless the user passes `--drafts`, a
 #### Scenario: Draft left out
 - **WHEN** a site has one draft and is built without `--drafts`
 - **THEN** no output file, list or navigation entry mentions the draft
+
+#### Scenario: Link to a draft
+- **WHEN** a page links to `plan.md`, which is a draft, or to a page or file that is left out together with a draft, and the site is built without `--drafts`
+- **THEN** the build fails, and the message says that the target is a draft or names the draft that it belongs to, and that `--drafts` builds drafts
 
 ### Requirement: Order
 Lists SHALL order pages by `weight` when it is set, then by date with the newest first, then by title.

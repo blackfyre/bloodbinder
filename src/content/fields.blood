@@ -41,8 +41,118 @@ priv fn toml_fields(text: str, first_line: u64) -> Vec<Field> fails { Fault } {
         }
         out
     } catch {
-        toml.Error { line, msg, .. } => fail Fault { line: line + first_line - 1, text: "this is not valid TOML: $msg" },
+        toml.Error { line, msg, .. } => fail Fault { line: line + first_line - 1, text: "this is not valid TOML: $msg${toml_hint(text, line)}" },
     }
+}
+
+/// A key directly in a table. `is_under_header` when it stands by itself below the line with the name of the table, such as `[params]`.
+priv struct KeyBelow { priv name: str, priv line: u64, priv is_under_header: bool }
+
+/// The keys of the table that `table` names, in a text that can be read as TOML. Those of a table in braces are not found.
+priv fn keys_below(text: str, table: [str]) -> Vec<KeyBelow> {
+    let bytes: [u8] = text
+    let out: Vec<KeyBelow> = []
+    let tree = toml.parse_cst_bytes_with(bytes, .V1_1) catch { toml.Error { .. } => return out }
+    let at = Reader { at: 0, line: 1 }
+    for section in tree.sections {
+        let header = [k.name.clone() for k in section.header_keys]
+        if header.len() > table.len() {
+            if begins_with(header, table) { out.push(KeyBelow { name: header[table.len()].clone(), line: at.line_of(bytes, section.header_keys[0].span.start), is_under_header: false }) }
+            continue
+        }
+        for item in section.items {
+            let .Entry(entry) = item else { continue }
+            let path = header.clone()
+            for k in entry.keys { path.push(k.name.clone()) }
+            if path.len() <= table.len() || !begins_with(path, table) { continue }
+            out.push(KeyBelow { name: path[table.len()].clone(), line: at.line_of(bytes, entry.key_span.start), is_under_header: header.len() == table.len() && entry.keys.len() == 1 })
+        }
+    }
+    out
+}
+
+priv fn begins_with(path: [str], start: [str]) -> bool {
+    for i in 0..start.len() { if path[i] != start[i] { return false } }
+    true
+}
+
+/// Keys whose value is never a text, so that quotation marks would only lead to the next message.
+priv const NO_TEXT: [str; 5] = ["date", "updated", "draft", "weight", "raw_html"]
+/// Words that stand for a value in some formats. Whoever writes one seldom means a text.
+priv const NO_TEXTS: [str; 8] = ["true", "false", "yes", "no", "on", "off", "null", "none"]
+/// Quotation marks that a word processor makes, and those that are missing their other half.
+priv const OTHER_MARKS: [str; 12] = ["\u{201C}", "\u{201D}", "\u{201E}", "\u{201F}", "\u{2018}", "\u{2019}", "\u{201A}", "\u{201B}", "\u{AB}", "\u{BB}", "\"", "'"]
+
+/// The sentence that a text needs quotation marks, when they solve the mistake in this line, or "". Lines count from 1.
+priv fn toml_hint(text: str, line: u64) -> str {
+    let (start, end) = place_of_line(text, line)
+    let row = text[start..end].clone()
+    let sign = row.find("=") ?? return ""
+    let name = row[0..sign].trim()
+    let value = without_comment(row[sign + 1..].clone())
+    if value.is_empty() || is_one_of(name, NO_TEXT) || is_one_of(std.text.ascii_lower_str(value), NO_TEXTS) { return "" }
+    let first = value.byte(0)
+    if first == '"' || first == '\'' || first == '[' || first == '{' { return "" }
+    // A number or a date with a mistake is no text, but `10 tips` is one.
+    if !(std.text.is_ascii_alpha(first) || first >= 128) && !has_later_word(value) { return "" }
+    for mark in OTHER_MARKS {
+        if value.starts_with(mark) { value = value[mark.len()..].clone() }
+        if value.ends_with(mark) { value = value[0..value.len() - mark.len()].clone() }
+    }
+    let quoted = in_quotes(value)
+    if quoted.is_empty() { return "" }
+    let next = try { let _ = toml.parse("${text[0..start + sign + 1]} $quoted${text[end..]}")?; std.u64.MAX } catch { toml.Error { line: other, .. } => other }
+    if next <= line { "" } else { ". A text needs quotation marks${example(name, " = ", quoted)}" }
+}
+
+/// Whether a letter follows a space.
+priv fn has_later_word(value: str) -> bool {
+    let b: [u8] = value
+    for i in 1..b.len() { if b[i - 1] == ' ' && (std.text.is_ascii_alpha(b[i]) || b[i] >= 128) { return true } }
+    false
+}
+
+/// The same for YAML, where only some texts need them.
+priv fn yaml_hint(text: str, line: u64, options: yaml.Options) -> str {
+    let (start, end) = place_of_line(text, line)
+    let row = text[start..end].clone()
+    let sign = row.find(": ") ?? return ""
+    let name = row[0..sign].trim()
+    let value = without_comment(row[sign + 2..].clone())
+    if name.is_empty() || name.starts_with("- ") || value.is_empty() || is_one_of(name, NO_TEXT) { return "" }
+    let first = value.byte(0)
+    let what = ""
+    if first == '@' || first == '`' || first == '%' || (first == '*' && (value.contains(" ") || value[1..].contains("*"))) { what = if first == '`' { "that starts with a backtick" } else { "that starts with `${value[0..1]}`" } }
+    else if first == '"' || first == '\'' || first == '[' || first == ']' || first == '{' || first == '}' || first == '|' || first == '>' || first == '!' || first == '&' || first == '*' || first == ','
+        || value.starts_with("- ") || value.starts_with("? ") { return "" }
+    else if value.contains(": ") { what = "with a colon and a space behind it" }
+    else if value.ends_with(":") { what = "with a colon at its end" }
+    else { return "" }
+    let quoted = in_quotes(value)
+    if quoted.is_empty() { return "" }
+    let next = try { let _ = yaml.parse_with("${text[0..start + sign + 1]} $quoted${text[end..]}", options)?; std.u64.MAX } catch { yaml.Error { line: other, .. } => other }
+    if next <= line { "" } else { ". A text $what needs quotation marks${example(name, ": ", quoted)}" }
+}
+
+/// The line as it should be, unless it is long.
+priv fn example(name: str, sign: str, quoted: str) -> str { if name.len() + quoted.len() > 80 { "" } else { ": `$name$sign$quoted`" } }
+
+/// The value in quotation marks of a kind that leaves each sign in it as it is, or "" when it has both kinds. This is the same in YAML and TOML.
+priv fn in_quotes(value: str) -> str {
+    if value.is_empty() { return "" }
+    if !value.contains("\"") && !value.contains("\\") { return "\"$value\"" }
+    if value.contains("'") { "" } else { "'$value'" }
+}
+
+priv fn without_comment(value: str) -> str { value[0..value.find(" #") ?? value.len()].trim() }
+
+/// Where a line starts and ends, without its line break. The first line is 1.
+priv fn place_of_line(text: str, line: u64) -> (u64, u64) {
+    let b: [u8] = text
+    let start: u64 = 0
+    for _ in 1..line { let (_, next) = line_at(b, start); start = next }
+    let (end, _) = line_at(b, start)
+    (start, end)
 }
 
 /// A key can appear several times, as in `[params.a]` and `[params.b]`. The first place counts.
@@ -79,7 +189,7 @@ priv fn toml_value(v: toml.Value) -> pages.Value {
 priv fn yaml_fields(text: str, first_line: u64) -> Vec<Field> fails { Fault } {
     let options = yaml.Options { allow_duplicate_keys: false, validate_aliases: true, max_depth: MAX_DEPTH, ..yaml.Options.default() }
     let doc = yaml.parse_with(text, options) catch {
-        yaml.Error { line, msg, .. } => fail Fault { line: line + first_line - 1, text: "this is not valid YAML: $msg" },
+        yaml.Error { line, msg, .. } => fail Fault { line: line + first_line - 1, text: "this is not valid YAML: $msg${yaml_hint(text, line, options)}" },
     }
     let out: Vec<Field> = []
     let .Some(root) = doc.root_id() else { return out }
