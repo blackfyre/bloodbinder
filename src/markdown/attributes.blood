@@ -3,7 +3,7 @@ namespace markdown
 
 /// What attributes can be given to.
 @derive(Copy, Eq)
-priv enum Element { Heading, Paragraph, List, Table, Quote, Image, Code }
+priv enum Element { Heading, Paragraph, List, Table, Quote, Alert, Image, Code }
 
 /// Reads a list of attributes that starts at `at`, on one line. Gives the list and the position after it, or nothing when the braces hold
 /// anything else. `#id` and `.class` become attributes with the names `id` and `class`.

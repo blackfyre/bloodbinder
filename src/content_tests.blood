@@ -197,7 +197,7 @@ test "templates, grammars, extensions and the theme file are used and not copied
 test "the output folder is never content" {
     provide { std.sys.MemFs } {
         let r = site_of([("index.md", "# H"), ("public/index.html", ""), ("public/old.md", ""), ("a/public/x.txt", "")], Options { })?
-        assert outline(r) == "home / \"H\" index.md\n+ a/public/x.txt -> /a/public/x.txt\n"
+        assert outline(r).ends_with("home / \"H\" index.md\n+ a/public/x.txt -> /a/public/x.txt\n") && r.messages.len() == 1
         let .Some(site) = r.site else { assert false; return }
         assert site.settings.output == "/s/public"
     }
@@ -347,6 +347,19 @@ test "a link to the outside is an error, wherever it stands" {
     }
 }
 
+test "pages in the output folder are named in a warning" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("index.md", "# H"), ("docs/index.html", ""), ("docs/deep/b.MD", ""), ("docs/deep/a.txt", ""), ("bloodbinder.toml", "output = 'docs'")], Options { })?
+        assert lines(r.messages) == "docs: warning: this is the output folder, so nothing in it is read as content, but it holds Markdown files such as docs/deep/b.MD; expected your pages outside the output folder. Move them, or choose another folder with `output`\n"
+        assert r.site is .Some(site) && site.pages.len() == 1
+    }
+    provide { std.sys.MemFs } {
+        // A page's own folder can have a name like that of a file.
+        let r = site_of([("index.md", "# H"), ("public/x.md/index.html", ""), ("public/.old/a.md", "")], Options { })?
+        assert lines(r.messages) == ""
+    }
+}
+
 test "links and the output folder" {
     provide { std.sys.MemFs } {
         // The settings can be a link that stays inside.
@@ -399,7 +412,7 @@ test "the path of the output folder, relative and through links, on a real disk"
         // `l/..` is `s/deep`.
         std.sys.Fs.remove("$root/s/public")?
         let r = read("$near/s", Options { output: "$near/l/../public" })
-        assert outline(r) == rest
+        assert outline(r).ends_with(rest) && r.messages.len() == 1
     }
 }
 

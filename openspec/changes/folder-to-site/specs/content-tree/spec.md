@@ -76,6 +76,10 @@ Files SHALL be copied unchanged to the same path, except Markdown files, `bloodb
 - **WHEN** the source holds `files/data.csv` and `.git/config`
 - **THEN** the output holds `files/data.csv` with the same bytes and nothing from `.git`
 
+#### Scenario: Pages in the output folder
+- **WHEN** the output folder is inside the source folder and holds a Markdown file, which Bloodbinder never writes
+- **THEN** nothing in it is read as content and a warning names the folder
+
 #### Scenario: Grammar of the site
 - **WHEN** the source holds `grammars/recipe.xml`
 - **THEN** the grammar is used and is not in the output

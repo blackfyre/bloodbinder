@@ -1,0 +1,39 @@
+/// The examples in `docs/site/markdown.md`: each block of Markdown gives the HTML and the messages in the blocks behind it.
+namespace markdown
+
+test "each example in the documentation" {
+    let body = ""
+    provide { std.sys.Host } { body = std.sys.Fs.read_text("docs/site/markdown.md")? }
+    let blocks: Vec<pages.CodeBlock> = []
+    for part in render(body, "markdown.md", 1, Options { }).content.parts { if part is .Code { block } { blocks.push(block.clone()) } }
+    let examples: u64 = 0
+    for i in 0..blocks.len() {
+        if blocks[i].language != "markdown" { continue }
+        examples += 1
+        let (html, messages) = ("", "")
+        let k = i + 1
+        while k < blocks.len() && blocks[k].language != "markdown" {
+            if blocks[k].language == "html" { html = blocks[k].source.clone() } else { assert blocks[k].language == "text"; messages = blocks[k].source.clone() }
+            k += 1
+        }
+        assert k > i + 1
+        provide { std.sys.MemFs } {
+            let r = in_site([
+                ("about.md", ""), ("files/plan.pdf", ""), ("guide/_index.md", ""), ("guide/start.md", "# Install"), ("guide/saw.jpg", ""), ("guide/example.md", blocks[i].source.clone()),
+            ], "guide/example.md")?
+            // A broken link gives no page, so there the documentation shows the message only.
+            if html.is_empty() { assert r.ends_with(messages) && messages.contains(" error: ") } else { assert r.trim() == "$html$messages".trim() }
+        }
+    }
+    assert examples == body.count("markdown\n") && examples == 11
+}
+
+test "the links of the documentation" {
+    provide { std.sys.Host } {
+        let r = content.read("docs/site", content.Options { })
+        let .Some(site) = r.site else { assert false; return }
+        let out = ""
+        for m in render_site(site).messages { out.push("${m.line_of_text()}\n") }
+        assert out == ""
+    }
+}

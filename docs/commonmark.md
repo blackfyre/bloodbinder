@@ -11,6 +11,24 @@ an example is missing here, and when an example is here that gives the expected 
 
 | Example | Section | Reason |
 |---|---|---|
+| 520 | Links | images |
+| 572 | Images | images |
+| 573 | Images | images |
+| 574 | Images | images |
+| 575 | Images | images |
+| 576 | Images | images |
+| 577 | Images | images |
+| 578 | Images | images |
+| 580 | Images | images |
+| 581 | Images | images |
+| 582 | Images | images |
+| 583 | Images | images |
+| 584 | Images | images |
+| 585 | Images | images |
+| 586 | Images | images |
+| 588 | Images | images |
+| 589 | Images | images |
+| 591 | Images | images |
 | 602 | Autolinks | links |
 | 606 | Autolinks | links |
 | 608 | Autolinks | links |
@@ -19,6 +37,8 @@ an example is missing here, and when an example is here that gives the expected 
 
 The reasons:
 
+- **images:** an image that is alone in its paragraph is written without the `<p>` around it, as our specification asks. Nothing else differs in these
+  examples.
 - **links:** a web or mail address in running text becomes a link without `<` and `>`. This is one of GitHub's extensions, which our specification asks
   for.
 

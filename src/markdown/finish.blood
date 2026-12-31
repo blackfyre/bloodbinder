@@ -1,6 +1,9 @@
 /// Fills the places that were left open while the page was written.
 namespace markdown
 
+/// A page whose links are not looked up yet: their places in the HTML are still open. `ids` are the identifiers in the page.
+priv struct Draft { priv content: pages.Content, priv messages: Vec<bloodbinder.Message>, priv links: Vec<Link>, priv ids: Vec<str> }
+
 /// The numbers of footnotes: the notes in their order, the number of each note, and for each reference which one of its note it is.
 priv struct Numbers { priv order: Vec<u64>, priv of_note: Map<u64, u64>, priv uses: Vec<u64>, priv count: Map<u64, u64> }
 
@@ -32,7 +35,7 @@ priv fn count_references(s: State, text: [u8], mut n: Numbers) {
 
 priv fn reference_id(number: u64, use_: u64) -> str { if use_ == 1 { "fnref:$number" } else { "fnref:$number:$use_" } }
 
-priv fn finish(mut s: State) -> Rendered {
+priv fn finish(mut s: State) -> Draft {
     let page = std.mem.take(mut s.out[0])
     let n = Numbers { order: [], of_note: Map.new<u64, u64>(), uses: [], count: Map.new<u64, u64>() }
     for _ in 0..s.references.len() { n.uses.push(0) }
@@ -67,6 +70,8 @@ priv fn finish(mut s: State) -> Rendered {
     }
     let headings = give_identifiers(mut s, n)
 
+    let ids: Vec<str> = std.mem.take(mut s.raw_ids)
+    for k in 1..=n.order.len() { ids.push("fn:$k") }
     let parts: Vec<pages.Part> = []
     let html = std.bytes.Bytes.new()
     let text = page.view_of()
@@ -77,24 +82,29 @@ priv fn finish(mut s: State) -> Rendered {
         match place.kind {
             'A' => {
                 let slot = s.slots[place.number]
+                if !slot.id.is_empty() { ids.push(slot.id.clone()) }
                 html.push_str(tag_attributes(slot.id, slot.classes, slot.others))
             },
             'N' => {
                 let number = n.of_note.lookup(s.references[place.number]) ?? 0
-                html.push_str("<sup id=\"${reference_id(number, n.uses[place.number])}\"><a href=\"#fn:$number\" class=\"footnote\" role=\"doc-noteref\">$number</a></sup>")
+                let id = reference_id(number, n.uses[place.number])
+                ids.push(id.clone())
+                html.push_str("<sup id=\"$id\"><a href=\"#fn:$number\" class=\"footnote\" role=\"doc-noteref\">$number</a></sup>")
             },
+            'L' => html.push_bytes(text[place.start..place.end]),
             _ => {
                 if !html.is_empty() { parts.push(.Html { html: string(html.view_of()) }) }
                 html.clear()
-                parts.push(.Code { block: finished_code(s, place.number) })
+                let block = finished_code(s, place.number)
+                if !block.id.is_empty() { ids.push(block.id.clone()) }
+                parts.push(.Code { block })
             },
         }
     }
     html.push_bytes(text[at..])
     if !html.is_empty() { parts.push(.Html { html: string(html.view_of()) }) }
     let messages = std.mem.take(mut s.messages)
-    bloodbinder.sort_messages(mut messages)
-    Rendered { content: pages.Content { parts, headings }, messages }
+    Draft { content: pages.Content { parts, headings }, messages, links: std.mem.take(mut s.links), ids }
 }
 
 priv fn finished_code(s: State, number: u64) -> pages.CodeBlock {

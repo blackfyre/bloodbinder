@@ -1,7 +1,7 @@
 /// Writes HTML from the events of `md`.
 ///
-/// Some things are known only at the end: the numbers of footnotes, identifiers, and attributes that stand below their block. Their places in
-/// the output hold a zero byte, a letter, a number and a zero byte until `finish` fills them. No other zero byte reaches the output.
+/// Some things are known only at the end: the numbers of footnotes, identifiers, attributes that stand below their block, and the addresses of
+/// other pages. Their places in the output hold a zero byte, a letter, a number and a zero byte until `finish` fills them. No other zero byte reaches the output.
 namespace markdown
 
 /// The attributes of one element. `line` is where they are written, for messages.
@@ -10,7 +10,7 @@ priv struct Slot { priv id: str, priv classes: Vec<str>, priv others: Vec<pages.
 /// A quote, list or item whose end has not come. A footnote's item collects its text apart from the page.
 @derive(Copy)
 priv enum Open {
-    Quote { slot: u64 },
+    Quote { slot: u64, alert: bool },
     /// `slot` is there once an item was written: a list of footnotes only is not.
     List { slot: Option<u64>, ordered: bool },
     Item { slot: u64 },
@@ -21,8 +21,11 @@ priv enum Open {
 priv struct Cursor { priv text: str, priv at: u64, priv line: u64 }
 
 /// A link or image whose end has not come. `written` is the address as the inline parser gives it, `end` what closes the element, and `slot` holds
-/// the attributes of an image.
-priv struct Target { priv written: str, priv address: str, priv refused: bool, priv end: str, priv slot: Option<u64> }
+/// the attributes of an image. `link` is there when the address has to be looked up in the site.
+priv struct Target { priv written: str, priv address: str, priv refused: bool, priv end: str, priv slot: Option<u64>, priv link: Option<u64> }
+
+/// An address without a scheme, which may lead to something in the site.
+priv struct Link { priv address: str, priv is_image: bool, priv line: u64 }
 
 priv struct State {
     priv p: Prepared,
@@ -55,6 +58,13 @@ priv struct State {
     /// References inside a link or image, which are written behind it.
     priv waiting: Vec<u64>,
     priv image: Option<u64>,
+    /// The image of the last text when that text holds nothing else.
+    priv alone: Option<u64>,
+    priv links: Vec<Link>,
+    /// Identifiers in raw HTML.
+    priv raw_ids: Vec<str>,
+    /// The next paragraph starts with the line that made its quote an alert.
+    priv after_alert: bool,
     /// The visible text without markup, while a heading is read.
     priv plain: str,
     /// `script` or `style` while its content is skipped.
@@ -71,7 +81,7 @@ priv fn state(p: Prepared, file: str, first_line: u64, options: Options) -> Stat
         p: p.clone(), file: file.clone(), raw_html: options.raw_html, heading_ids: options.heading_ids, starts, first_line,
         out: [std.bytes.Bytes.new()], open: [], last: [.None], slots: [], headings: [], codes: [], code_slots: [], references: [], notes: [],
         note_of: Map.new<str, u64>(), note_at: Map.new<u64, u64>(), cursor: Cursor { text: "", at: 0, line: 0 }, targets: [], in_link: 0, in_image: 0,
-        waiting: [], image: .None, plain: "", skipping: "", html_line: 0, messages: [],
+        waiting: [], image: .None, alone: .None, links: [], raw_ids: [], after_alert: false, plain: "", skipping: "", html_line: 0, messages: [],
     }
     for i in 0..p.notes.len() {
         let n = p.notes[i]
@@ -126,7 +136,7 @@ priv fn go_in(mut s: State, move what: Open) { s.open.push(move what); s.last.pu
 
 priv fn go_out(mut s: State) -> Open {
     let _ = s.last.pop() ?? .None
-    s.open.pop() ?? .Quote { slot: 0 }
+    s.open.pop() ?? .Quote { slot: 0, alert: false }
 }
 
 priv fn give(mut s: State, slot: u64, list: [pages.Attribute], line: u64) {
@@ -157,18 +167,16 @@ priv fn write_blocks(mut s: State, batch: md.Batch, mut inlines: md.Inlines) {
     for i in 0..batch.events.len {
         let line = line_at(s, batch.sources[i].start)
         match batch.events[i] {
-            .Quote { count } => for _ in 0..count {
-                let slot = new_slot(mut s, .Quote, line)
-                new_line(mut s)
-                put(mut s, "<blockquote")
-                put_place(mut s, "A", slot)
-                put(mut s, ">\n")
-                go_in(mut s, .Quote { slot })
+            .Quote { count } => {
+                let kind = alert_in(mut s, batch, i + 1)
+                for k in 0..count { write_quote(mut s, if k + 1 == count { kind } else { "" }, line) }
             },
             .EndQuote { count } => for _ in 0..count {
-                let slot: Option<u64> = if go_out(mut s) is .Quote { slot: found } { .Some(found) } else { .None }
+                let slot: Option<u64> = .None
+                let is_alert = false
+                if go_out(mut s) is .Quote { slot: found, alert } { slot = .Some(found); is_alert = alert }
                 new_line(mut s)
-                put(mut s, "</blockquote>\n")
+                put(mut s, if is_alert { "</div>\n" } else { "</blockquote>\n" })
                 set_last(mut s, slot)
             },
             .Item { kind, position, task } => write_item(mut s, kind, position is .First { .. }, task, batch.sources[i].start, line),
@@ -188,19 +196,32 @@ priv fn write_blocks(mut s: State, batch: md.Batch, mut inlines: md.Inlines) {
                 let first = line_at(s, batch.source_span(md.Span { start: text.start, end: text.start }).start)
                 let in_note = s.open.len() > 0 && s.open[s.open.len() - 1] is .Note { .. }
                 if find_mark(s.p.prefix, bytes, 0) is .Some(m) && m.kind == 'e' && m.end == bytes.len() { continue }
+                if s.after_alert {
+                    s.after_alert = false
+                    let end = std.bytes.find_byte(bytes, 0, bytes.len(), '\n')
+                    if end == bytes.len() { continue }
+                    bytes = bytes[end + 1..]
+                    first += 1
+                }
                 if md.is_tight_para(batch.events, i) && !in_note {
                     write_inline(mut s, bytes, first, false, mut inlines)
                     // Such a paragraph has no element of its own; the item takes its attributes.
-                    if s.open[s.open.len() - 1] is .Item { slot } { set_last(mut s, .Some(slot)) }
+                    if s.alone is .Some(image) { set_last(mut s, .Some(image)) } else if s.open[s.open.len() - 1] is .Item { slot } { set_last(mut s, .Some(slot)) }
+                    continue
+                }
+                s.out.push(std.bytes.Bytes.new())
+                write_inline(mut s, bytes, first, false, mut inlines)
+                let html = string((s.out.pop() ?? std.bytes.Bytes.new()).view_of())
+                new_line(mut s)
+                if s.alone is .Some(image) {
+                    put(mut s, "$html\n")
+                    set_last(mut s, .Some(image))
                     continue
                 }
                 let slot = new_slot(mut s, .Paragraph, first)
-                new_line(mut s)
                 put(mut s, "<p")
                 put_place(mut s, "A", slot)
-                put(mut s, ">")
-                write_inline(mut s, bytes, first, false, mut inlines)
-                put(mut s, "</p>\n")
+                put(mut s, ">$html</p>\n")
                 set_last(mut s, .Some(slot))
             },
             .Rule => { new_line(mut s); put(mut s, "<hr>\n"); set_last(mut s, .None) },
@@ -209,6 +230,44 @@ priv fn write_blocks(mut s: State, batch: md.Batch, mut inlines: md.Inlines) {
             .Table { text, layout } => write_table(mut s, batch, text, layout, mut inlines),
         }
     }
+}
+
+priv const ALERTS: [str; 5] = ["note", "tip", "important", "warning", "caution"]
+
+/// The kind of alert that a quote is when its first block is the paragraph at `i`, or an empty text. The first line of an alert is `[!NOTE]` or
+/// another kind, and something follows it.
+priv fn alert_in(mut s: State, batch: md.Batch, i: u64) -> str {
+    if i >= batch.events.len { return "" }
+    let .Para { text, .. } = batch.events[i] else { return "" }
+    let bytes = text.slice(batch.text)
+    let end = std.bytes.find_byte(bytes, 0, bytes.len(), '\n')
+    let line = string(bytes[0..end]).trim()
+    if !line.starts_with("[!") || !line.ends_with("]") || line.len() < 4 { return "" }
+    let word = std.text.ascii_lower_str(line[2..line.len() - 1].clone())
+    for b in std.bytes.of_str(word) { if !std.text.is_ascii_alpha(b) { return "" } }
+    for kind in ALERTS {
+        if word != kind { continue }
+        if end == bytes.len() && (i + 1 >= batch.events.len || batch.events[i + 1] is .EndQuote { .. }) { return "" }
+        s.after_alert = true
+        return word
+    }
+    warn(mut s, line_at(s, batch.sources[i].start), "`$line` is no known kind of alert, so this is an ordinary quote; expected [!NOTE], [!TIP], [!IMPORTANT], [!WARNING] or [!CAUTION]")
+    ""
+}
+
+priv fn write_quote(mut s: State, alert: str, line: u64) {
+    let is_alert = !alert.is_empty()
+    let slot = new_slot(mut s, if is_alert { .Alert } else { .Quote }, line)
+    new_line(mut s)
+    put(mut s, if is_alert { "<div" } else { "<blockquote" })
+    put_place(mut s, "A", slot)
+    put(mut s, ">\n")
+    if is_alert {
+        s.slots[slot].classes.push("alert")
+        s.slots[slot].classes.push("alert-$alert")
+        put(mut s, "<p class=\"alert-title\">${std.text.ascii_upper_str(alert[0..1].clone())}${alert[1..].clone()}</p>\n")
+    }
+    go_in(mut s, .Quote { slot, alert: is_alert })
 }
 
 priv fn write_item(mut s: State, kind: md.ListKind, first: bool, task: md.TaskState, at: u64, line: u64) {
@@ -279,6 +338,7 @@ priv fn write_raw(mut s: State, text: [u8], line: u64, mut inlines: md.Inlines) 
     set_last(mut s, .None)
     new_line(mut s)
     if s.raw_html {
+        remember_ids(mut s, text)
         put(mut s, restored(s.p, text).replace("\u{0}", "\u{FFFD}"))
         new_line(mut s)
         return
