@@ -8,20 +8,23 @@ priv fn page_at(i: u64) -> Value { .Shared(i + 1) }
 priv fn pages_at(list: [u64]) -> Value { .List([page_at(i) for i in list]) }
 
 /// The site and all pages. The entry `content` of a page is added when its code blocks are written.
-priv fn shared_data(site: pages.Site, contents: [pages.Content]) -> Vec<Vec<Entry>> {
-    let out = [site_entries(site)]
-    for i in 0..site.pages.len() { out.push(page_entries(site, i, contents[i].headings)) }
+/// `style` is the address of the style sheet.
+priv fn shared_data(site: pages.Site, contents: [pages.Content], style: str) -> Vec<Vec<Entry>> {
+    let out = [site_entries(site, style)]
+    for i in 0..site.pages.len() { out.push(page_entries(site, site.pages[i], contents[i].headings)) }
     out
 }
 
-priv fn site_entries(site: pages.Site) -> Vec<Entry> {
+priv fn site_entries(site: pages.Site, style: str) -> Vec<Entry> {
     let s = site.settings
     [
         entry("title", text(if s.title.is_empty() { site.pages[0].title.clone() } else { s.title.clone() })),
         entry("description", text(s.description)),
         entry("language", text(s.language)),
+        entry("locale", if locale_of(s.language) is .Some(l) { .Text(l) } else { .Nothing }),
         entry("base_url", text(s.base_url)),
         entry("base_path", text(site.base_path)),
+        entry("style", text("${site.base_path}${style[1..]}")),
         entry("params", params(s.params)),
         entry("home", page_at(0)),
         entry("pages", .List([page_at(i) for i in 0..site.pages.len()])),
@@ -29,8 +32,15 @@ priv fn site_entries(site: pages.Site) -> Vec<Entry> {
     ]
 }
 
-priv fn page_entries(site: pages.Site, i: u64, headings: [pages.Heading]) -> Vec<Entry> {
-    let p = site.pages[i]
+/// Language and region as `pt_BR`, when the code of the language is just these two. A region is never guessed.
+priv fn locale_of(language: str) -> Option<str> {
+    let parts = language.split("-")
+    if parts.len() != 2 || parts[1].len() != 2 { return .None }
+    for b in std.bytes.of_str(parts[1]) { if !std.text.is_ascii_alpha(b) { return .None } }
+    .Some("${std.text.ascii_lower_str(parts[0])}_${std.text.ascii_upper_str(parts[1])}")
+}
+
+priv fn page_entries(site: pages.Site, p: pages.Page, headings: [pages.Heading]) -> Vec<Entry> {
     let ancestors: Vec<Value> = []
     let above = p.parent
     while above is .Some(k) { ancestors.push(page_at(k)); above = site.pages[k].parent }
@@ -42,8 +52,8 @@ priv fn page_entries(site: pages.Site, i: u64, headings: [pages.Heading]) -> Vec
         entry("title_in_content", .Flag(p.title_in_body)),
         entry("description", text(p.description)),
         entry("url", text(p.url)),
-        // Both start with the path of the base address.
-        entry("absolute_url", if base_url.is_empty() { .Nothing } else { .Text("$base_url${p.url[site.base_path.len()..]}") }),
+        // Both start with the path of the base address. The page for unknown addresses answers for many, so it has none of its own.
+        entry("absolute_url", if base_url.is_empty() || p.address == NOT_FOUND { .Nothing } else { .Text("$base_url${p.url[site.base_path.len()..]}") }),
         entry("date", moment(p.date)),
         entry("updated", moment(p.updated)),
         entry("weight", if p.weight is .Some(n) { .Whole(n) } else { .Nothing }),

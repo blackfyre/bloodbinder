@@ -85,7 +85,7 @@ A theme SHALL define colours for a light and a dark scheme, and the page SHALL f
 - **THEN** code uses the dark colours
 
 ### Requirement: Readable colours
-The build SHALL refuse a theme in which a token colour has a contrast below 4.5 to 1 against its background in either scheme.
+The build SHALL refuse a theme in which a token colour has a contrast below 4.5 to 1 against its background, or against the background of marked lines if the theme has one, in either scheme.
 
 #### Scenario: Pale comment colour
 - **WHEN** the comment colour has a contrast of 2.2 to 1 in the light scheme

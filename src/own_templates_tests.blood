@@ -25,7 +25,7 @@ test "a template cannot name a file outside the folder for templates" {
                     std.sys.Fs.write(file, std.bytes.of_str(text))?
                 }
                 let .Some(site) = content.read("/s", content.Options { }).site else { assert false; return }
-                let written = template.write_site(site, [pages.Content { parts: [], headings: [] }], own_templates("/s", site).sources)
+                let written = template.write_site(site, [pages.Content { parts: [], headings: [] }], own_templates("/s", site).sources, "/style.css")
                 assert written.pages is .None && written.messages.len() == 1 && written.messages[0].text.contains("no ") && !written.messages[0].text.contains("SECRET")
                 used += 1
             }

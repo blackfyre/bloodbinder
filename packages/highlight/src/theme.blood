@@ -18,7 +18,7 @@ pub struct BadTheme { pub file: str, pub faults: Vec<ThemeFault> }
 /// The lowest contrast between a colour and its background, as WCAG 2.2 asks for text (success criterion 1.4.3).
 priv const LOWEST_CONTRAST: f64 = 4.5
 
-/// `background` and `text` have to be there. A class without a line has the colour of `text`.
+/// `background` and `text` have to be there. `marked` is the background of marked lines. Any other class without a line has the colour of `text`.
 pub fn Theme.read(source: Source) -> Theme fails { BadTheme } {
     let faults: Vec<ThemeFault> = []
     let rows: Vec<Row> = []
@@ -60,9 +60,9 @@ pub fn Theme.read(source: Source) -> Theme fails { BadTheme } {
     Theme { rows }
 }
 
-/// The names that a theme can give colours to: `background`, `text`, and the classes of tokens.
+/// The names that a theme can give colours to: `background`, `marked`, `text`, and the classes of tokens.
 priv fn theme_classes() -> Vec<str> {
-    let out: Vec<str> = ["background", "text"]
+    let out: Vec<str> = ["background", "marked", "text"]
     for (_, class) in CLASSES { if !class.is_empty() && !out.contains(class) { out.push(class.clone()) } }
     out
 }
@@ -81,20 +81,23 @@ priv fn hex(c: u8) -> Option<u64> {
     else { .None }
 }
 
+priv fn is_background(class: str) -> bool { class == "background" || class == "marked" }
+
 priv fn too_pale(rows: Vec<Row>) -> Vec<ThemeFault> {
     let faults: Vec<ThemeFault> = []
-    let back: Option<Row> = .None
-    for r in rows { if r.class == "background" && back is .None { back = .Some(r.clone()) } }
-    let .Some(b) = back else { return faults }
     for r in rows {
-        if r.class == "background" { continue }
-        for (scheme, colour, back) in [("light", r.light.clone(), b.light.clone()), ("dark", r.dark.clone(), b.dark.clone())] {
-            let ratio = contrast(colour, back)
-            if ratio >= LOWEST_CONTRAST { continue }
-            faults.push(ThemeFault {
-                line: r.line,
-                why: "'${r.class}' has a contrast of ${two_places(ratio)} to 1 in the $scheme scheme ($colour on $back); expected at least 4.5 to 1",
-            })
+        if is_background(r.class) { continue }
+        for b in rows {
+            if !is_background(b.class) { continue }
+            let place = if b.class == "marked" { " in marked lines" } else { "" }
+            for (scheme, colour, back) in [("light", r.light.clone(), b.light.clone()), ("dark", r.dark.clone(), b.dark.clone())] {
+                let ratio = contrast(colour, back)
+                if ratio >= LOWEST_CONTRAST { continue }
+                faults.push(ThemeFault {
+                    line: r.line,
+                    why: "'${r.class}' has a contrast of ${two_places(ratio)} to 1$place in the $scheme scheme ($colour on $back); expected at least 4.5 to 1",
+                })
+            }
         }
     }
     faults
@@ -124,9 +127,9 @@ priv fn contrast(a: str, b: str) -> f64 {
     if x > y { (x + 0.05) / (y + 0.05) } else { (y + 0.05) / (x + 0.05) }
 }
 
-/// A style sheet for the HTML of `Highlighted.html` inside an element with the class `code`. It follows the reader's setting for light or dark.
+/// A style sheet for the HTML of `Highlighted.html` inside an element with the class `code`. It follows the reader's setting for light or dark; paper gets the light colours.
 pub fn Theme.css(t: Theme) -> str {
-    "${rules(t.rows, false)}@media (prefers-color-scheme: dark) {\n${rules(t.rows, true)}}\n"
+    "${rules(t.rows, false)}@media screen and (prefers-color-scheme: dark) {\n${rules(t.rows, true)}}\n"
 }
 
 priv fn rules(rows: Vec<Row>, dark: bool) -> str {
@@ -135,6 +138,7 @@ priv fn rules(rows: Vec<Row>, dark: bool) -> str {
         let colour = if dark { r.dark.clone() } else { r.light.clone() }
         out.push(match r.class {
             "background" => ".code { background-color: $colour }\n",
+            "marked" => ".code .marked { background-color: $colour }\n",
             "text" => ".code { color: $colour }\n",
             _ => ".code .tok-${r.class} { color: $colour }\n",
         })

@@ -1,52 +1,23 @@
-/// The built-in templates. These are plain ones that show every part of a page; the look comes with task 6.1.
+/// The built-in templates, which are files in `built-in/templates`. The style sheet that goes with them is in `look`.
 namespace template
 
-/// The home page and a section: the text, then what lies below. Neither this nor `page.html` builds on another one of the three, so that a site
-/// can replace one alone.
-priv const LIST: str = r#"{% extends "base.html" %}
-{% block main %}{% if not page.title_in_content %}<h1>{{ page.title }}</h1>
-{% endif %}{{ page.content }}<ul>
-{% for p in page.sections %}<li><a href="{{ p.url }}">{{ p.title }}</a></li>
-{% endfor %}{% for p in page.pages %}<li><a href="{{ p.url }}">{{ p.title }}</a></li>
-{% endfor %}</ul>{% endblock %}
-"#
+priv const TEMPLATES: str = "templates/"
 
-/// The names of the templates that a site gets without any of its own, and their text.
-priv const BUILT_IN: [(str, str); 6] = [
-    ("base.html", r#"<!doctype html>
-<html lang="{{ site.language }}">
-<head>
-<meta charset="utf-8">
-<title>{% block title %}{{ page.title }}{% endblock %}</title>
-</head>
-<body>
-<main>
-{% block main %}{% endblock %}
-</main>
-{% include "footer.html" %}
-</body>
-</html>
-"#),
-    ("code.html", r#"<div{% if code.id %} id="{{ code.id }}"{% endif %} class="code{% for class in code.classes %} {{ class }}{% endfor %}"{{ code.html_attributes }}>
-{%- if code.attributes.file is defined %}<p class="code-file">{{ code.attributes.file }}</p>{% endif -%}
-<pre><code{% if code.language %} class="language-{{ code.language }}"{% endif %}>
-{%- for line in code.lines %}{% if line.marked %}<strong class="line marked">{% else %}<span class="line">{% endif %}
-{%- for token in line.tokens %}{% if token.class %}<span class="{{ token.class }}">{{ token.text }}</span>{% else %}{{ token.text }}{% endif %}{% endfor -%}
-{% if line.marked %}</strong>{% else %}</span>{% endif %}{% endfor -%}
-</code></pre></div>"#),
-    ("footer.html", r#"<footer>{{ site.title }}</footer>"#),
-    ("home.html", LIST),
-    ("page.html", r#"{% extends "base.html" %}
-{% block main %}{% if not page.title_in_content %}<h1>{{ page.title }}</h1>
-{% endif %}{{ page.content }}{% endblock %}
-"#),
-    ("section.html", LIST),
-]
-
-/// The built-in templates, for `load`.
-pub fn built_in() -> Vec<Source> { [Source { name: b.0.clone(), file: "built-in/${b.0}", text: b.1.clone() } for b in BUILT_IN] }
+/// The built-in templates by name, for `load`. The home page and a section have the same text, so there is one file for both. It is not a template that both
+/// build on, so that a site can replace one alone.
+pub fn built_in_templates() -> Vec<Source> {
+    let out: Vec<Source> = []
+    for f in built_in.look() {
+        if !f.path.starts_with(TEMPLATES) { continue }
+        let name = f.path[TEMPLATES.len()..].clone()
+        if name == "section.html" { out.push(Source { name: "home.html", file: "built-in/home.html", text: f.text.clone() }) }
+        out.push(Source { name: name.clone(), file: "built-in/$name", text: f.text.clone() })
+    }
+    out.sort_by { (a: Source, b: Source) -> Ordering => a.name.cmp(b.name) }
+    out
+}
 
 priv fn is_built_in(name: str) -> bool {
-    for b in BUILT_IN { if b.0 == name { return true } }
+    for s in built_in_templates() { if s.name == name { return true } }
     false
 }

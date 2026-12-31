@@ -54,6 +54,7 @@ flowchart LR
 - `markdown` sends each code block to `packages/highlight`; both give their results to `pages`.
 - `template` turns `pages` into HTML, with the built-in templates or the site's own.
 - The built-in files supply templates to `template`, and grammars and the theme to `packages/highlight`.
+- `look` gives the style sheet; its colours of code come from the site's theme or the built-in one.
 - `output` alone writes files. A missing arrow means that the part does not use the other one: the highlighter knows nothing of
   sites, and templates cannot read files.
 
@@ -228,6 +229,19 @@ shows. `docs/releases.md` has the details.
 - **When it succeeds:** version and checksum are recorded as ready, in the same one issue per version. The pin moves in a reviewed commit, at the latest before each
   release of ours. If a release has to use an older Blood version, its notes say why.
 - **Never** a second supported version at the same time, and no compatibility layer inside our code.
+
+### 10. The look works without a script and stays easy to replace
+
+- **Navigation and contents are `<details>` elements.** On a narrow screen both are closed above the text. On a wide one the style opens them with
+  `::details-content`. A browser without that keeps both closed, and they open with a click. *Two copies of each list*, one per layout, would make
+  every page larger and read twice without the style. *A hidden checkbox* is not announced as what it does.
+- **Only the sections above the page are open, and a section with more than 100 pages shows the present page alone.** Otherwise the size of all pages together
+  grows with the square of their number. The page of the section lists everything.
+- **One style sheet with a part of its hash in its name.** Copies in each page would grow with the site. A question mark with a version behind a fixed name can
+  meet a file of the site with that name, and some caches ignore it. The price is that an old page kept by a browser can refer to a style sheet that is gone.
+- **Words are parameters of the site** with English defaults, in `params.words`. This is no support for several languages; phase 5 can read the same place.
+- **Everything that can scroll can have the focus**, so wide code and tables are stops of the Tab key even when they are narrow: without a script the
+  page cannot know which ones need it.
 
 ## Extensibility
 

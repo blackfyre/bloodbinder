@@ -1,12 +1,12 @@
 /// Page text cannot run a script unless raw HTML is allowed. The output is read here as a browser would read it, apart from the code that wrote it.
 namespace markdown
 
-priv const TAGS: [str; 31] = [
-    "a", "blockquote", "br", "code", "del", "div", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "img", "input", "li", "ol", "p", "pre", "section", "span",
+priv const TAGS: [str; 32] = [
+    "a", "blockquote", "br", "code", "del", "div", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "img", "input", "label", "li", "ol", "p", "pre", "section", "span",
     "strong", "sup", "table", "tbody", "td", "th", "thead", "tr", "ul",
 ]
 
-priv const NAMES: [str; 13] = ["align", "alt", "checked", "cite", "class", "disabled", "href", "id", "lang", "role", "src", "title", "type"]
+priv const NAMES: [str; 14] = ["align", "alt", "checked", "cite", "class", "disabled", "href", "id", "lang", "role", "src", "tabindex", "title", "type"]
 
 priv fn is_one_of(name: str, list: [str]) -> bool {
     for x in list { if x == name { return true } }

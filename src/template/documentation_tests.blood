@@ -13,12 +13,15 @@ priv fn file_of(b: pages.CodeBlock) -> str {
     ""
 }
 
+/// The settings with the words of the built-in templates in another language. They do not belong to the example site.
+priv const WORDS_FILE: str = "words.toml"
+
 /// The site that the page describes.
 priv fn example_site(blocks: [pages.CodeBlock]) -> pages.Site needs { std.sys.Fs, std.test.Asserts } fails { std.sys.IoError, std.NotFound } {
     let count: u64 = 0
     for b in blocks {
         let file = file_of(b)
-        if file.is_empty() || file.starts_with("templates/") { continue }
+        if file.is_empty() || file.starts_with("templates/") || file == WORDS_FILE { continue }
         std.sys.Fs.make_dir_all(std.path.parent("/s/$file") ?? "/")?
         std.sys.Fs.write("/s/$file", std.bytes.of_str(b.source))?
         count += 1
@@ -41,7 +44,7 @@ priv fn page_of_install(site: pages.Site) -> u64 {
 
 /// What the templates make of the page `guide/install.md`: the page, or the messages.
 priv fn installed(site: pages.Site, library: highlight.Library, own: [Source]) -> str {
-    let w = write_site(site, markdown.render_site(site, library).contents, own)
+    let w = write_site(site, markdown.render_site(site, library).contents, own, "/style.css")
     let .Some(all) = w.pages else { return listed(w.messages) }
     for i in 0..all.len() { if site.pages[i].file == "guide/install.md" { return "${listed(w.messages)}${all[i]}" } }
     "no such page"
@@ -82,6 +85,30 @@ test "each example in the documentation" {
             expect(text == blocks[i + 1].source, "gave ${std.text.fmt_quoted(text)}\n expected ${std.text.fmt_quoted(blocks[i + 1].source)}")
         }
     }
+}
+
+test "every word of the built-in templates is in the documentation, with its English form, and can be replaced" {
+    let page = ""
+    provide { std.sys.Host } { page = std.sys.Fs.read_text("docs/site/templates.md")? }
+    let settings = ""
+    for b in blocks_of(page) { if file_of(b) == WORDS_FILE { settings = b.source.clone() } }
+    // Every use of a word has the form `site.params.words.NAME | default("ENGLISH")`.
+    // One word is the title of a page, so `write_site` takes it.
+    let used: Vec<str> = ["not_found=${not_found_title([])}"]
+    for s in built_in_templates() {
+        let parts = s.text.split("site.params.words.")
+        for i in 1..parts.len() {
+            let word = parts[i].split("\")")[0].replace(" | default(\"", "=")
+            if !used.contains(word) { used.push(word) }
+        }
+    }
+    let described_: Vec<str> = []
+    for cells in rows(page, "### Words") { let name = code_in(cells[1]); if !name.is_empty() { described_.push("$name=${code_in(cells[2])}") } }
+    used.sort()
+    described_.sort()
+    assert used == described_ && used.len() == 5
+    let html = page_of_site([("bloodbinder.toml", settings), ("index.md", "# A"), ("b.md", "---\nupdated: 2026-12-31\n---\n# B\n## C")], "b.md")?
+    for word in ["lang=\"hu\"", ">Navigáció<", ">Tartalom<", ">Ugrás a szövegre<", ">Frissítve <"] { expect(html.contains(word), "$word is not in $html") }
 }
 
 /// The cells of the rows of each table below the heading `title`, up to the next heading. `\|` stands for `|` in a cell.
@@ -127,7 +154,7 @@ test "every entry of the data is in the documentation, and nothing else" {
     provide { std.sys.MemFs } {
         let site = example_site(blocks_of(page))?
         let contents = markdown.render_site(site, highlight.Library.load([])).contents
-        let shared = shared_data(site, contents)
+        let shared = shared_data(site, contents, "/style.css")
         shared[1].push(entry("content", .Nothing))
         let code: Vec<Entry> = []
         let lines_ = Value.Nothing

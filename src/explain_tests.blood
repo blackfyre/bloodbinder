@@ -34,7 +34,7 @@ test "a name with control characters stays one line" {
 test "no template, and content with a mistake" {
     provide { std.sys.MemFs } {
         assert explained([("a.md", "---\ntemplate: x.html\n---\n")], "a.md")? ==
-            "a.md\naddress: /a/\ntemplate: none\nlooked for x.html, which the front matter names in line 2:\n  1. templates/x.html: not there\n  2. built-in/x.html: not there\na.md:2: error: `template` is \"x.html\", but there is no file templates/x.html and no built-in template of this name; the nearest known name is `base.html`\n"
+            "a.md\naddress: /a/\ntemplate: none\nlooked for x.html, which the front matter names in line 2:\n  1. templates/x.html: not there\n  2. built-in/x.html: not there\na.md:2: error: `template` is \"x.html\", but there is no file templates/x.html and no built-in template of this name; the nearest known name is `404.html`\n"
         assert explained([("a.md", "---\nweight: x\n---\n")], "a.md")? == "a.md:2: error: `weight` is the text \"x\"; expected a whole number\n"
     }
 }

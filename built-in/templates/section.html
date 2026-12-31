@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block main %}{% if not page.title_in_content %}<h1>{{ page.title }}</h1>
+{% endif %}{{ page.content }}{% if page.sections or page.pages %}<ul class="list">
+{% for item in page.sections %}<li><a href="{{ item.url }}">{{ item.title }}</a>{% if item.description %}<p>{{ item.description }}</p>{% endif %}</li>
+{% endfor %}{% for item in page.pages %}<li><a href="{{ item.url }}">{{ item.title }}</a>
+{%- if item.date %} <time datetime="{{ item.date }}">{{ item.date | date("%Y-%m-%d") }}</time>{% endif %}
+{%- if item.description %}<p>{{ item.description }}</p>{% endif %}</li>
+{% endfor %}</ul>
+{% endif %}{% endblock %}

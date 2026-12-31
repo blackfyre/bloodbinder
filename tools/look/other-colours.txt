@@ -1,0 +1,6 @@
+# A theme with a dark background in the light scheme too, and without `marked`.
+background  #002b36  #000000
+text        #eee8d5  #ffffff
+comment     #93a1a1  #b0b0b0
+keyword     #b5bd00  #ffd700
+string      #2fc4b8  #7fffd4

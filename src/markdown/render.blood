@@ -71,6 +71,8 @@ priv struct State {
     priv after_alert: bool,
     /// The text `[ ]` or `[x]` at the start of a footnote, until its paragraph comes.
     priv box: str,
+    /// The box of an entry in a list of tasks, until its paragraph comes. Both are in one label, so that the box has a name.
+    priv task: str,
     /// The visible text without markup, while a heading is read.
     priv plain: str,
     /// `script` or `style` while its content is skipped.
@@ -87,7 +89,7 @@ priv fn state(p: Prepared, file: str, first_line: u64, options: Options) -> Stat
         p: p.clone(), file: file.clone(), raw_html: options.raw_html, heading_ids: options.heading_ids, starts, first_line,
         out: [std.bytes.Bytes.new()], open: [], last: [.None], slots: [], headings: [], codes: [], code_slots: [], references: [], notes: [],
         note_of: Map.new<str, u64>(), note_at: Map.new<u64, u64>(), cursor: Cursor { text: "", at: 0, line: 0, last_break: 0 }, targets: [], in_link: 0, in_image: 0,
-        waiting: [], image: .None, box: "", alone: .None, links: [], raw_ids: [], after_alert: false, plain: "", skipping: "", html_line: 0, messages: [],
+        waiting: [], image: .None, box: "", task: "", alone: .None, links: [], raw_ids: [], after_alert: false, plain: "", skipping: "", html_line: 0, messages: [],
     }
     for i in 0..p.notes.len() {
         let n = p.notes[i]
@@ -218,8 +220,11 @@ priv fn write_blocks(mut s: State, batch: md.Batch, mut inlines: md.Inlines) {
                     bytes = bytes[end + 1..]
                     first += 1
                 }
+                let task = std.mem.take(mut s.task)
                 if md.is_tight_para(batch.events, i) && !in_note {
+                    if !task.is_empty() { put(mut s, "<label>$task") }
                     write_inline(mut s, bytes, first, false, mut inlines)
+                    if !task.is_empty() { put(mut s, "</label>") }
                     // Such a paragraph has no element of its own; the item takes its attributes.
                     if s.alone is .Some(image) { set_last(mut s, .Some(image)) } else if s.open[s.open.len() - 1] is .Item { slot } { set_last(mut s, .Some(slot)) }
                     continue
@@ -227,6 +232,7 @@ priv fn write_blocks(mut s: State, batch: md.Batch, mut inlines: md.Inlines) {
                 s.out.push(std.bytes.Bytes.new())
                 write_inline(mut s, bytes, first, false, mut inlines)
                 let html = string((s.out.pop() ?? std.bytes.Bytes.new()).view_of())
+                if !task.is_empty() { html = "<label>$task$html</label>" }
                 new_line(mut s)
                 if s.box.is_empty() && s.alone is .Some(image) {
                     put(mut s, "$html\n")
@@ -309,7 +315,8 @@ priv fn write_item(mut s: State, kind: md.ListKind, first: bool, task: md.TaskSt
     let slot = new_slot(mut s, .Paragraph, line)
     put(mut s, "<li")
     put_place(mut s, "A", slot)
-    put(mut s, match task { .None => ">", .Unchecked => "><input type=\"checkbox\" disabled> ", .Checked => "><input type=\"checkbox\" disabled checked> " })
+    put(mut s, ">")
+    s.task = match task { .None => "", .Unchecked => "<input type=\"checkbox\" disabled> ", .Checked => "<input type=\"checkbox\" disabled checked> " }
     if !(task is .None) { s.slots[slot].classes.push("task") }
     go_in(mut s, .Item { slot })
 }
@@ -400,7 +407,8 @@ priv fn write_table(mut s: State, batch: md.Batch, text: md.Span, layout: md.Tab
     let slot = new_slot(mut s, .Table, first)
     let columns = batch.columns[layout.start..layout.end]
     new_line(mut s)
-    put(mut s, "<table")
+    // The element around it scrolls a wide table, also with the keyboard. A table that scrolls by itself is no table for some screen readers.
+    put(mut s, "<div class=\"table\" tabindex=\"0\"><table")
     put_place(mut s, "A", slot)
     put(mut s, ">\n<thead>\n<tr>\n")
     for c in columns { write_cell(mut s, "th", c.align, c.cell.slice(table), first, mut inlines) }
@@ -420,7 +428,7 @@ priv fn write_table(mut s: State, batch: md.Batch, text: md.Span, layout: md.Tab
         at = end + 1
         line += 1
     }
-    put(mut s, if layout.body < table.len() { "</tbody>\n</table>\n" } else { "</table>\n" })
+    put(mut s, if layout.body < table.len() { "</tbody>\n</table></div>\n" } else { "</table></div>\n" })
     set_last(mut s, .Some(slot))
 }
 

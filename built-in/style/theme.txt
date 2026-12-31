@@ -1,0 +1,15 @@
+# class     light    dark
+background  #f6f7f9  #1b1e24
+marked      #fdf0c4  #3a3520
+text        #1f2328  #e2e5ea
+comment     #59636e  #a3acb8
+keyword     #a0111f  #ff9a92
+string      #0a3069  #a5d6ff
+number      #0550ae  #85c5ff
+type        #7a3e00  #ffbd86
+function    #6639ba  #d9b3ff
+property    #116329  #82e08d
+variable    #1f2328  #e2e5ea
+operator    #59636e  #b9c2cd
+inserted    #116329  #82e08d
+deleted     #a0111f  #ff9a92
