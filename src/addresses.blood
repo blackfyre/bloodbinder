@@ -4,10 +4,44 @@ namespace bloodbinder
 /// Git keeps a repository here when the output folder is a checkout of the branch that is published. It is no part of a site.
 pub const REPOSITORY: str = ".git"
 
-/// Whether a file at this address would be in that repository. Some disks take capitals for small letters.
-pub fn is_in_repository(address: str) -> bool {
-    let small = std.text.ascii_lower_str(address)
-    small == "/$REPOSITORY" || small.starts_with("/$REPOSITORY/")
+/// Where an address or a path leads into such a repository, at any depth, in the words of a message after "is in". Nothing when it does not.
+pub fn repository_in(path: str) -> Option<str> {
+    // A backslash stands between folders on some systems.
+    for part in path.replace("\\", "/").split("/") {
+        if std.text.ascii_lower_str(part) == REPOSITORY { return .Some("$REPOSITORY, where Git keeps its own files") }
+        if is_repository(part) { return .Some("${shown(part)}, which some disks take for $REPOSITORY, where Git keeps its own files") }
+    }
+    .None
+}
+
+/// The same for the output folder. `.git` can be a link to the place where Git keeps the repository, so the path as it is written counts beside the `real` one.
+pub fn repository_holding(real: str, written: str) -> Option<str> {
+    if repository_in(real) is .Some(what) { return .Some(what.clone()) }
+    repository_in(std.path.normalize(written))
+}
+
+/// Whether a disk could take `name` for `.git`. Some do not tell capitals apart, some leave out characters that nobody sees, and Windows leaves out dots and
+/// spaces at the end, reads what follows a colon as a part of the file, and also gives a file a short name such as `GIT~1`.
+priv fn is_repository(name: str) -> bool {
+    let small = ""
+    for c in name.chars() {
+        let code: u32 = c
+        if code == ':' { break }
+        if !is_ignorable(code) { small.push_scalar(code) }
+    }
+    small = std.text.ascii_lower_str(small)
+    while small.ends_with(".") || small.ends_with(" ") { small = small[0..small.len() - 1].clone() }
+    if small == REPOSITORY { return true }
+    if !small.starts_with("git~") || small.len() == 4 { return false }
+    for b in std.bytes.of_str(small[4..]) { if b < '0' || b > '9' { return false } }
+    true
+}
+
+/// The characters that Unicode calls "default ignorable". Disks that ignore capitals, such as those of macOS and ext4 with `casefold`, leave out some or all of them.
+priv fn is_ignorable(c: u32) -> bool {
+    c == 0xAD || c == 0x34F || c == 0x61C || c == 0x115F || c == 0x1160 || c == 0x17B4 || c == 0x17B5 || (c >= 0x180B && c <= 0x180F) || (c >= 0x200B && c <= 0x200F)
+        || (c >= 0x202A && c <= 0x202E) || (c >= 0x2060 && c <= 0x206F) || c == 0x3164 || (c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF || c == 0xFFA0 || (c >= 0xFFF0 && c <= 0xFFF8)
+        || (c >= 0x1BCA0 && c <= 0x1BCA3) || (c >= 0x1D173 && c <= 0x1D17A) || (c >= 0xE0000 && c <= 0xE0FFF)
 }
 
 /// The schemes that cannot run a script. An address without a scheme is inside the site or on the same kind of connection.

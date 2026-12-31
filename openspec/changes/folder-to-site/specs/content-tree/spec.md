@@ -195,6 +195,17 @@ The build SHALL NOT read or publish a file outside the source folder, including 
 - **WHEN** the source holds a symbolic link to a file outside the folder
 - **THEN** the build fails and names the link
 
+### Requirement: Links do not multiply without end
+The build SHALL fail when more than 250,000 files and folders are read behind symbolic links to folders. Each of them counts once for each way of links that leads to it, also when its name begins with a dot. Files and folders that are not behind a link have no such limit.
+
+#### Scenario: Links that double
+- **WHEN** each of the folders `d0` to `d29` holds two links to the next folder
+- **THEN** the build ends with an error that names the link at which the limit was reached, the limit and the folder that was read most often, and no file has changed
+
+#### Scenario: One folder for many pages
+- **WHEN** 200 page folders each hold a link to one folder with 20 files
+- **THEN** each page has these files, and no message is given
+
 ### Requirement: Links do not publish what is left out
 A symbolic link SHALL be judged by its target as well as by its own name. A link to a file or folder that is left out because of a name in its path SHALL be an error that names the link and the target. So SHALL a link into the output folder or into a folder that an earlier build wrote to. Links from the settings, the theme file and the folders `templates`, `grammars` and `extensions` to each other SHALL be possible, because nothing in them is published.
 

@@ -35,6 +35,10 @@ The output SHALL go to `public` inside the source folder unless `--out` or the c
   or when the source or home folder is mounted from inside the output folder and the build would write into it
 - **THEN** the build changes nothing, names the folder and says why it is refused, and the exit code is 1
 
+#### Scenario: Repository as output folder
+- **WHEN** `--out` or the setting `output` names a folder `.git` or a folder in one, in capitals or not, also through a link, or `.git` is itself a link to another folder
+- **THEN** the build changes nothing, names the folder and says why it is refused, and the exit code is 1
+
 ### Requirement: Only own files are changed
 The command SHALL overwrite or remove an output file only when an earlier build of the same source folder wrote it, it still has the content that this build
 gave it, and the present build has other content for it or none. Every other file in the output folder is foreign and SHALL keep its place and its content. The
@@ -55,6 +59,15 @@ command SHALL write no file through a link inside the output folder.
 #### Scenario: Address in the repository
 - **WHEN** a page has the address `/.git/hooks/`, or one in a folder `.git` anywhere else, in capitals or not
 - **THEN** the build fails and names the address, and no file has changed
+
+#### Scenario: Copied file in a repository
+- **WHEN** a page folder `sub/p` has `slug: .git` and holds the file `pre-commit`
+- **THEN** the build fails and names the address `/sub/.git/`, and no file has changed
+
+#### Scenario: Other spellings of the repository
+- **WHEN** a part of an address is one that some disk takes for `.git`: with dots or spaces at its end, with a colon and more after it, with characters that Unicode calls
+  default ignorable, such as U+200C, between backslashes, or a short name such as `git~1`
+- **THEN** the build fails on every disk and names the address and that part, and no file has changed
 
 #### Scenario: Foreign file where a page belongs
 - **WHEN** a foreign file with other content, a link or a foreign folder is where the build has to write a file

@@ -153,6 +153,70 @@ test "no address leads into the repository in the output folder" {
     }
 }
 
+test "no page and no copied file gets an address in a repository deeper in the site" {
+    let cases: [(Vec<(str, str)>, str); 7] = [
+        ([("/s/a.md", "---\nurl: /sub/.git/hooks/\n---\n")], "a.md:2: error: the address \"/sub/.git/hooks/\" is in .git, where Git keeps its own files; expected another address\n"),
+        ([("/s/sub/a.md", "---\nslug: .Git\n---\n")], "sub/a.md:2: error: the address \"/sub/.git/\" is in .git, where Git keeps its own files; expected another address\n"),
+        ([("/s/sub/_index.md", "---\nslug: .git\n---\n"), ("/s/sub/hooks.md", "")], "sub/_index.md:2: error: the address \"/.git/\" is in .git, where Git keeps its own files; expected another address\n"),
+        ([("/s/sub/p/index.md", "---\nslug: .git\n---\n"), ("/s/sub/p/pre-commit", "x")], "sub/p/index.md:2: error: the address \"/sub/.git/\" is in .git, where Git keeps its own files; expected another address\n"),
+        ([("/s/sub/GIT~1.md", "")], "sub/GIT~1.md: error: the address \"/sub/git~1/\" is in git~1, which some disks take for .git, where Git keeps its own files; expected another address\n"),
+        ([("/s/a.md", ""), ("/s/sub/git~1/config", "x")], "sub/git~1/config: error: the address /sub/git~1/config is in git~1, which some disks take for .git, where Git keeps its own files; expected another address\n"),
+        ([("/s/p/index.md", ""), ("/s/p/git~1/config", "x")], "p/git~1/config: error: the address /p/git~1/config is in git~1, which some disks take for .git, where Git keeps its own files; expected another address\n"),
+    ]
+    for (files, message) in cases {
+        provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+            put(files)?
+            put([("/s/public/sub/.git/config", "x")])?
+            let r = ran(["build", "/s"])?
+            expect(r.code == 1 && r.errors.starts_with(message), "$message gave ${r.errors}")
+            assert paths("/s/public") == ["sub/.git/config"]
+        }
+    }
+    // The path of the base address is only in links. It makes no folder.
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", "")])?
+        assert ran(["build", "/s", "--base-url", "https://example.org/.git/"])?.code == 0 && paths("/s/public")[0..3].to_vec() == ["404.html", "a/index.html", "index.html"]
+    }
+}
+
+test "a repository cannot be the output folder, in an option or in the settings" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", ""), ("/r/.git/config", "x")])?
+        let r = ran(["build", "/s", "--out", "/r/.git"])?
+        assert r.code == 1 && r.errors.starts_with("error: the output folder /r/.git is in .git, where Git keeps its own files; expected a folder for the site alone\n")
+        put([("/s/bloodbinder.toml", "title = 'T'\noutput = '../r/.git/site'")])?
+        let other = ran(["build", "/s"])?
+        assert other.code == 1 && other.errors.starts_with("bloodbinder.toml:2: error: the output folder ") && other.errors.contains("is in .git, where Git keeps its own files")
+        assert paths("/r") == [".git/config"]
+        // The option takes precedence.
+        assert ran(["build", "/s", "--out", "/r/site"])?.code == 0
+    }
+}
+
+test "control characters that HTML does not allow never reach a page" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([
+            ("/s/bloodbinder.toml", "title = \"S\\u0000\\u0001\\u0085\"\ndescription = \"D\\u007F\"\n[params]\nx = \"P\\u001B\""),
+            ("/s/index.md", "---\ntitle: \"a\\0b\\x0B\\x9F\"\ndescription: \"d\\x08\"\nparams: {y: \"q\\x02\"}\n---\nText\u{1}\0 [l](<n\u{2}/x\u{3}.md>) `c\u{1B}`\n\n~~~\nk\u{1B}\u{C}m\n~~~\n"),
+            ("/s/n\u{2}/x\u{3}.md", ""), ("/s/n\u{2}/f\u{4}.txt", ""),
+            ("/s/templates/footer.html", "{{ site.params.x }}{{ page.params.y | default(\"\") | raw }}\u{5}{% for f in site.files %}{{ f.name }}{% endfor %}<script>let a = {{ site.title | json }}</script>\u{A0}é"),
+        ])?
+        let r = ran(["build", "/s", "--strict"])?
+        assert r.code == 0 && r.errors == ""
+        for path in paths("/s/public") {
+            if !path.ends_with(".html") { continue }
+            let html = std.sys.Fs.read_text("/s/public/$path")?
+            for c in html.chars() {
+                let code: u32 = c
+                expect(!(code < 32 && code != 9 && code != 10 && code != 12 && code != 13) && !(code >= 127 && code < 160), "$path has U+${std.text.fmt_hex_u64(code.to_u64(), 4)}")
+            }
+            assert html.contains("P\u{FFFD}") && html.contains("f\u{FFFD}.txt") && html.contains("\u{A0}é")
+        }
+        let home = std.sys.Fs.read_text("/s/public/index.html")?
+        assert home.contains("a\u{FFFD}b\u{FFFD}\u{FFFD}") && home.contains("q\u{FFFD}\u{FFFD}f") && home.contains("k\u{FFFD}\u{C}m") && home.contains("href=\"/n%02/x%03/\"")
+    }
+}
+
 test "the files .nojekyll and .well-known are published and stay ours, also in a strict build" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
         put([("/s/a.md", "[c](/.well-known/security.txt)"), ("/s/.nojekyll", ""), ("/s/.well-known/security.txt", "Contact: x"), ("/s/.env", "secret")])?

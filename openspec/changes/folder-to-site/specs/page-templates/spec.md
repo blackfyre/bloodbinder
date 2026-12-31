@@ -33,6 +33,17 @@ A value SHALL be escaped for HTML unless the template marks it as raw. Rendered 
 - **WHEN** a title is `Tom & <Jerry>`
 - **THEN** `{{ page.title }}` writes `Tom &amp; &lt;Jerry&gt;`
 
+### Requirement: Control characters
+No page SHALL hold a control character that HTML does not allow: one from U+0000 to U+001F other than tab, line feed, form feed and carriage return, or one from U+007F to U+009F. U+FFFD SHALL stand in its place, wherever the character comes from: page text, code, front matter, settings, the name of a file or a template.
+
+#### Scenario: Zero byte in a title
+- **WHEN** the front matter has `title: "a\0b"`
+- **THEN** the page shows `a`, U+FFFD and `b`, and has no zero byte
+
+#### Scenario: Escape character in the name of a file
+- **WHEN** a template writes the name of a file that holds U+001B
+- **THEN** the page has U+FFFD in its place, and a link to the file still leads to it
+
 ### Requirement: Places where HTML escaping is not enough
 A value in an attribute without quotes, or inside a script or style element without the filter `json` or `raw`, SHALL fail the build. So SHALL a value elsewhere inside a tag, in an attribute for events without `json` or `raw`, and in `srcdoc` unless it is finished HTML or marked with `raw`.
 
