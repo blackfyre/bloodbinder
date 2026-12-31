@@ -1,0 +1,216 @@
+/// The scenarios of the specification `code-highlighting` that need a page, on folders in memory with the grammars that are shipped.
+namespace markdown
+
+/// The grammars in `packages/grammars`.
+priv fn shipped() -> Vec<highlight.Source> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let out: Vec<highlight.Source> = []
+    for folder in ["chroma", "own"] {
+        for entry in std.sys.Fs.list("packages/grammars/$folder")? {
+            if entry.name.ends_with(".xml") { out.push(highlight.Source { file: "$folder/${entry.name}", text: std.sys.Fs.read_text("packages/grammars/$folder/${entry.name}")? }) }
+        }
+    }
+    out.sort_by { (a: highlight.Source, b: highlight.Source) -> Ordering => a.file.cmp(b.file) }
+    assert out.len() == 241
+    out
+}
+
+/// A grammar that gives every word `kind`.
+priv fn words(name: str, alias: str, kind: str) -> str {
+    "<lexer>\n<config><name>$name</name><alias>$alias</alias></config>\n<rules><state name=\"root\">\n<rule pattern=\"\\w+\"><token type=\"$kind\"/></rule>\n<rule pattern=\"\\W+\"><token type=\"Text\"/></rule>\n</state></rules></lexer>"
+}
+
+/// A grammar with one state that holds `rules`, the first of them in line 4.
+priv fn with_rules(rules: str) -> str { "<lexer>\n<config><name>Odd</name></config>\n<rules><state name=\"root\">\n$rules\n</state></rules></lexer>" }
+
+/// A shipped grammar that is small enough for each test.
+priv fn go_words() -> highlight.Source { highlight.Source { file: "chroma/go.xml", text: words("Go", "golang", "Name") } }
+
+/// The page `notes.md` with `body` in a site with `files`.
+priv fn notes_with(body: str, files: [(str, str)]) -> str {
+    let all: Vec<(str, str)> = [("notes.md", body.clone())]
+    for f in files { all.push(f.clone()) }
+    let out = ""
+    provide { std.sys.MemFs } { out = in_site_with(all, "notes.md", [go_words()]) ?? "FAILED" }
+    out
+}
+
+/// The lines of the only code block, with a class in front of each token that has one, and the messages.
+priv fn tokens_in(html: str) -> str {
+    html.replace("<span class=\"tok-", "[").replace("<span class=\"line\">", "").replace("\">", ":").replace("</span>", "]")
+}
+
+test "an unknown language gives lines, and a warning with file, line and similar names" {
+    let grammars: Vec<highlight.Source> = []
+    provide { std.sys.Host } { grammars = shipped()? }
+    provide { std.sys.MemFs } {
+        let page = "# Notes\n\n${"text\n".repeat(9)}```dbmll\na < b\n\nc\n```\n\n```go\na\n\nc\n```\n"
+        let html = in_site_with([("notes.md", page)], "notes.md", grammars)?
+        assert html.contains("<code class=\"language-dbmll\"><span class=\"line\">a &lt; b\n</span><span class=\"line\">\n</span><span class=\"line\">c\n</span></code>")
+        assert html.count("<span class=\"line\">") == 6
+        assert html.ends_with("</div>\nnotes.md:12: warning: there is no grammar for the language `dbmll`, so this code has no colours; expected a known language such as `dbml`, or `text` for code without colours. A file in the folder `grammars` adds a language\n")
+    }
+}
+
+test "similar names are few, can be written behind a fence, and are left out when there are none" {
+    let grammars: Vec<highlight.Source> = []
+    provide { std.sys.Host } { grammars = shipped()? }
+    let library = highlight.Library.load(grammars)
+    let cases: Vec<(str, str)> = [("pyhton", "python"), ("PYTHN", "python"), ("javascrpt", "javascript"), ("dokcerfile", "dockerfile"), ("plain-words-nobody-knows", "")]
+    for (wrong, right) in cases {
+        let found = similar_languages(library, wrong)
+        assert found.len() <= 3 && (if right.is_empty() { found.is_empty() } else { found[0] == right })
+        for name in found { assert !name.contains(" ") && library.find(name) is .Some(_) }
+    }
+    assert similar_languages(library, "x".repeat(5000)).is_empty()
+}
+
+test "no language and text give no warning" {
+    let html = notes_with("```\na\n```\n\n```text\nb\n```\n\n    c\n", [])
+    assert !html.contains("warning") && html.count("<span class=\"line\">") == 3 && !html.contains("tok-")
+}
+
+test "tokens have the classes of the theme, and are joined where the class is the same" {
+    let html = notes_with("```recipe\nmix flour\n\nbake\n```\n", [("grammars/recipe.xml", words("recipe", "rcp", "Keyword"))])
+    assert html == "<div class=\"code\"><pre><code class=\"language-recipe\"><span class=\"line\"><span class=\"tok-keyword\">mix</span> <span class=\"tok-keyword\">flour</span>\n</span><span class=\"line\">\n</span><span class=\"line\"><span class=\"tok-keyword\">bake</span>\n</span></code></pre></div>\n"
+    let library = highlight.Library.load([highlight.Source { file: "c.xml", text: with_rules("<rule pattern=\"#[^\\n]*\\n\"><token type=\"CommentSingle\"/></rule><rule pattern=\"a\"><token type=\"KeywordType\"/></rule><rule pattern=\"b\"><token type=\"NameClass\"/></rule>") }])
+    let line = tokens_of(library.highlight("odd", "ab# c\n").lines[0])
+    assert ["${t.class}:${t.text}" for t in line] == ["tok-type:ab", "tok-comment:# c", ":\n"]
+}
+
+test "a block in a footnote and in a list has colours and a line for its warning" {
+    let html = notes_with("a[^1]\n\n[^1]: n\n\n    ```go\n    x\n    ```\n\n- b\n\n  ```nosuch\n  y\n  ```\n", [])
+    assert html.contains("<span class=\"tok-") == false && html.contains("notes.md:11: warning: there is no grammar for the language `nosuch`")
+    let coloured = notes_with("a[^1]\n\n[^1]: n\n\n    ```rcp\n    x\n    ```\n", [("grammars/recipe.xml", words("recipe", "rcp", "Keyword"))])
+    assert coloured.contains("<li id=\"fn:1\">") && coloured.contains("<span class=\"tok-keyword\">x</span>")
+}
+
+test "a grammar of the site takes the place of the shipped one, in capitals or not" {
+    let body = "```go\nx\n```\n\n```Go\nx\n```\n"
+    assert !notes_with(body, []).contains("tok-")
+    for name in ["Go", "go", "GO"] {
+        let html = notes_with(body, [("grammars/deep/go.XML", words(name, "own", "Keyword")), ("grammars/README.md", "# none")])
+        assert html.count("<span class=\"tok-keyword\">x</span>") == 2 && !html.contains("notes.md:") && !html.contains("grammars/")
+    }
+}
+
+test "a name that leads to another grammar gives a warning" {
+    let html = notes_with("```go\nx\n```\n", [("grammars/a.xml", words("Mine", "go", "Keyword")), ("grammars/b.xml", words("text", "plain", "Keyword"))])
+    assert !html.contains("tok-")
+    assert html.contains("grammars/a.xml: warning: `go` leads to the grammar `Go` and not to this one; ")
+    assert html.contains("grammars/b.xml: warning: `text` always means code without colours, ")
+    let twice = notes_with("x\n", [("grammars/a.xml", words("Mine", "m", "Keyword")), ("grammars/b.xml", words("mine", "m", "Keyword"))])
+    assert twice.contains("grammars/a.xml: warning: another file in this folder has a grammar with the same name") && twice.count("warning") == 1
+}
+
+test "a faulty grammar is an error with file, line and reason" {
+    let cases: Vec<(str, str)> = [
+        (with_rules("<rule pattern=\"(\"><token type=\"Name\"/></rule>"), "grammars/odd.xml:4: error: this grammar cannot be used: the regular expression is refused: "),
+        (with_rules("\n<rule pattern=\"a\"><push state=\"b\"/></rule>"), "grammars/odd.xml:5: error: this grammar cannot be used: enters the state 'b', which does not exist\n"),
+        (with_rules("<rule pattern=\"a\">"), "grammars/odd.xml:5: error: this grammar cannot be used: "),
+        ("no grammar", "grammars/odd.xml:1: error: this grammar cannot be used: "),
+    ]
+    for (text, expected) in cases {
+        let found = notes_with("x\n", [("grammars/odd.xml", text.clone())])
+        assert found.contains(expected) && found.count("error") == 1
+    }
+}
+
+test "a grammar that leaves out what a shipped one uses is an error that names both" {
+    let user = highlight.Source { file: "chroma/user.xml", text: "<lexer><config><name>User</name></config>\n<rules><import lexer=\"Go\"/>\n<state name=\"a\"><rule><include state=\"root\"/></rule></state><state name=\"b\"><rule><include state=\"extra\"/></rule></state></rules></lexer>" }
+    let go = highlight.Source { file: "chroma/go.xml", text: words("Go", "golang", "Name").replace("</rules>", "<state name=\"extra\"/></rules>") }
+    provide { std.sys.MemFs } { assert in_site_with([("a.md", "x")], "a.md", [go.clone(), user.clone()])? == "<p>x</p>\n" }
+    provide { std.sys.MemFs } {
+        let found = in_site_with([("a.md", "x"), ("grammars/go.xml", words("go", "golang", "Name"))], "a.md", [go.clone(), user.clone()])?
+        assert found.contains("grammars: error: the shipped grammar chroma/user.xml does not work with the grammars in this folder: line 3: includes the state 'extra', which does not exist; ")
+    }
+    provide { std.sys.MemFs } {
+        // What follows from the site's own error is not reported again.
+        let found = in_site_with([("a.md", "x"), ("grammars/go.xml", words("go", "golang", "Nam"))], "a.md", [go, user])?
+        assert found.count("error") == 1 && found.contains("grammars/go.xml:4: error: this grammar cannot be used: unknown token type 'Nam'")
+    }
+}
+
+test "a grammar that never moves forward ends, keeps the text and gives a warning" {
+    let html = notes_with("x\n\n```odd\nab\ncd\n```\n", [("grammars/odd.xml", with_rules("<rule pattern=\"\"><token type=\"Name\"/></rule>"))])
+    assert words_in(html[0..html.find("notes.md:")?].clone()) == "x\nab\ncd\n\n"
+    assert html.contains("notes.md:3: warning: the grammar 'Odd' (grammars/odd.xml:4) does not move forward in this text; ")
+}
+
+test "an expression that uses up its limit gives plain text and a warning" {
+    let code = "ab${"a".repeat(60)}!"
+    let html = notes_with("```odd\n$code\n```\n", [("grammars/odd.xml", with_rules("<rule pattern=\"ab\"><token type=\"Keyword\"/></rule>\n<rule pattern=\"(a+)+(?=b)\\1?$\"><token type=\"Name\"/></rule>\n<rule pattern=\".\"><token type=\"Name\"/></rule>"))])
+    assert html.contains("<span class=\"line\">$code\n</span>") && !html.contains("tok-")
+    assert html.contains("notes.md:1: warning: the grammar 'Odd' (grammars/odd.xml:5) has a regular expression that takes too long on this text, so this code has no colours; ")
+}
+
+/// The lines of the only block that are marked, and the messages.
+priv fn marks(attributes: str, code: str) -> str {
+    let r = render("```x $attributes\n$code```\n", "p.md", 7, Options { })
+    let out = ""
+    for part in r.content.parts { if part is .Code { block } { out = std.text.join(["$n" for n in block.marks], " ") } }
+    for m in r.messages { out.push("|${m.line}: ${m.text.split("; ")[0]}") }
+    out
+}
+
+test "marked lines" {
+    let five = "a\nb\nc\nd\ne\n"
+    let cases: Vec<(str, str)> = [
+        ("{mark=\"2,4-5\"}", "2 4 5"), ("{mark=2}", "2"), ("{mark=\" 4 - 5 , 1,4 \"}", "1 4 5"), ("{mark=\"1-5\"}", "1 2 3 4 5"),
+        ("{mark=\"\"}", "|7: `mark` holds \"\", which names no line"), ("{mark=\"2,x,5-4,0,1-2-3,-1\"}", "2|7: `mark` holds \"x\", \"5-4\", \"0\", \"1-2-3\", \"-1\", which names no line"),
+        ("{mark=\"5-6,9\"}", "5|7: `mark` names 5-6, 9, but this code has 5 lines"), ("{mark=\"1-99999999999999999999999\"}", "1 2 3 4 5|7: `mark` names 1-99999999999999999999999, but this code has 5 lines"),
+    ]
+    for (attributes, expected) in cases { assert "$attributes ${marks(attributes, five)}" == "$attributes $expected" }
+    assert marks("{mark=1}", "") == "|7: `mark` names 1, but this code has no lines"
+    assert marks("{mark=2}", "a\n") == "|7: `mark` names 2, but this code has one line"
+    assert marks("", five) == ""
+}
+
+test "marked lines are bold without a style sheet and add no text" {
+    let html = notes_with("```rcp {file=\"a.txt\"}\na\nb\nc\n```\n{mark=\"2-3\"}\n", [("grammars/recipe.xml", words("recipe", "rcp", "Keyword"))])
+    assert html.contains("<span class=\"line\"><span class=\"tok-keyword\">a</span>\n</span><strong class=\"line marked\"><span class=\"tok-keyword\">b</span>\n</strong><strong class=\"line marked\"><span class=\"tok-keyword\">c</span>\n</strong></code>")
+    assert words_in(html) == "a.txta\nb\nc\n\n"
+}
+
+test "the theme of the settings" {
+    let good = "background #ffffff #16181d\ntext #1f2328 #e6e6e6\nkeyword #a0111f #ff8a80\n"
+    let settings = ("bloodbinder.toml", "theme = \"look/colours.txt\"")
+    provide { std.sys.MemFs } {
+        for f in [settings.clone(), ("index.md", "x"), ("look/colours.txt", good.clone())] {
+            std.sys.Fs.make_dir_all("/s/look")?
+            std.sys.Fs.write("/s/${f.0}", std.bytes.of_str(f.1))?
+        }
+        let .Some(site) = content.read("/s", content.Options { }).site else { assert false; return }
+        let c = colours.load("/s", site, [])
+        assert c.messages.is_empty() && c.theme is .Some(_)
+        if c.theme is .Some(t) { assert t.css().contains(".code .tok-keyword { color: #ff8a80 }") }
+    }
+    assert notes_with("x\n", [settings.clone(), ("look/colours.txt", "$good\ncomment #aaaaaa #9aa4b2\n")]).contains("look/colours.txt:5: error: 'comment' has a contrast of 2.32 to 1 in the light scheme (#aaaaaa on #ffffff); expected at least 4.5 to 1")
+    assert notes_with("x\n", [settings, ("look/colours.txt", "text #1f2328 #e6e6e6\n")]).contains("look/colours.txt: error: expected a line for 'background'")
+}
+
+/// A piece of valid code in each of the languages that the specification names as the least.
+priv const LEAST: [(str, str); 25] = [
+    ("bash", "for f in *.md; do echo \"$$f\"; done"), ("blade", "@if ($$n > 0)\n  <p>{{ $$n }}</p>\n@endif"), ("c", "int main(void) { return 0; }"), ("css", "a:hover { color: #fff; }"),
+    ("dbml", "Table users {\n  id bigint [pk] // key\n}"), ("diff", "--- a\n+++ b\n@@ -1 +1 @@\n-one\n+two"), ("dockerfile", "FROM debian:13\nRUN echo hello"), ("gcode", "; warm up\nG28\nG1 X10.5 Y-3 F1500"),
+    ("go", "package main\n\nfunc main() { println(\"hi\") }"), ("html", "<p class=\"a\">Hi &amp; bye</p>"), ("http", "GET /a HTTP/1.1\nHost: example.org\n"), ("ini", "[core]\nname = value"),
+    ("java", "class A { int n = 1; }"), ("javascript", "const n = `a$${1 + 1}`;"), ("json", "{\"a\": [1, true, null]}"), ("markdown", "# Title\n\nSome *words*."), ("php", "<?php\necho \"hi\";"),
+    ("python", "def f(n):\n    return n + 1"), ("rust", "fn main() { let n: u8 = 1; }"), ("scss", "$$c: #fff;\na { &:hover { color: $$c; } }"), ("sql", "SELECT name FROM users WHERE id = 1;"), ("toml", "[a]\nb = 1"),
+    ("typescript", "let n: number = 1;"), ("vue", "<template>\n  <p>{{ n }}</p>\n</template>"), ("yaml", "a: 1\nb:\n  - true"),
+]
+
+test "the 25 least languages on one page have colours and give no warning" {
+    let grammars: Vec<highlight.Source> = []
+    provide { std.sys.Host } { grammars = shipped()? }
+    let body = ""
+    for (language, code) in LEAST { body.push("```$language\n$code\n```\n\n") }
+    let html = ""
+    provide { std.sys.MemFs } { html = in_site_with([("notes.md", body)], "notes.md", grammars)? }
+    assert !html.contains("warning:") && !html.contains("error:")
+    let blocks = html.split("<div class=\"code\">")
+    assert blocks.len() == 26
+    for i in 0..25 {
+        let (language, code) = LEAST[i]
+        assert blocks[i + 1].starts_with("<pre><code class=\"language-$language\">") && blocks[i + 1].contains("<span class=\"tok-")
+        assert words_in(blocks[i + 1].clone()).trim() == code.trim()
+    }
+}

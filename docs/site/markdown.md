@@ -6,7 +6,8 @@ reason.
 
 > [!NOTE]
 > The command that builds a site does not exist yet. This page describes how the program reads a page's text, which is finished and tested. Each
-> example below is rendered by a test and has to give the HTML that is shown. Code is not coloured yet.
+> example below is rendered by a test and has to give the HTML that is shown. The style sheet that gives the classes of code their colours comes with
+> the built-in look, which does not exist yet.
 
 ## Tables, strikethrough, tasks and addresses
 
@@ -137,19 +138,47 @@ guide/example.md:2: warning: the attribute `onclick` is left out, because it cou
 
 ## Code
 
-The word behind the fence is the language. `file` shows a name above the code. Each line is an element of its own:
+The word behind the fence is the language. `file` shows a name above the code, and `mark` marks lines: single ones and ranges, counted from 1.
+Each line is an element of its own, whatever the language is:
 
 ````markdown
-```sh {file="cut.sh"}
-measure twice
-cut once
+```json {file="saw.json" mark="2"}
+{
+  "teeth": 24
+}
 ```
 ````
 
 ```html
-<div class="code"><p class="code-file">cut.sh</p><pre><code class="language-sh"><span class="line">measure twice
-</span><span class="line">cut once
+<div class="code"><p class="code-file">saw.json</p><pre><code class="language-json"><span class="line">{
+</span><strong class="line marked">  <span class="tok-keyword">&quot;teeth&quot;</span>: <span class="tok-number">24</span>
+</strong><span class="line">}
 </span></code></pre></div>
+```
+
+- **The language** can be the name of a grammar, one of its short names such as `js`, or the end of a file name such as `yml`. Capitals do not count.
+  [This page](https://github.com/blackfyre/bloodbinder/blob/main/packages/grammars/README.md) lists the languages that come with the program. A file in the
+  folder `grammars` [adds or replaces one](content.md#grammars).
+- **Without a language, or with `text`,** code has no colours.
+- **A marked line** is a `<strong>`, so it is bold also where colours cannot be seen. Copying takes only the code.
+- **A line in `mark` that does not exist** gives a warning, and so does anything that is no line. The other lines are marked.
+- **Code that a grammar cannot get through** within a fixed limit of work is shown without colours, with a warning that names the grammar. No text is lost.
+
+An unknown language gives a warning, and the code is shown without colours:
+
+````markdown
+```jsn
+24
+```
+````
+
+```html
+<div class="code"><pre><code class="language-jsn"><span class="line">24
+</span></code></pre></div>
+```
+
+```text
+guide/example.md:1: warning: there is no grammar for the language `jsn`, so this code has no colours; expected a known language such as `js`, `json`, `jsx`, or `text` for code without colours. A file in the folder `grammars` adds a language
 ```
 
 ## Footnotes
@@ -177,9 +206,10 @@ Measure twice.[^why]
 </section>
 ```
 
-A name can be any word or number without quotes, spaces and the signs ``[ ] { } < > | = \ ` ``, and its capitals do not count. A reference without a
-definition stays as it is written, with a warning. There is also a warning when a note is defined twice or never used. With any of these it is
-no footnote: CommonMark reads `[^two words]: text` as the definition of a link.
+A name can be any word or number without quotes, spaces and the signs ``[ ] { } < > | = \ ` ``. A name with any of these makes no footnote:
+CommonMark reads `[^two words]: text` as the definition of a link. Capitals in a name do not count.
+
+A reference without a definition stays as it is written, with a warning. There is also a warning when a note is defined twice or never used.
 
 ## Images
 

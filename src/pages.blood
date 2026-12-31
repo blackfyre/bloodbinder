@@ -115,7 +115,7 @@ pub struct Heading { pub level: u64, pub id: str, pub text: str, pub headings: V
 @derive(Eq, Show)
 pub struct Attribute { pub name: str, pub value: str }
 
-/// A piece of code with its class. The class is empty for plain text.
+/// A piece of code with its class in HTML, such as `tok-keyword`. The class is empty for text in the usual colour.
 pub struct Token { pub class: str, pub text: str }
 
 pub struct CodeBlock {
@@ -131,6 +131,8 @@ pub struct CodeBlock {
     pub source: str,
     /// Each line ends with its line break, if it has one. All tokens joined are `source`.
     pub lines: Vec<Vec<Token>>,
+    /// The numbers of the lines that `mark` names, in order and each once. The first line is 1.
+    pub marks: Vec<u64> = [],
     /// The line of the file at which the block starts.
     pub line: u64,
 }

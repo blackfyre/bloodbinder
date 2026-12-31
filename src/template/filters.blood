@@ -182,7 +182,7 @@ priv fn push_json_text(mut out: str, t: str) {
 
 /// An address with everything encoded that is not allowed in one, or that could end it in HTML or CSS. What is encoded already stays.
 priv fn address_of(t: str, mut warnings: Vec<str>) -> str {
-    if scheme_of(t) is .Some(s) && !contains_name(SCHEMES, s) {
+    if scheme_of(t) is .Some(s) && !contains_name(bloodbinder.SCHEMES, s) {
         warnings.push(refused_address(t, s))
         return NO_ADDRESS
     }

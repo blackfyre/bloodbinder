@@ -2,7 +2,10 @@
 namespace markdown
 
 /// What the page `file` becomes in a site with `files`, then all messages of the site.
-priv fn in_site(files: [(str, str)], file: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn in_site(files: [(str, str)], file: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { in_site_with(files, file, [])? }
+
+/// The same with the grammars in `shipped`, and with those and the theme of the site.
+priv fn in_site_with(files: [(str, str)], file: str, shipped: [highlight.Source]) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     for f in files {
         let path = "/s/${f.0}"
         std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
@@ -11,7 +14,9 @@ priv fn in_site(files: [(str, str)], file: str) -> str needs { std.sys.Fs } fail
     let r = content.read("/s", content.Options { })
     let out = ""
     if r.site is .Some(site) {
-        let texts = render_site(site)
+        let c = colours.load("/s", site, shipped)
+        for m in c.messages { out.push("${m.line_of_text()}\n") }
+        let texts = render_site(site, c.library)
         for i in 0..site.pages.len() { if site.pages[i].file == file { out.push(html_of(texts.contents[i])) } }
         for m in texts.messages { out.push("${m.line_of_text()}\n") }
     }

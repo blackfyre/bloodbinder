@@ -47,7 +47,7 @@ priv struct Grammar {
     priv state_ids: Map<str, u64>,
 }
 
-/// Loads grammars together, because one can take states from another. A later one replaces an earlier one with the same name.
+/// Loads grammars together, because one can take states from another. A later one replaces an earlier one with the same name, in capitals or not.
 pub fn Library.load(sources: [Source]) -> Library {
     let faults: Vec<BadGrammar> = []
     let raw: Vec<RawGrammar> = []
@@ -57,7 +57,7 @@ pub fn Library.load(sources: [Source]) -> Library {
             .Err(e) => faults.push(move e),
             .Ok(g) => {
                 let place: Option<u64> = .None
-                for j in 0..raw.len() { if raw[j].name == g.name { place = .Some(j) } }
+                for j in 0..raw.len() { if std.text.lower(raw[j].name) == std.text.lower(g.name) { place = .Some(j) } }
                 if place is .Some(j) { raw[j] = move g } else { raw.push(move g) }
             }
         }
@@ -111,6 +111,14 @@ pub fn Library.languages(lib: Library) -> Vec<str> {
     let out: Vec<str> = []
     for g in lib.grammars { out.push(g.name.clone()) }
     out
+}
+
+/// Where a grammar comes from and what it is called.
+pub struct Known { pub file: str, pub name: str, pub aliases: Vec<str> }
+
+/// The grammars that can be used, in the order in which they were loaded.
+pub fn Library.known(lib: Library) -> Vec<Known> {
+    [Known { file: g.file.clone(), name: g.name.clone(), aliases: g.aliases.clone() } for g in lib.grammars]
 }
 
 /// The name of the grammar for `language`: a name, a short name such as `js`, or the end of a file name such as `yml`.
@@ -175,7 +183,7 @@ priv fn merge(all: [RawGrammar], at: u64, mut count: u64, mut out: Vec<RawState>
             fail BadGrammar { file: g.file.clone(), line, why: "grammars import each other in a circle, or more than $MAX_IMPORTS times" }
         }
         let from: Option<u64> = .None
-        for j in 0..all.len() { if all[j].name == name || all[j].aliases.contains(name) { from = .Some(j) } }
+        for j in 0..all.len() { if std.text.lower(all[j].name) == std.text.lower(name) || all[j].aliases.contains(name) { from = .Some(j) } }
         let .Some(j) = from else { fail BadGrammar { file: g.file.clone(), line, why: "imports the grammar '$name', which is not there" } }
         merge(all, j, mut count, mut out)?
     }

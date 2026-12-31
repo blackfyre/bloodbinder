@@ -328,7 +328,7 @@ priv fn title_of(s: State, title: Option<[u8]>) -> str {
 
 priv fn warn_address(mut s: State, address: str, title: str, line: u64) {
     let what = if title.is_empty() { "is left out" } else { "is left out together with the title ${std.text.fmt_quoted(title)}" }
-    warn(mut s, line, "the address ${std.text.fmt_quoted(address)} $what, because its kind is not known to be safe; expected a path or an address with one of ${std.text.join(SCHEMES.to_vec(), ", ")}. A colon in the name of a file needs ./ before the name")
+    warn(mut s, line, "the address ${std.text.fmt_quoted(address)} $what, because its kind is not known to be safe; expected a path or an address with one of ${std.text.join(bloodbinder.SCHEMES.to_vec(), ", ")}. A colon in the name of a file needs ./ before the name")
 }
 
 /// Goes past words when only signs such as `*` and `[` stand between them and the last place that is known. What was written in another way is not
