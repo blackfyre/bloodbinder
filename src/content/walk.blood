@@ -11,6 +11,11 @@ priv struct Source {
 /// Folders of the source folder that are used and not published.
 priv const PARTS: [str; 3] = ["templates", "grammars", "extensions"]
 
+/// The only names with a dot at the start that are published, both directly in the source folder: a folder that has files for programs at addresses which standards
+/// name, and a file that tells some hosts to serve the site as it is.
+priv const PUBLIC_FOLDER: str = ".well-known"
+priv const PUBLIC_FILE: str = ".nojekyll"
+
 /// Deeper folders are refused, because a program has only so much room for the steps from folder to folder.
 priv const MAX_FOLDERS: u64 = 100
 
@@ -89,13 +94,24 @@ priv fn holds_parts(name: str) -> bool {
     false
 }
 
+/// The first name in `path` that starts with a dot and keeps the file or folder there from being published.
+priv fn hidden_name(path: str, is_folder: bool) -> Option<str> {
+    let parts = path.split("/")
+    for i in 0..parts.len() {
+        if !parts[i].starts_with(".") { continue }
+        let is_public = i == 0 && if parts.len() > 1 || is_folder { parts[0] == PUBLIC_FOLDER } else { parts[0] == PUBLIC_FILE }
+        if !is_public { return .Some(parts[i].clone()) }
+    }
+    .None
+}
+
 /// Why a link must not lead to `real`: what is left out because of its name would otherwise be published under the name of the link.
 priv fn why_left_out(source: Source, is_unpublished: bool, real: str, is_folder: bool) -> Option<str> {
     if !source.output_real.is_empty() && is_inside(real, source.output_real) { return .Some("into the output folder, which is never read as content") }
     for f in source.former { if is_inside(real, f) { return .Some("into a folder that an earlier build wrote to, which is never read as content") } }
     let target = inside(source, real)
     let parts = target.split("/")
-    for part in parts { if part.starts_with(".") { return .Some("which is not published because `${bloodbinder.shown(part)}` starts with a dot") } }
+    if hidden_name(target, is_folder) is .Some(name) { return .Some("which is not published because `${bloodbinder.shown(name)}` starts with a dot") }
     // Links among these publish nothing.
     if is_unpublished { return .None }
     if holds_parts(parts[0]) && (parts.len() > 1 || is_folder) { return .Some("which is not published because it belongs to the folder `${parts[0]}`") }
@@ -119,15 +135,18 @@ priv fn walk(source: Source, path: str, name: str, real: str, mut open: Vec<str>
     entries.sort_by { (a: std.sys.DirEntry, b: std.sys.DirEntry) -> Ordering => a.name.cmp(b.name) }
     open.push(real.clone())
     for entry in entries {
-        if entry.name.starts_with(".") { continue }
         let at = below(path, entry.name)
+        if hidden_name(at, true) is .Some(_) && hidden_name(at, false) is .Some(_) { continue }
         // Read before, by itself.
         if at == SETTINGS_FILE { continue }
         let is_link = entry.kind is .Symlink
         let target = look_at(source, at, entry.name, real, is_link) catch { Fault { text, .. } => { messages.push(error(at, 0, text)); continue } }
         match target {
             .Output => {},
-            .File(inner) => if inner == source.theme_real { } else if is_markdown(entry.name) { folder.markdown.push(move at) } else { folder.others.push(move at) },
+            .File(_) if hidden_name(at, false) is .Some(_) => {},
+            .Folder(_) if hidden_name(at, true) is .Some(_) => {},
+            // Programs ask for the files in this folder as they are, so nothing in it becomes a page.
+            .File(inner) => if inner == source.theme_real { } else if is_markdown(entry.name) && at.split("/")[0] != PUBLIC_FOLDER { folder.markdown.push(move at) } else { folder.others.push(move at) },
             .Folder(inner) => {
                 let circle = false
                 for o in open { if inner == o || (is_link && is_inside(o, inner)) { circle = true } }

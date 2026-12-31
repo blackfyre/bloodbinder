@@ -61,11 +61,13 @@ draft = true
 - **Any other folder that contains pages** is a section, also when the pages are deeper inside. `_index.md` gives its page a title and text.
   Without it, the title comes from the folder's name.
 - **Any other file** is copied to the same path, byte for byte. Its name keeps its capitals and spaces.
-- **Not published:** names that start with a dot, the output folder, and in the source folder itself `bloodbinder.toml` and the folders
+- **Not published:** names that start with a dot, with the two exceptions below, the output folder, and in the source folder itself `bloodbinder.toml` and the folders
   `templates`, `grammars` and `extensions`. The theme file that the settings name is not published either.
+- **`.well-known` and `.nojekyll`**, directly in the source folder, are published. The folder `.well-known` is where other programs look for files such as
+  `security.txt`. Everything in it is copied byte for byte, also Markdown files and drafts; only names in it that start with a dot are left out.
 - **Links in the file system** are followed when they lead to a file or folder inside the source folder that is published under its own name too. Any
   other link is an error, for example one from `notes.txt` to `.env`. The settings, the theme file, templates,
-  grammars and extensions can be links to each other, because they are not published. They cannot be links to a name with a dot or into an output folder.
+  grammars and extensions can be links to each other, because they are not published. They cannot be links to a name with a dot that is not published, or into an output folder.
 - **Folders** can be 100 levels deep.
 - **Two sources with one address are an error.** This includes `guide.md` beside a folder `guide` with pages: move the text into
   `guide/_index.md`. Markdown files whose names differ only in capitals, or in how the system stores accents, also give one address.
@@ -90,8 +92,7 @@ When a page, a template, a grammar or a setting has an error, the output folder 
 wrong with the site, and 2 when the command itself is.
 
 - **Only the files of earlier builds are changed or removed.** Every other file in the output folder stays as it is, and a warning names it. A file that has to be
-  published with the site, such as `CNAME`, belongs in the source folder: from there it is copied. This does not work for a name that begins with a dot,
-  such as `.nojekyll`, because such files are not published. In the output folder it stays, with a warning at each build.
+  published with the site, such as `CNAME` or `.nojekyll`, belongs in the source folder: from there it is copied.
 - **`.git` in the output folder** stays as it is too, without a warning, so that the folder can be a copy of the branch that you publish.
   A page cannot have an address in `.git`.
 - **The folder `.bloodbinder`** in the source folder has the list of the files that were written. Keep it, and do not publish it: without it, the next build takes

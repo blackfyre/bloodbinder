@@ -153,6 +153,23 @@ test "no address leads into the repository in the output folder" {
     }
 }
 
+test "the files .nojekyll and .well-known are published and stay ours, also in a strict build" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", "[c](/.well-known/security.txt)"), ("/s/.nojekyll", ""), ("/s/.well-known/security.txt", "Contact: x"), ("/s/.env", "secret")])?
+        assert ran(["build", "/s", "--strict"])?.code == 0
+        let found = paths("/s/public")
+        assert found[0..2].to_vec() == [".nojekyll", ".well-known/security.txt"] && !found.contains(".env") && std.sys.Fs.read_text("/s/public/.well-known/security.txt")? == "Contact: x"
+        let again = ran(["build", "/s", "--strict"])?
+        assert again.code == 0 && again.errors == "" && again.out.contains(" 0 files written, ")
+        std.sys.Fs.remove("/s/.nojekyll")?
+        assert ran(["build", "/s", "--strict"])?.out.ends_with(" 1 removed\n") && !std.sys.Fs.exists("/s/public/.nojekyll")?
+        // What is left out cannot be linked to.
+        put([("/s/a.md", "[c](/.env)")])?
+        let r = ran(["build", "/s"])?
+        assert r.code == 1 && r.errors.starts_with("a.md:1: error: the link to \"/.env\" leads nowhere: the site publishes nothing from .env")
+    }
+}
+
 test "a file with the address of the style sheet is named, and the last line says that nothing was written" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
         put([("/s/a.md", "# A")])?

@@ -168,9 +168,9 @@ priv fn check_theme(mut source: Source, mut c: Configured, mut messages: Vec<blo
             let holder = std.sys.Fs.resolve(on_disk(source, std.path.parent(path) ?? "")) ?? source.real.clone()
             source.theme_real = real
             source.theme_entry = std.path.join(holder, name)
-            // The walk does not come to names with a dot at the start, so a link there is judged here.
+            // The walk does not come to hidden names, so a link there is judged here.
             let is_link = try { std.sys.Fs.stat(source.theme_entry)?.kind is .Symlink } catch { std.sys.IoError { .. } => false }
-            if is_link && path.split("/").find_index({ part => part.starts_with(".") }) is .Some(_) {
+            if is_link && hidden_name(path, false) is .Some(_) {
                 let _ = look_at(source, path, name, holder, true) catch { Fault { text, .. } => { messages.push(error(path, 0, text)); return } }
             }
         }

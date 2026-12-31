@@ -778,3 +778,45 @@ test "on a real disk: a pipe is refused and not waited for" {
         }
     }
 }
+
+test "of the names with a dot, .well-known and .nojekyll in the source folder itself are published" {
+    provide { std.sys.MemFs } {
+        let r = site_of([("a.md", "# A"), (".nojekyll", ""), (".well-known/security.txt", "Contact: x"), (".well-known/skill/README.md", "# No page"), (".well-known/.secret", ""), (".well-known/x/.git/config", ""), (".well-known/.well-known/x", ""),
+            (".env", ""), (".htaccess", ""), (".Well-Known/x", ""), (".well-known2/x", ""), ("sub/.nojekyll", ""), ("sub/.well-known/x", "")], Options { })?
+        assert outline(r) == "home / \"S\" /\n  page /a/ \"A\" a.md\n+ .nojekyll -> /.nojekyll\n+ .well-known/security.txt -> /.well-known/security.txt\n+ .well-known/skill/README.md -> /.well-known/skill/README.md\n"
+    }
+    // The other way round, neither is what its name says.
+    provide { std.sys.MemFs } { assert outline(site_of([("a.md", "# A"), (".nojekyll/x", ""), (".well-known", "")], Options { })?) == "home / \"S\" /\n  page /a/ \"A\" a.md\n" }
+    // They are no content by themselves.
+    provide { std.sys.MemFs } { assert lines(site_of([(".well-known/a.md", "# A")], Options { })?.messages).starts_with("error: found no content") }
+}
+
+test "links from and to the published names with a dot" {
+    for (name, target, why) in [
+        (".nojekyll", ".env", ".env, which"), (".well-known", ".git", ".git, which"), (".well-known/x", "../.env", ".env, which"), (".well-known/t", "../templates", "templates, which"), ("l", ".well-known/.keys/id", ".well-known/.keys/id, which"),
+        (".well-known/o", "../public", "public, into the output folder"), ("l", "sub/.well-known/x", "sub/.well-known/x, which"),
+    ] {
+        provide { std.sys.MemFs } {
+            put_left_out("/s")?
+            if name != ".well-known" { put("/s/.well-known/.keys/id", "")? }
+            put("/s/sub/.well-known/x", "")?
+            std.sys.Fs.symlink(target, "/s/$name")?
+            let r = read("/s", Options { })
+            assert r.site is .None && r.messages.len() == 1 && r.messages[0].file == name && r.messages[0].text.starts_with("this link leads to $why")
+        }
+    }
+    provide { std.sys.MemFs } {
+        put("/s/a.md", "# A")?
+        put("/s/.well-known/x.txt", "")?
+        put("/s/.nojekyll", "")?
+        std.sys.Fs.symlink(".well-known", "/s/known")?
+        std.sys.Fs.symlink(".nojekyll", "/s/empty")?
+        assert outline(read("/s", Options { })) == "home / \"S\" /\n  page /a/ \"A\" a.md\n+ .nojekyll -> /.nojekyll\n+ empty -> /empty\n+ .well-known/x.txt -> /.well-known/x.txt\n+ known/x.txt -> /known/x.txt\n"
+    }
+    provide { std.sys.MemFs } {
+        put("/outside/x", "")?
+        put("/s/a.md", "# A")?
+        std.sys.Fs.symlink("/outside", "/s/.well-known")?
+        assert lines(read("/s", Options { }).messages).starts_with(".well-known: error: this link leads outside the source folder")
+    }
+}
