@@ -7,7 +7,7 @@ tried on a copy of the project, and the pin moves only by a reviewed commit.
 
 ```sh
 tools/try-blood.sh          # the newest release, if it is newer than the pin
-tools/try-blood.sh 0.0.28   # a given one, not older than the pin
+tools/try-blood.sh 0.0.29   # a given one, not older than the pin
 ```
 
 It needs what `tools/check.sh` needs, and the network. It copies the working tree, builds the container with that release, migrates the
@@ -32,7 +32,7 @@ The workflow `blood-newest` runs the trial once a day for a release that has no 
 
 ```sh
 gh workflow run blood-newest.yml                      # the newest release
-gh workflow run blood-newest.yml -f version=0.0.28    # a given one, also if it was tried before
+gh workflow run blood-newest.yml -f version=0.0.29    # a given one, also if it was tried before
 ```
 
 Each version has one issue with the label `blood-release`. A repeated trial updates it, and opens it again if it was closed. Do not remove the label: the workflow finds the

@@ -16,12 +16,12 @@ RUN rm -f /etc/apt/sources.list.d/* \
 FROM system AS download
 # Keep the version in step with `toolchain` in workspace.blood. The digest is the one that the release's
 # SHA256SUMS.txt lists for this archive; pinning it here also covers a release replaced later.
-ARG BLOOD_VERSION=0.0.28
+ARG BLOOD_VERSION=0.0.29
 RUN curl -fsSL --proto '=https' --retry 3 -o /blood.tar.gz \
       "https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}/blood-${BLOOD_VERSION}-linux-x86_64.tar.gz"
 
 FROM system
-ARG BLOOD_SHA256=6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b
+ARG BLOOD_SHA256=9b79537d6096747979ea1d63d92a14aacd4a041ab8e1b4c6e8e74329ab421083
 RUN --mount=type=bind,from=download,source=/blood.tar.gz,target=/tmp/blood.tar.gz \
     echo "${BLOOD_SHA256}  /tmp/blood.tar.gz" | sha256sum -c - \
  && mkdir -p /opt/blood \

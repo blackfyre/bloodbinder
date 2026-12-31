@@ -1,5 +1,5 @@
 #!/usr/bin/perl
-# Turns the files that are part of the program into Blood source, because Blood 0.0.28 has no way to embed a file:
+# Turns the files that are part of the program into Blood source, because Blood 0.0.29 has no way to embed a file:
 #   tools/built-in.pl           writes src/built_in/*.blood; run it after an edit in packages/grammars, licences or built-in, and commit the result
 #   tools/built-in.pl --check   writes nothing, and fails when the result is out of date
 # A folder as the last argument is another copy of the project. src/built_in.blood hands the content to the program.
