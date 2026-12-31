@@ -60,20 +60,39 @@ test "the documentation folder can be read" {
     }
 }
 
+/// The code cells in the first column of the tables below the heading `title`, up to the next heading.
+priv fn first_column(page: str, title: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let inside = false
+    for line in page.lines() {
+        if line.starts_with("#") { inside = line == title }
+        if inside && line.starts_with("| `") { out.push(code_in(line.split("|")[1])) }
+    }
+    out
+}
+
+test "the documentation has every key of the front matter and of the settings, and no other" {
+    provide { std.sys.Host } {
+        assert first_column(std.sys.Fs.read_text("docs/site/content.md")?, "## Front matter") == PAGE_KEYS.to_vec()
+        assert first_column(std.sys.Fs.read_text("docs/site/settings.md")?, "## Settings") == SETTING_KEYS.to_vec()
+    }
+}
+
 test "the grammar and the theme in the documentation" {
     let page = ""
-    provide { std.sys.Host } { page = std.sys.Fs.read_text("docs/site/content.md")? }
+    provide { std.sys.Host } { page = std.sys.Fs.read_text("docs/site/highlighting.md")? }
     provide { std.sys.MemFs } {
-        for file in ["grammars/recipe.xml", "colours.txt"] {
+        for file in ["grammars/recipe.xml", "colours.txt", "bloodbinder.toml"] {
             let from = page.find_from("\n", page.find("{file=\"$file\"}")?)? + 1
             put("/s/$file", page[from..page.find_from("\n```", from)? + 1].clone())?
         }
-        put("/s/bloodbinder.toml", "theme = \"colours.txt\"")?
-        put("/s/a.md", "```rcp\nmix 2 eggs # fast\n```\n")?
+        let from = page.find("```recipe\n")?
+        let example = page[from..page.find_from("````", from)?].clone()
+        put("/s/a.md", "$example\n${example.replace("```recipe", "```rcp")}")?
         let .Some(site) = read("/s", Options { }).site else { assert false; return }
         let c = colours.load("/s", site, [])
         let texts = markdown.render_site(site, c.library)
         assert lines(c.messages) == "" && lines(texts.messages) == "" && c.theme is .Some(_)
-        assert markdown.html_of(texts.contents[1]).contains("<span class=\"tok-keyword\">mix</span> <span class=\"tok-number\">2</span> eggs <span class=\"tok-comment\"># fast</span>\n")
+        assert markdown.html_of(texts.contents[1]).count("<span class=\"tok-keyword\">mix</span> <span class=\"tok-number\">2</span> eggs <span class=\"tok-comment\"># fast</span>\n") == 2
     }
 }

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Stands in for curl in the check of the quick start, which has no network. It knows only the call of the quick start, and takes the files from the
+# release that was just made, mounted at /release.
+from=https://github.com/blackfyre/bloodbinder/releases/latest/download/
+case "$#:$1:$2:$3" in
+  "3:-fL:--remote-name-all:$from{"*"}") names=${3#"$from{"}; names=${names%"}"} ;;
+  *) echo "curl of tools/docs: expected -fL --remote-name-all '$from{FILE,FILE}'" >&2; exit 2 ;;
+esac
+for name in $(echo "$names" | tr , ' '); do
+  cp "/release/${name##*/}" . || { echo "curl of tools/docs: the release has no file $name" >&2; exit 22; }
+done

@@ -1,8 +1,10 @@
+---
+description: Which file becomes which page, at which address, and what front matter can say.
+weight: 2
+---
 # Content
 
 A site is a folder. The place of a file in it decides what the file becomes and at which address it is found.
-
-`bloodbinder build FOLDER` makes the site of a folder. The example below is one of the program's tests.
 
 ## An example
 
@@ -62,47 +64,14 @@ draft = true
   Without it, the title comes from the folder's name.
 - **Any other file** is copied to the same path, byte for byte. Its name keeps its capitals and spaces.
 - **Not published:** names that start with a dot, the output folder, and in the source folder itself `bloodbinder.toml` and the folders
-  `templates`, `grammars` and `extensions`. The theme file that the settings name is not published either.
+  `templates`, `grammars` and `extensions`. The theme file that the [settings](settings.md) name is not published either.
+- **A file that has to be published under a fixed name,** such as `CNAME` or `robots.txt`, belongs in the source folder and is copied like any other.
 - **Links in the file system** are followed when they lead to a file or folder inside the source folder that is published under its own name too. Any
   other link is an error, for example one from `notes.txt` to `.env`. The settings, the theme file, templates,
   grammars and extensions can be links to each other, because they are not published. They cannot be links to a name with a dot or into an output folder.
 - **Folders** can be 100 levels deep.
 - **Two sources with one address are an error.** This includes `guide.md` beside a folder `guide` with pages: move the text into
   `guide/_index.md`. Markdown files whose names differ only in capitals, or in how the system stores accents, also give one address.
-
-## Building
-
-```sh
-bloodbinder build FOLDER
-```
-
-The site is then in the folder `public` inside `FOLDER`. Without `FOLDER`, the present folder is built.
-
-| Option | Meaning |
-|---|---|
-| `--out FOLDER` | Writes the site into this folder, seen from the present one. It takes precedence over the setting `output` |
-| `--base-url URL` | The address at which the site will be. It takes precedence over the setting `base_url` |
-| `--drafts` | Builds drafts too |
-| `--strict` | Takes each warning as an error, and then writes nothing. Only what an interrupted build left behind can give a warning after the site is written; the last line says so |
-| `--clock TIME` | Builds as if it were this time, a date as in front matter. Nothing in a site depends on the time yet, so it changes nothing |
-
-When a page, a template, a grammar or a setting has an error, the output folder stays as it was. The exit code is 0 when all is well, 1 when something is
-wrong with the site, and 2 when the command itself is.
-
-- **Only the files of earlier builds are changed or removed.** Every other file in the output folder stays as it is, and a warning names it. A file that has to be
-  published with the site, such as `CNAME`, belongs in the source folder: from there it is copied.
-- **`.git` in the output folder** stays as it is too, without a warning, so that the folder can be a copy of the branch that you publish.
-- **The folder `.bloodbinder`** in the source folder has the list of the files that were written. Keep it, and do not publish it: without it, the next build takes
-  the files of the last one for yours. If you use Git, `.bloodbinder` belongs in `.gitignore` together with the output folder.
-
-The output folder is never read, even when it holds pages of yours. A warning names the folder when there are Markdown files in it.
-
-If you build into another folder than before, an old output folder inside the source folder is still not read. The program knows it from the lists in
-`.bloodbinder/`. A warning names it when it holds other files than those that the build wrote. To use such a folder for content, delete what the build
-wrote in it, and then the list that the warning names. An old output folder that you renamed or that came from another computer without
-`.bloodbinder/` is not known: its files are copied like any others, so remove it. If you make a
-folder for content where an old output folder was, remove the list too: until then, a file that is the same as one that the build wrote there is left out
-without a warning.
 
 ## Front matter
 
@@ -133,69 +102,14 @@ A page can start with settings of its own: YAML between two lines `---`, or TOML
 
 A page whose first line is `---` needs a second such line. For a horizontal line at the top of a page, write `***`.
 
-## Settings
+### YAML and TOML
 
-`bloodbinder.toml` in the source folder is optional. A key that is not in this table is an error.
+[YAML](https://yaml.org) and [TOML](https://toml.io) are two ways to write keys and values. This is the same in both:
 
-| Key | Value | Without it |
-|---|---|---|
-| `title` | text | the home page takes its title from its heading or the name of the folder |
-| `description` | text | empty |
-| `language` | code such as `"en"` or `"pt-BR"` | `"en"` |
-| `base_url` | address such as `"https://example.org/docs/"` | addresses start at `/` |
-| `output` | path of a folder, seen from the source folder | `"public"` |
-| `raw_html` | `true` or `false` | `false` |
-| `theme` | path of a theme file in the source folder | the built-in colours |
-| `params` | table with your own keys | empty |
+| YAML | TOML |
+|---|---|
+| `title: "Saws: a guide"` | `title = "Saws: a guide"` |
+| `weight: 2` | `weight = 2` |
 
-What `raw_html` allows is described in [Markdown](markdown.md#html). `theme` is described [below](#theme).
-
-## Grammars
-
-A grammar describes a language, so that code in it gets colours. Each file in the folder `grammars` whose name ends with `.xml` is one, in the
-[XML format of Chroma](https://github.com/alecthomas/chroma/tree/v3.1.1/lexers/embedded). This one is for recipes:
-
-```xml {file="grammars/recipe.xml"}
-<lexer>
-  <config>
-    <name>Recipe</name>
-    <alias>rcp</alias>
-  </config>
-  <rules>
-    <state name="root">
-      <rule pattern="#[^\n]*"><token type="CommentSingle"/></rule>
-      <rule pattern="\d+"><token type="LiteralNumber"/></rule>
-      <rule words="mix bake" suffix="\b"><token type="Keyword"/></rule>
-      <rule pattern="\w+|\s+|."><token type="Text"/></rule>
-    </state>
-  </rules>
-</lexer>
-```
-
-- **A code block** uses it with `recipe` or `rcp` behind the fence.
-- **A grammar with the `<name>` of one that comes with the program** replaces it, also where other languages use it. Capitals do not count.
-  Its aliases replace the old ones too, so list all that your pages use. If another language needs a state of the old grammar that the new one does not
-  have, the build has an error that names the grammar of that language and the state.
-- **A name or alias that leads to another grammar** gives a warning.
-- **A faulty grammar is an error** with file, line and reason, also when no page uses it.
-- **Other files** in the folder are not read, so a licence can stand beside a grammar.
-
-## Theme
-
-`theme` names a text file with the colours of code. Each line has a class, its colour in the light scheme and its colour in the dark one:
-
-```text {file="colours.txt"}
-# class     light    dark
-background  #ffffff  #16181d
-text        #1f2328  #e6e6e6
-comment     #59636e  #9aa4b2
-keyword     #a0111f  #ff8a80
-```
-
-- **`background` and `text`** are needed. The other classes are `comment`, `keyword`, `string`, `number`, `type`, `function`, `property`, `variable`,
-  `operator`, `inserted` and `deleted`. Without a line they look like `text`.
-- **`marked`** is the background of marked lines. Without it, only the bar beside them shows that they are marked.
-- **A line that starts with `#`** is a remark.
-- **A colour that is hard to read is an error:** each needs a contrast of at least 4.5 to 1 against `background` and `marked`, in both schemes.
-
-The theme is for code. The colours of the page around it change only with a [style sheet of your own](templates.md#a-style-of-your-own).
+**When in doubt, put a text into quotation marks.** TOML always needs them. YAML needs them when the text has a colon with a space behind it, and in some other
+cases.

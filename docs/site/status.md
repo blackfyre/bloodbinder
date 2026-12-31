@@ -1,0 +1,56 @@
+---
+description: What works, what does not yet, and what was never tried.
+weight: 10
+---
+# What works and what does not yet
+
+This is the state of the first release, which is not out yet.
+
+> [!WARNING]
+> Bloodbinder is written in [Blood](https://github.com/anomalyco/blood), a language in early pre-alpha. Blood promises no compatibility before its
+> version 1.0, and the part of it that keeps programs from damaging their own memory has known gaps. A crash or a wrong page is possible. Keep a copy of
+> your source folder, and look at the site before you publish it.
+
+## What works
+
+- **A site from a folder** of Markdown, with sections, page folders, drafts and your own order: [content](content.md).
+- **Markdown** with tables, footnotes, alerts, attributes and checked links: [Markdown](markdown.md).
+- **Code in colours** for 241 languages, in light and dark, without a script. A file adds a language or changes the colours: [highlighting](highlighting.md).
+- **A built-in look** for narrow and wide screens and for the keyboard. You can [change it](look.md) or replace it with
+  [templates](templates.md).
+- **Builds that keep the old site** when there is an error, and that touch only their own files: [the output folder](settings.md#the-output-folder).
+
+## What does not work yet
+
+The phases are those of the [plan](https://github.com/blackfyre/bloodbinder/blob/main/docs/roadmap.md). They have no dates.
+
+| Missing | Planned for |
+|---|---|
+| Functions, checks and content sources of your own as Lua or as separate programs; templates for single Markdown elements; shortcodes | phase 2, Extensions |
+| Tags and categories; feeds; a sitemap; lists on several pages; related pages; data files; menus of your own | phase 3, Blog |
+| Smaller copies of pictures and other image processing; preview pictures for links; joining and shrinking style sheets | phase 4, Assets and images |
+| One site in several languages; titles of alerts, and names of months and days, in other languages than English | phase 5, Languages |
+| A preview in the browser that follows your changes | phase 6, Authoring |
+
+Search in the site, mathematics, diagrams made from text, and themes as packages have no phase yet.
+
+## Where it runs
+
+- **Linux on x86-64.** The program is one file and needs nothing else. It is tried in bare images of Debian 13 and Alpine.
+- **Not on macOS and Windows.** The release also has a container image, but nobody has tried it there.
+- **Not on ARM processors.** There is no such program yet.
+
+## What was not tried
+
+- **Browsers other than Chromium.** The look is checked in Chromium, with an automatic check for accessibility. No person has tried it with a screen
+  reader.
+- **Real hosts.** The pages were served by small web servers on one computer.
+- **Unusual disks.** Full disks, power failures and network disks are only simulated in tests.
+
+## How these pages are checked
+
+Bloodbinder makes these pages itself. Every change to the project builds them with `--strict`, runs the [quick start](quick-start.md) in a bare system,
+and runs the examples that show a result.
+
+If you find a fault, [report it](https://github.com/blackfyre/bloodbinder/issues). For a fault that could harm somebody, use the
+[private way](https://github.com/blackfyre/bloodbinder/blob/main/SECURITY.md).

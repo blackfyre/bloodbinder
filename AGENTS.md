@@ -13,12 +13,13 @@ next step. Behaviour is specified in `openspec/`; the specification is authorita
 ./dev blood lint
 openspec validate --all --strict
 tools/built-in.pl       # after an edit in built-in/, licences/ or packages/grammars: makes src/built_in/, which is committed
-tools/check.sh          # all of these, and pins, imports, grammars, built-in files, licences, the example, the finished program, the look, the files of a release and spikes; PART... for some
+tools/check.sh          # all of these, and pins, imports, grammars, built-in files, licences, the example, the finished program, the look, the files of a release, the documentation and spikes; PART... for some
 ./dev sh tools/chroma.sh  # the table of languages; with a language, the first difference in each of its files
 ./dev sh tools/chroma.sh --random  # random text in all shipped languages; with a seed, the same texts again
 ./dev sh tools/commonmark.sh  # the CommonMark examples; with numbers, the difference in each
-tools/look.sh           # the example site in a browser, with an accessibility checker; --pictures FOLDER for pictures
+tools/look.sh           # the example site and the documentation in a browser, with an accessibility checker; --pictures FOLDER for pictures
 tools/release.sh        # makes the files of a release in out/release; tools/check-release.sh checks them, see docs/releases.md
+tools/docs.sh           # after tools/release.sh: builds docs/site with that program, and runs the commands of its quick start; the site is in out/docs/site
 tools/test-tools.sh     # shows that the checks can fail; run it after an edit in tools/
 tools/try-blood.sh      # tries the newest Blood release on a copy
 ```
@@ -39,6 +40,8 @@ Run `tools/check.sh` before a commit.
 - **Text is never lost.** For any input, a code block's output with its tags removed equals its source. The trial
   `spikes/run.sh` checks samples, and `tools/check.sh random` checks random text in all shipped languages. Do not weaken them.
 - **A new way in or out needs its threats.** A change that reads or writes something new, or takes input from a new place, updates `docs/threats.md`.
+- **The pages in `docs/site` are run by tests.** After an edit there, run `./dev blood test -k documentation` and `tools/check.sh docs`. A page states
+  nothing that no test or trial showed.
 - **Errors name the file and line** and what was expected. Never write an empty or partial page in place of an error.
 - **No grammar without its origin.** `packages/grammars/origins.tsv` names origin, licence and notices of each file. Chroma's files stay unchanged.
 - **No code from Hugo or its documentation.** Hugo is Apache-2.0. Take ideas and behaviour, not text.

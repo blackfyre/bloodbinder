@@ -148,6 +148,7 @@ expect() {
   mistake look 'the page scrolls sideways' "sed -i 's/^pre { overflow-x: auto }/pre { overflow: visible }/' built-in/style/style.css && tools/built-in.pl"
   mistake look '#page:text leads nowhere' "sed -i 's/<main id=\"page:text\">/<main>/' built-in/templates/base.html && tools/built-in.pl"
   mistake look 'expected a bar beside each marked line' "sed -i 's/border-inline-start: .3125rem solid; font/font/' built-in/style/style.css && tools/built-in.pl"
+  mistake look 'own.css: --link is' "sed -i 's/href=\"{{ site.base_path }}own.css\"/href=\"{{ site.style }}\"/' docs/site/look.md"
   mistake look 'a request for the script http://other.example/x.js' "sed -i 's|^|<script src=\"http://other.example/x.js\"></script>|' built-in/templates/head.html && tools/built-in.pl"
 } > "$work/4.out" &
 {
@@ -203,10 +204,19 @@ END
   expect 'a known version keeps its first issue' 0 'gh issue edit 7' post "$passed" '12 7'
   expect 'a closed issue is opened again' 0 'gh issue reopen 7' post "$failed" 7
 } > "$work/5.out" &
+{
+  mistake docs 'FAIL  the quick start' "sed -i 's/\"--out\"/\"--into\"/g' src/main.blood"
+  mistake docs 'build has no option --output' "sed -i 's/ --out site/ --output site/' docs/site/quick-start.md"
+  mistake docs 'the release has no file bloodbinder-linux' "sed -i '/^curl /s/bloodbinder-linux-x86_64/bloodbinder-linux/' docs/site/quick-start.md"
+  mistake docs 'expected from the page:' "sed -i 's/^3 pages in/4 pages in/' docs/site/quick-start.md"
+  mistake docs 'FAIL  its server' "sed -i '/^python3 /s/ site$/ notes/' docs/site/quick-start.md"
+  mistake docs 'FAIL  the commands to publish' "sed -i 's/--orphan -b pages/--orphan -b page/' docs/site/publish.md"
+  mistake docs 'leads nowhere' "echo '[x](nosuch.md)' >> docs/site/status.md"
+} > "$work/9.out" &
 wait
-cat "$work"/[1-8].out
-count=$(cat "$work"/[1-8].out | grep -c '^ok ')
+cat "$work"/[1-9].out
+count=$(cat "$work"/[1-9].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=96
+expected=104
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]
