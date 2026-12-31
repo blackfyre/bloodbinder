@@ -11,7 +11,7 @@ gets its own OpenSpec change when it begins.
 | Done | Inventory, five feasibility trials, build environment, specification of phase 1, workspace, checks, trial of Blood releases |
 | Next | Task 2.1 in [`openspec/changes/folder-to-site/tasks.md`](../openspec/changes/folder-to-site/tasks.md) |
 | Not yet built | The generator |
-| Automatic | The workflow `check` for every push. The workflow `blood-newest` for a daily trial of Blood releases: GitHub starts it only from the main branch, so it first runs after it is merged |
+| Automatic | The workflow `check` for every push. The workflow `blood-newest` for a daily trial of Blood releases. Its first run, started by hand on 31 December 2026, passed with Blood 0.0.28 |
 
 Somebody who takes over reads `README.md`, this page, then `proposal.md` and `design.md` of the change. The maintainer has confirmed
 three choices in the design: a template language of our own, Lua and separate programs for extensions, and the way Blood's releases are
