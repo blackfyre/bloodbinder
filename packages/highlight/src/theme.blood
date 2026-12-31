@@ -11,7 +11,7 @@ priv struct Row { priv line: u64, priv class: str, priv light: str, priv dark: s
 @derive(Eq, Show)
 pub struct ThemeFault { pub line: u64, pub why: str }
 
-/// Why a theme cannot be used: everything that is wrong with it. `file` is the one of the source.
+/// Why a theme cannot be used: everything that is wrong with it. Contrast is measured when there is a good line for `background`. `file` is the one of the source.
 @derive(Eq, Show)
 pub struct BadTheme { pub file: str, pub faults: Vec<ThemeFault> }
 
@@ -22,12 +22,16 @@ priv const LOWEST_CONTRAST: f64 = 4.5
 pub fn Theme.read(source: Source) -> Theme fails { BadTheme } {
     let faults: Vec<ThemeFault> = []
     let rows: Vec<Row> = []
+    // The classes that have a line, also one with a fault.
+    let named: Vec<str> = []
     let number: u64 = 0
-    for line in source.text.replace("\r\n", "\n").replace("\r", "\n").split("\n") {
+    let mark = if source.text.starts_with("\u{feff}") { 3 } else { 0 }
+    for line in source.text[mark..].replace("\r\n", "\n").replace("\r", "\n").split("\n") {
         number += 1
         let words: Vec<str> = []
         for w in line.replace("\t", " ").split(" ") { if !w.is_empty() { words.push(w.clone()) } }
         if words.is_empty() || words[0].starts_with("#") { continue }
+        named.push(words[0].clone())
         if words.len() != 3 {
             faults.push(ThemeFault { line: number, why: "expected a class, a light and a dark colour, got ${words.len()} words" })
             continue
@@ -38,24 +42,19 @@ pub fn Theme.read(source: Source) -> Theme fails { BadTheme } {
             faults.push(ThemeFault { line: number, why: "there is no class '$class'; expected one of ${std.text.join(known, ", ")}" })
             continue
         }
-        let twice = false
-        for r in rows { if r.class == class { twice = true; faults.push(ThemeFault { line: number, why: "the class '$class' already has colours in line ${r.line}" }) } }
+        for r in rows { if r.class == class { faults.push(ThemeFault { line: number, why: "the class '$class' already has colours in line ${r.line}" }) } }
         let good = true
         for i in 1..3 {
             if is_colour(words[i]) { continue }
             good = false
             faults.push(ThemeFault { line: number, why: "expected a colour like #1f2328 for '$class', got '${words[i]}'" })
         }
-        if good && !twice { rows.push(Row { line: number, class, light: words[1].clone(), dark: words[2].clone() }) }
+        if good { rows.push(Row { line: number, class, light: words[1].clone(), dark: words[2].clone() }) }
     }
-    // A line with a fault has been named already, and may be the missing one.
-    let clean = faults.is_empty()
     for class in ["background", "text"] {
-        let there = false
-        for r in rows { if r.class == class { there = true } }
-        if clean && !there { faults.push(ThemeFault { line: 0, why: "expected a line for '$class'" }) }
+        if !named.contains(class) { faults.push(ThemeFault { line: 0, why: "expected a line for '$class'" }) }
     }
-    if faults.is_empty() { faults = too_pale(rows) }
+    for f in too_pale(rows) { faults.push(f.clone()) }
     if !faults.is_empty() { fail BadTheme { file: source.file.clone(), faults } }
     Theme { rows }
 }
@@ -83,12 +82,12 @@ priv fn hex(c: u8) -> Option<u64> {
 
 priv fn too_pale(rows: Vec<Row>) -> Vec<ThemeFault> {
     let faults: Vec<ThemeFault> = []
-    let light = ""
-    let dark = ""
-    for r in rows { if r.class == "background" { light = r.light.clone(); dark = r.dark.clone() } }
+    let back: Option<Row> = .None
+    for r in rows { if r.class == "background" && back is .None { back = .Some(r.clone()) } }
+    let .Some(b) = back else { return faults }
     for r in rows {
         if r.class == "background" { continue }
-        for (scheme, colour, back) in [("light", r.light.clone(), light.clone()), ("dark", r.dark.clone(), dark.clone())] {
+        for (scheme, colour, back) in [("light", r.light.clone(), b.light.clone()), ("dark", r.dark.clone(), b.dark.clone())] {
             let ratio = contrast(colour, back)
             if ratio >= LOWEST_CONTRAST { continue }
             faults.push(ThemeFault {

@@ -5,7 +5,8 @@ come from grammar files in the XML format of [Chroma](https://github.com/alectho
 [Bloodbinder](../../README.md), and works without it.
 
 - **It takes text and gives text.** It reads no files and needs no access to files, network or environment (`caps: []`). The page needs no script.
-- **The text is never lost.** All tokens joined are the source. If a grammar goes wrong, the result is plain text with a warning.
+- **The text is never lost.** All tokens joined are the source. If a grammar reaches a limit or would change the text, the result is
+  plain text with a warning. If a rule only stands still, the warning comes with the tokens.
 - **Each line is an element of its own**, whether the language is known or not.
 - **Pale colours are refused:** a theme needs a contrast of at least 4.5 to 1 for each of its colours, in both schemes.
 
@@ -120,15 +121,17 @@ LiteralNumber "500 g"
 Text " flour\n"
 ```
 
-`tools/check.sh example` builds these files as a package of its own that takes the highlighter through Git, and compares both outputs with this page.
+`tools/check.sh example` builds these files as a package of its own, and compares both outputs with this page. It takes the highlighter through Git, but from
+a commit that it makes of the present files, so address and commit of the manifest are replaced. `./dev sh tools/example.sh --as-written` builds the
+example with the address and the commit above. Run it when the example or the interface changes, and name a newer commit if it fails.
 
 ## What there is
 
 | | |
 |---|---|
 | `Library.load(sources)` | Loads grammar files together, because one can use another. `faults` names file, line and reason for each that cannot be used |
-| `library.highlight(language, text)` | Gives `lines` of tokens and a `warning`, or none. `language` is a grammar's name or alias; empty or `text` means plain text |
-| `library.find(name)`, `library.languages()` | The grammar for a name, and all names |
+| `library.highlight(language, text)` | Gives `lines` of tokens and a `warning`, or none. `language` is a grammar's name or alias, in capitals or not, or the end of a file name, such as `yml`; empty or `text` means plain text |
+| `library.find(name)`, `library.languages()` | The name of the grammar for a language, if there is one, and the names of all grammars |
 | `result.html()` | The lines as HTML, for the inside of `<pre class="code"><code>` |
 | `token.kind.name()`, `token.kind.class()` | Chroma's name of the kind, such as `LiteralNumber`, and the class in HTML and themes, such as `number` |
 | `Theme.read(source)` | Reads and checks a theme, or fails with everything that is wrong with it |

@@ -51,6 +51,21 @@ test "the order of the lines does not matter for the contrast" {
     assert faults_of("text #b0b0b0 #e6e6e6\nbackground #ffffff #16181d").starts_with("theme.txt:1: 'text' has a contrast of 2.16 to 1 in the light scheme")
 }
 
+test "a fault does not hide another one" {
+    let bad = faults_of("background #ffffff #16181d\ncoment #000000 #ffffff\nkeyword #eeeeee #111111\ntext #000000 #ffffff\ntext #b0b0b0 #ffffff")
+    assert bad.contains("theme.txt:2: there is no class 'coment'")
+    assert bad.contains("theme.txt:3: 'keyword' has a contrast of 1.16 to 1 in the light scheme")
+    assert bad.contains("theme.txt:3: 'keyword' has a contrast of 1.06 to 1 in the dark scheme")
+    assert bad.contains("theme.txt:5: the class 'text' already has colours in line 4")
+    assert bad.contains("theme.txt:5: 'text' has a contrast of 2.16 to 1 in the light scheme")
+    assert faults_of("text #fff #ffffff").contains("theme.txt:0: expected a line for 'background'")
+}
+
+test "a byte order mark is not a part of the first word" {
+    assert faults_of("\u{feff}$SMALL") == ""
+    assert faults_of("\u{feff}background #ffffff #16181d\ntext #000000 #ffffff") == ""
+}
+
 test "every other fault names its line and what was expected" {
     let bad = faults_of("text #fff #zzzzzz\nbackground #ffffff\ncoment #000000 #ffffff\ncomment #000000 #ffffff\ncomment #000000 #ffffff\n")
     assert bad.contains("theme.txt:1: expected a colour like #1f2328 for 'text', got '#fff'\n")

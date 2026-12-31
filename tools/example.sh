@@ -17,6 +17,8 @@ awk -v folder="$work/app/" '
 for file in package.blood src/main.blood page.html tokens.txt; do
   [ -f "$work/app/$file" ] || { echo "error: ${readme#"$here"/}: expected a block that starts with \`\`\`LANGUAGE file=$file"; exit 1; }
 done
+# The compiler keeps every repository that it fetches. This one is thrown away, so its store is too.
+export XDG_CACHE_HOME="$work/cache"
 cd "$work/app"
 if [ "${1:-}" != --as-written ]; then
   repo="$work/repo"
