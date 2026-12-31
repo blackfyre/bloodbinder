@@ -1,0 +1,342 @@
+/// Carries out a plan. Before a file is moved into its place or out of it, it is certain that the list on the disk knows both contents.
+namespace output
+
+/// `has_links` says whether the disk can give a file a second name.
+priv struct Stage { priv path: str, priv spare: u64, priv has_links: bool }
+
+priv fn carry_out(place: Place, files: [File], plan: Plan, before: List, mut report: Report) needs { std.sys.Fs, std.tasks.Tasks } fails { Fault } {
+    let total = plan.steps.len() + plan.gone.len()
+    if total == 0 && plan.is_recorded { return }
+    std.sys.Fs.make_dir_all(place.root) catch { std.sys.IoError { kind, .. } => fail fault(place, "", "this folder cannot be made", kind) }
+    require_real(place, "")?
+    clean_stage(place, before, mut report.messages)
+
+    // Whatever the last build left unfinished may not be on the disk yet, although it can be seen.
+    let touched: Set<str> = Set.new<str>()
+    if !plan.is_recorded { for e in before.files { let _ = touched.insert(holder_of(e.path)) } }
+    // What the list says when this is done.
+    let list = List { stage: "", placing: false, files: plan.kept.clone(), ..before.clone() }
+    if total > 0 {
+        let (pid, count) = std.sys.Fs.temp_seed("")
+        let now = List { stage: "$STAGE$pid-$count", placing: false, ..before.clone() }
+        let stage = Stage { path: on_disk(place, now.stage), spare: 0, has_links: true }
+        let made = try prepare(place, files, plan, now, mut stage)
+        if made is .Err(f) {
+            clean_stage(place, now, mut report.messages)
+            fail Fault { file: f.file.clone(), text: "${f.text}. The output is incomplete: nothing in it has changed, so it is still the result of an earlier build" }
+        }
+        let .Ok(hashes) = made else { return }
+        for i in 0..plan.steps.len() { list.files.push(Entry { path: plan.steps[i].path.clone(), hashes: [hashes[i].clone()] }) }
+        now.placing = true
+        // A disk without links has an empty file for a moment where a new one goes, see `put`.
+        let planned = list.files.clone()
+        if !stage.has_links { for i in plan.kept.len()..planned.len() { planned[i].hashes.push(EMPTY.clone()) } }
+        now.files = joined(before.files, planned)
+        let done = 0u64
+        try {
+            save_list(now, place)?
+            put_in_place(place, plan, hashes, mut stage, mut touched, mut done, mut report)?
+            finish(place, touched)?
+        } catch { Fault { file, text } => {
+            clean_stage(place, now, mut report.messages)
+            fail Fault { file, text: "$text. The output is incomplete: $done of $total changes were made. When the cause is gone, the next build completes it" }
+        } }
+        clean_stage(place, now, mut report.messages)
+    } else {
+        drop_folders(place, plan, mut touched, mut report.messages)?
+        finish(place, touched)?
+    }
+    list.files.sort_by { (a: Entry, b: Entry) -> Ordering => a.path.cmp(b.path) }
+    save_list(list, place) catch { Fault { file, text } => fail Fault { file, text: "$text. All files of the site are written, and the next build corrects the list" } }
+}
+
+/// Each path once, with the hashes of both lists.
+priv fn joined(old: [Entry], new: [Entry]) -> Vec<Entry> {
+    let out = old.to_vec()
+    let at: Map<str, u64> = Map.new<str, u64>()
+    for i in 0..out.len() { at.insert(out[i].path.clone(), i) }
+    for e in new {
+        if at.lookup(e.path) is .Some(i) { for h in e.hashes { if !out[i].hashes.contains(h) { out[i].hashes.push(h.clone()) } } } else { out.push(e.clone()) }
+    }
+    out
+}
+
+/// Writes all new files into the stage and returns their hashes. Nothing that a visitor sees changes, so a full disk does no harm here.
+priv fn prepare(place: Place, files: [File], plan: Plan, list: List, mut stage: Stage) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks } fails { Fault } {
+    save_list(list, place)?
+    std.sys.Fs.create_dir_mode(stage.path, 448) catch { std.sys.IoError { kind, .. } => fail fault(place, "", "no folder can be made here", kind) }
+    require_one_disk(place, plan, stage)?
+    let hashes: Vec<str> = []
+    for i in 0..plan.steps.len() {
+        let step = plan.steps[i]
+        let body: Body = match files[step.file].body { .Bytes(bytes) => .Bytes(bytes.clone()), .Copy(file) => .Copy(source_file(place, file)?) }
+        hashes.push(write_new("${stage.path}/n$i", body) catch { std.sys.IoError { kind, .. } => fail fault(place, step.path, "this file cannot be written", kind) })
+    }
+    // A disk takes many of these at once in little more time than one.
+    let all: Vec<u64> = []
+    for i in 0..plan.steps.len() { all.push(i) }
+    let path = stage.path.clone()
+    let failed = std.tasks.par_map_dynamic(all, 1) { i => (try sync_file("$path/n$i")).err() }
+    for i in 0..failed.len() { if failed[i] is .Some(e) { fail fault(place, plan.steps[i].path, "this file cannot be written", e.kind) } }
+    // Both try something with files of their own, which are gone again before the folder is flushed.
+    if !plan.steps.is_empty() { try_link(place, plan, mut stage)?; require_different_names(place, plan, stage)? }
+    sync_folder(stage.path) catch { std.sys.IoError { kind, .. } => fail fault(place, "", "this folder cannot be written to", kind) }
+    hashes
+}
+
+priv fn try_link(place: Place, plan: Plan, mut stage: Stage) needs { std.sys.Fs } fails { Fault } {
+    let second = "${stage.path}/n${plan.steps.len()}"
+    try {
+        std.sys.Fs.link_os(std.path.OsPath.from_str("${stage.path}/n0"), std.path.OsPath.from_str(second))?
+        std.sys.Fs.remove(second)?
+    } catch { std.sys.IoError { kind, .. } => {
+        if !is_missing(kind) { fail fault(place, "", "this folder cannot be written to", kind) }
+        stage.has_links = false
+    } }
+}
+
+/// A file can be moved in one step only on one disk, and on Linux not into a mounted folder either, even if that is on the same disk. The system says the
+/// latter also for a file that does not exist, so this changes nothing.
+priv fn require_one_disk(place: Place, plan: Plan, stage: Stage) needs { std.sys.Fs } fails { Fault } {
+    let folders: Set<str> = Set.new<str>()
+    for s in plan.steps { for h in holders(s.path) { let _ = folders.insert(h.clone()) } }
+    for s in plan.gone { for h in holders(s.path) { let _ = folders.insert(h.clone()) } }
+    let disk = (std.sys.Fs.stat(place.root) catch { std.sys.IoError { kind, .. } => fail fault(place, "", "this folder cannot be used", kind) }).dev
+    for folder in folders.items_view() {
+        let there = std.sys.Fs.stat(on_disk(place, folder)) catch { std.sys.IoError { .. } => continue }
+        if there.dev != disk { fail mounted(place, folder) }
+        std.sys.Fs.rename("${stage.path}/none", "${on_disk(place, folder)}/none") catch {
+            std.sys.IoError { kind: .Other { code }, .. } => {
+                if code == std.os.EXDEV { fail mounted(place, folder) }
+            },
+            std.sys.IoError { .. } => continue,
+        }
+    }
+}
+
+priv fn mounted(place: Place, folder: str) -> Fault {
+    Fault { file: shown(place, folder), text: "another disk or folder is mounted here, so files in it cannot be replaced safely; expected an output folder without mounted folders in it" }
+}
+
+/// A name of a file in the stage that shows whether the disk tells the two ways to store an accent apart: `é` as one character.
+priv const ACCENT: str = "\u{E9}"
+
+/// Two names that differ only in capitals, or in how an accent is stored, are one file on some disks.
+priv fn require_different_names(place: Place, plan: Plan, stage: Stage) needs { std.sys.Fs } fails { Fault } {
+    let folds_capitals = std.sys.Fs.exists("${stage.path}/N0") ?? false
+    // Not every disk takes such a name, so it is tried only for a site that has one.
+    let has_accents = plan.names.find_index({ name => std.bytes.of_str(name).find_index({ b => b > 127 }) is .Some(_) }) is .Some(_)
+    let folds_accents = has_accents && try {
+        let _ = write_new("${stage.path}/$ACCENT", .Bytes([]))?
+        let found = std.sys.Fs.exists("${stage.path}/e\u{301}")?
+        std.sys.Fs.remove("${stage.path}/$ACCENT")?
+        found
+    } catch { std.sys.IoError { kind, .. } => fail fault(place, "", "this folder cannot be written to", kind) }
+    if !folds_capitals && !folds_accents { return }
+    let seen: Map<str, str> = Map.new<str, str>()
+    for name in plan.names {
+        let small = if folds_capitals { std.text.lower(name) } else { name.clone() }
+        if folds_accents { small = bloodbinder.composed(small) }
+        if seen.lookup(small) is .Some(other) {
+            if other != name { fail Fault { file: shown(place, name), text: "this name differs from ${bloodbinder.shown(shown(place, other))} only in capitals or in how accents are stored, and the disk of the output folder keeps only one of them; expected different names. If one is from an earlier build, delete it" } }
+        } else { seen.insert(small, name.clone()) }
+    }
+}
+
+/// Removes first, because a new file may need the place of an old folder, or a new folder the place of an old file.
+priv fn put_in_place(place: Place, plan: Plan, hashes: [str], mut stage: Stage, mut touched: Set<str>, mut done: u64, mut report: Report) needs { std.sys.Fs, std.tasks.Tasks } fails { Fault } {
+    for step in plan.gone {
+        let folder = holder_of(step.path)
+        require_real(place, folder)?
+        take_out(place, step, mut stage)?
+        let _ = touched.insert(folder)
+        report.removed += 1
+        done += 1
+    }
+    drop_folders(place, plan, mut touched, mut report.messages)?
+    // A power failure must not bring back an old file whose name is a folder by then.
+    if !plan.gone.is_empty() { finish(place, touched)? }
+    for i in 0..plan.steps.len() {
+        let step = plan.steps[i]
+        make_folders(place, step.path, mut touched)?
+        let folder = holder_of(step.path)
+        require_real(place, folder)?
+        let new = "${stage.path}/n$i"
+        if step.old.is_empty() { put(place, new, step.path)? } else { replace(place, new, hashes[i], step, mut stage)? }
+        // A new file may have gone behind a link that was made in the last moment. This is at least said.
+        require_real(place, folder)?
+        let _ = touched.insert(folder)
+        report.written += 1
+        done += 1
+    }
+}
+
+/// Fails when a part of the path has become a link: what is written behind it would land in another folder.
+priv fn require_real(place: Place, folder: str) needs { std.sys.Fs } fails { Fault } {
+    let path = on_disk(place, folder)
+    let real = std.sys.Fs.resolve(path) catch { std.sys.IoError { kind, .. } => fail fault(place, folder, "this folder cannot be used", kind) }
+    if real != path { fail Fault { file: shown(place, folder), text: "this folder became a link to ${bloodbinder.shown(real)} while the build was running; expected a folder" } }
+}
+
+priv fn make_folders(place: Place, path: str, mut touched: Set<str>) needs { std.sys.Fs } fails { Fault } {
+    for folder in holders(path) {
+        let kind = kind_at(on_disk(place, folder)) catch { std.sys.IoError { kind, .. } => fail fault(place, folder, "this folder cannot be made", kind) }
+        if kind is .Some(.Dir) { continue }
+        std.sys.Fs.create_dir_mode(on_disk(place, folder), 511) catch { std.sys.IoError { kind, .. } => fail fault(place, folder, "this folder cannot be made", kind) }
+        let _ = touched.insert(holder_of(folder))
+    }
+}
+
+priv fn changed(place: Place, path: str) -> Fault { Fault { file: shown(place, path), text: "somebody else changed this while the build was running, so it stays as it is" } }
+
+/// Whether `step` moved our own old file, which is now at `moved`. When its folder has become a link, even a file with the right content is not ours.
+priv fn was_ours(place: Place, step: Step, moved: str) -> bool needs { std.sys.Fs } {
+    let folder = on_disk(place, holder_of(step.path))
+    (hash_of(moved) ?? "") == step.old && (std.sys.Fs.resolve(folder) ?? "") == folder
+}
+
+/// Moves `from`, a file of the stage, to a place that is free. A file that is there is not overwritten. A disk without links has no single step
+/// for this: there an empty file or folder takes the place first, which fails when something is there, and `from` then replaces that.
+priv fn put(place: Place, from: str, path: str) needs { std.sys.Fs } fails { Fault } {
+    let to = on_disk(place, path)
+    try {
+        std.sys.Fs.link_os(std.path.OsPath.from_str(from), std.path.OsPath.from_str(to)) catch {
+            std.sys.IoError { kind, .. } => {
+                if !is_missing(kind) { fail std.sys.io(kind, to) }
+                if kind_at(from)? is .Some(.Dir) {
+                    // The system does not replace a folder that holds something.
+                    std.sys.Fs.create_dir_mode(to, 448)?
+                } else {
+                    std.sys.Fs.close_quiet(std.sys.Fs.open(to, .CreateNew)?)
+                    if hash_of(to)? != EMPTY { fail std.sys.io(.Exists, to) }
+                }
+                std.sys.Fs.rename(from, to)?
+                return
+            },
+        }
+        std.sys.Fs.remove(from)?
+    } catch {
+        std.sys.IoError { kind: .Exists, .. } => fail changed(place, path),
+        std.sys.IoError { kind, .. } => fail fault(place, path, "this file cannot be put in its place", kind),
+    }
+}
+
+/// Whether the file system does not know an operation, as opposed to an operation that failed. Folders cannot be linked either.
+priv fn is_missing(kind: std.sys.IoKind) -> bool {
+    match kind { .NotPermitted | .Invalid | .IsDir => true, .Other { code } => code == std.os.ENOSYS || code == std.os.ENOTSUP, _ => false }
+}
+
+/// Exchanges our old file with the new one, whose hash is `hash`, in one step. What came out is looked at, because it can be another file than the one that was planned for.
+priv fn replace(place: Place, new: str, hash: str, step: Step, mut stage: Stage) needs { std.sys.Fs } fails { Fault } {
+    let to = on_disk(place, step.path)
+    std.sys.Fs.exchange(new, to) catch {
+        std.sys.IoError { kind: .NotFound, .. } => { put(place, new, step.path)?; return },
+        std.sys.IoError { kind, .. } => {
+            if !is_missing(kind) { fail fault(place, step.path, "this file cannot be replaced", kind) }
+            take_out(place, step, mut stage)?
+            put(place, new, step.path)?
+            return
+        },
+    }
+    if !was_ours(place, step, new) {
+        std.sys.Fs.exchange(new, to) catch { std.sys.IoError { kind, .. } => fail lost(place, step.path, new, kind) }
+        // When the folder became a link only after the first exchange, this one took a file out of the other folder.
+        if (hash_of(new) ?? "") != hash { std.sys.Fs.exchange(new, to) catch { std.sys.IoError { kind, .. } => fail lost(place, step.path, new, kind) } }
+        fail changed(place, step.path)
+    }
+}
+
+/// Moves our old file into the stage. One that is gone already is no mistake.
+priv fn take_out(place: Place, step: Step, mut stage: Stage) needs { std.sys.Fs } fails { Fault } {
+    let spare = "${stage.path}/o${stage.spare}"
+    stage.spare += 1
+    std.sys.Fs.rename(on_disk(place, step.path), spare) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return,
+        std.sys.IoError { kind, .. } => fail fault(place, step.path, "this file cannot be removed", kind),
+    }
+    if !was_ours(place, step, spare) {
+        put(place, spare, step.path) catch { Fault { text, .. } => fail Fault { file: shown(place, step.path), text: "this file is not ours and was moved to ${bloodbinder.shown(spare)}, and could not be moved back: $text" } }
+        fail changed(place, step.path)
+    }
+}
+
+priv fn lost(place: Place, path: str, now: str, kind: std.sys.IoKind) -> Fault {
+    Fault { file: shown(place, path), text: "this file is not ours and was moved to ${bloodbinder.shown(now)}, and could not be moved back: ${kind.message()}" }
+}
+
+/// Removes the folders that held our files and are empty now. An interrupted build can have left some. One that cannot be removed stays, because the site
+/// is right with it too.
+priv fn drop_folders(place: Place, plan: Plan, mut touched: Set<str>, mut messages: Vec<bloodbinder.Message>) needs { std.sys.Fs } fails { Fault } {
+    for path in plan.stale {
+        let folder = holder_of(path)
+        while !folder.is_empty() && !plan.needed.contains(folder) && (std.sys.Fs.resolve(on_disk(place, folder)) ?? "") == on_disk(place, folder) {
+            let is_there = kind_at(on_disk(place, folder)) catch { std.sys.IoError { kind, .. } => fail fault(place, folder, "this folder cannot be used", kind) }
+            if is_there is .Some(_) && !remove_empty(place, folder, mut messages) { break }
+            folder = holder_of(folder)
+            let _ = touched.insert(folder.clone())
+        }
+    }
+}
+
+/// Whether the folder was empty and is removed.
+priv fn remove_empty(place: Place, folder: str, mut messages: Vec<bloodbinder.Message>) -> bool needs { std.sys.Fs } {
+    let path = on_disk(place, folder)
+    try {
+        if !(kind_at(path)? is .Some(.Dir)) { return false }
+        let listing = std.sys.Fs.list_lossless(path)?
+        if !listing.entries.is_empty() || !listing.invalid.is_empty() { return false }
+        std.sys.Fs.remove(path)?
+        true
+    } catch {
+        // Somebody put a file into it just now.
+        std.sys.IoError { kind: .NotEmpty, .. } => false,
+        std.sys.IoError { kind, .. } => {
+            messages.push(bloodbinder.Message { level: .Warning, file: shown(place, folder), line: 0, text: "this folder held pages that are gone, and it cannot be removed: ${kind.message()}" })
+            false
+        },
+    }
+}
+
+/// Returns when the names in the folders `touched` are on the disk.
+priv fn finish(place: Place, touched: Set<str>) needs { std.sys.Fs, std.tasks.Tasks } fails { Fault } {
+    let folders = touched.items_view().to_vec()
+    let root = place.root.clone()
+    let failed = std.tasks.par_map_dynamic(folders, 1) { folder => (try sync_if_there(if folder.is_empty() { root.clone() } else { "$root/$folder" })).err() }
+    for i in 0..failed.len() { if failed[i] is .Some(e) { fail Fault { file: shown(place, folders[i]), text: "it is not certain that the files are on the disk: ${e.kind.message()}" } } }
+}
+
+priv fn sync_if_there(folder: str) needs { std.sys.Fs } fails { std.sys.IoError } { if kind_at(folder)? is .Some(.Dir) { sync_folder(folder)? } }
+
+/// Removes the stage that `list` names. A file in it that is not ours stays there.
+priv fn clean_stage(place: Place, list: List, mut messages: Vec<bloodbinder.Message>) needs { std.sys.Fs } {
+    if list.stage.is_empty() { return }
+    try { empty_stage(place, list, mut messages)? } catch {
+        std.sys.IoError { kind, .. } => messages.push(bloodbinder.Message { level: .Warning, file: shown(place, list.stage), line: 0,
+            text: "this folder holds what a build prepared, and it cannot be removed: ${kind.message()}. Delete it" }),
+    }
+}
+
+priv fn empty_stage(place: Place, list: List, mut messages: Vec<bloodbinder.Message>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = on_disk(place, list.stage)
+    if !(kind_at(path)? is .Some(.Dir)) { return }
+    let ours: Set<str> = Set.new<str>()
+    for e in list.files { for h in e.hashes { let _ = ours.insert(h.clone()) } }
+    let others = 0u64
+    for entry in std.sys.Fs.list_lossless(path)?.entries {
+        let is_ours = entry.kind is .File && (if list.placing { ours.contains(hash_of("$path/${entry.name}")?) } else { is_new(entry.name) })
+        if is_ours { std.sys.Fs.remove("$path/${entry.name}")?; continue }
+        others += 1
+        messages.push(bloodbinder.Message { level: .Warning, file: shown(place, "${list.stage}/${entry.name}"), line: 0, text: "an interrupted build moved this here, and it is not ours, so it stays; move it back or delete it" })
+    }
+    if others == 0 { std.sys.Fs.remove(path)? }
+    // Before the list forgets the stage.
+    sync_folder(place.root)?
+}
+
+/// `n12`, or the file that tries accents.
+priv fn is_new(name: str) -> bool {
+    if bloodbinder.composed(name) == ACCENT { return true }
+    if name.len() < 2 || name.byte(0) != 'n' { return false }
+    for b in std.bytes.of_str(name[1..].clone()) { if b < '0' || b > '9' { return false } }
+    true
+}

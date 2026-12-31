@@ -1,0 +1,387 @@
+/// Interruptions, a full disk, and somebody who changes the output folder while a build runs.
+namespace output
+
+priv fn before() -> Vec<File> { site([("/", "home"), ("/guide/", "guide"), ("/old/page/", "old"), ("/x", "file"), ("/same.txt", "same")]) }
+
+/// Something to add, to replace, to remove, and a file that becomes a folder.
+priv fn after() -> Vec<File> { site([("/", "home 2"), ("/guide/", "guide 2"), ("/new/page/", "new"), ("/x/", "folder"), ("/same.txt", "same")]) }
+
+priv const AFTER: str = "CNAME: mine\nguide/index.html: guide 2\nguide/notes.txt: mine\nindex.html: home 2\nnew/page/index.html: new\nsame.txt: same\nx/index.html: folder\n"
+
+priv const BEFORE: str = "CNAME: mine\nguide/index.html: guide\nguide/notes.txt: mine\nindex.html: home\nold/page/index.html: old\nsame.txt: same\nx: file\n"
+
+/// The first build, and two foreign files that are safe on the disk.
+priv fn begin() needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
+    put_file("/s/public/CNAME", "mine")?
+    put_file("/s/public/guide/notes.txt", "mine")?
+    for folder in ["/", "/s", "/s/public", "/s/public/guide"] { sync_folder(folder)? }
+    if bloodbinder.has_errors(write("/s", "/s/public", before(), false).messages) { fail std.sys.io(.Invalid, "first build") }
+}
+
+priv layer Interrupted: std.sim.CutSweepTarget needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+    fn setup() fails { std.sys.IoError } { begin()? }
+    fn run() fails { std.sys.IoError } { if bloodbinder.has_errors(write("/s", "/s/public", after(), false).messages) { fail std.sys.io(.Invalid, "second build") } }
+    fn verify() -> bool fails { std.sys.IoError } { is_repaired() }
+}
+
+/// Whether the next build works, leaves nothing behind and keeps the foreign files.
+priv fn is_repaired() -> bool needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+    let r = write("/s", "/s/public", after(), false)
+    if !bloodbinder.has_errors(r.messages) && r.messages.len() == 2 && tree("/s/public") == AFTER { return true }
+    let _ = dbg("${told(r)}${tree("/s/public")}")
+    false
+}
+
+test "after a power failure at any step, the next build works and keeps foreign files" {
+    provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Env.Test, std.tasks.PoolTasks, Interrupted } {
+        let sweep = std.sim.sim_fs_cut_sweep()?
+        assert sweep.baseline()
+        assert sweep.edges() > 30
+        assert sweep.first_bad() == (0, false)
+        assert sweep.passed()
+    }
+}
+
+/// The program is ended, and what it did so far stays.
+test "after an end at any step, the next build works, also when that one is ended too" {
+    provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Env.Test, std.tasks.PoolTasks } { ended_anywhere()? }
+    provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Env.Test, std.tasks.PoolTasks, Plain } { ended_anywhere()? }
+}
+
+priv fn ended_anywhere() needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks, std.sim.Disk } fails { std.sys.IoError } {
+    let steps = 0u64
+    for first in 1u64..200 {
+        let _ = std.sim.Disk.run(.Reset)?
+        begin()?
+        let _ = std.sim.Disk.run(.Cut { at: first, before: false })?
+        let _ = write("/s", "/s/public", after(), false)
+        let hit = std.sim.Disk.run(.CutState)? is .Cut { hit: true, .. }
+        if !hit { steps = first - 1; break }
+        // Then a build of the old site, ended somewhere else.
+        let _ = std.sim.Disk.run(.Cut { at: 1 + first * 7 % 31, before: true })?
+        let _ = write("/s", "/s/public", before(), false)
+        let _ = std.sim.Disk.run(.Cut { at: 0, before: false })?
+        assert is_repaired()
+    }
+    assert steps > 30
+}
+
+test "a file that somebody makes after an interrupted build at the place of a new page" {
+    provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        let met = 0u64
+        for n in 2u64..120 {
+            // On this disk even an empty file is recognised as somebody else's.
+            let (at, text) = (n / 2, if n % 2 == 0 { "thesis" } else { "" })
+            let _ = std.sim.Disk.run(.Reset)?
+            begin()?
+            let _ = std.sim.Disk.run(.Cut { at, before: false })?
+            let _ = write("/s", "/s/public", after(), false)
+            let _ = std.sim.Disk.run(.Cut { at: 0, before: false })?
+            if std.sys.Fs.exists("/s/public/new/page/index.html")? { continue }
+            met += 1
+            put_file("/s/public/new/page/index.html", text)?
+            let r = write("/s", "/s/public", after(), false)
+            assert bloodbinder.has_errors(r.messages) && std.sys.Fs.read_text("/s/public/new/page/index.html")? == text
+            assert !bloodbinder.has_errors(write("/s", "/s/public", before(), false).messages)
+            assert std.sys.Fs.read_text("/s/public/new/page/index.html")? == text
+        }
+        assert met > 10
+    }
+}
+
+test "a full disk" {
+    let (refused, met) = (0u64, 0u64)
+    for room in 1u64..500 {
+        provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+            begin()?
+            let used = 0u64
+            if std.sim.Disk.run(.Dump)? is .Files(files) { for f in files { used += f.1.len() } }
+            std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: used + room * 5 })
+            let r = write("/s", "/s/public", after(), false)
+            if bloodbinder.has_errors(r.messages) {
+                refused += 1
+                let text = told(r)
+                assert text.contains("No space left on device") && (text.starts_with("public/") || text.starts_with(".bloodbinder/"))
+                if text.contains("The output is incomplete: nothing in it has changed") { met += 1; assert tree("/s/public") == BEFORE }
+            }
+            std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: 0 })
+            assert is_repaired()
+        }
+    }
+    assert refused > 5 && met > 0
+}
+
+/// Does what the file `/meddle` says just before a file is moved into its place or out of it: line 1 is the place, line 2 what happens there.
+priv layer Meddling: std.sys.Fs needs { std.sys.Fs } {
+    fn exchange(from: str, to: str) fails { std.sys.IoError } { meddle(to)?; std.sys.Fs.exchange(from, to)?; meddle("after $to")? }
+    fn link_os(from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } { meddle(to.display_safe())?; std.sys.Fs.link_os(from, to)? }
+    fn rename(from: str, to: str) fails { std.sys.IoError } { meddle(from)?; std.sys.Fs.rename(from, to)? }
+    fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } { if how is .CreateNew { meddle("new $path")? }; std.sys.Fs.open(path, how)? }
+    ..
+}
+
+priv fn meddle(at: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let order = (std.sys.Fs.read_text("/meddle") catch { std.sys.IoError { .. } | std.Malformed { .. } => return }).lines()
+    if order[0] != at { return }
+    let place = if at.starts_with("/") { at.clone() } else { at[(at.find(" ") ?? 0) + 1..].clone() }
+    std.sys.Fs.remove("/meddle")?
+    match order[1] {
+        "file" => { if std.sys.Fs.exists(place)? { std.sys.Fs.remove(place)? }; put_file(place, "thesis")? },
+        "link" => { if std.sys.Fs.exists(place)? { std.sys.Fs.remove(place)? }; std.sys.Fs.symlink("/docs/thesis.txt", place)? },
+        "folder" => { if std.sys.Fs.exists(place)? { std.sys.Fs.remove(place)? }; put_file("$place/thesis.txt", "thesis")? },
+        _ => { let folder = std.path.parent(place) ?? "/"; std.sys.Fs.rename(folder, "/away")?; std.sys.Fs.symlink("/docs", folder)? },
+    }
+}
+
+/// Neither exchanges files nor makes a second name for one, as some network and USB disks.
+priv layer Plain: std.sys.Fs needs { std.sys.Fs } {
+    fn exchange(_from: str, to: str) fails { std.sys.IoError } { fail std.sys.io(.Invalid, to) }
+    fn link_os(_from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } { fail std.sys.io(.NotPermitted, to.display_safe()) }
+    ..
+}
+
+priv fn meddled(place: str, what: str) needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    put_file("/docs/thesis.txt", "thesis")?
+    // With the content of our old page, which the hash alone would take for ours.
+    let twin = if place.contains("/guide/") { "guide" } else if place.contains("/old/") { "old" } else { "docs" }
+    put_file("/docs/index.html", twin)?
+    put_file("/meddle", "$place\n$what")?
+    let r = write("/s", "/s/public", after(), false)
+    assert bloodbinder.has_errors(r.messages) && told(r).contains("The output is incomplete")
+    assert !std.sys.Fs.exists("/meddle")?
+    assert std.sys.Fs.read_text("/docs/thesis.txt")? == "thesis" && std.sys.Fs.read_text("/docs/index.html")? == twin
+    if what != "holder" {
+        let there = if what == "folder" { "$place/thesis.txt" } else { place.clone() }
+        assert std.sys.Fs.read_text(std.sys.Fs.resolve(there)?)? == "thesis"
+    }
+    // Nothing of the build is left when the foreign file is moved away.
+    if what == "holder" { let folder = std.path.parent(place) ?? "/"; std.sys.Fs.remove(folder)?; if !std.sys.Fs.exists(folder)? { std.sys.Fs.rename("/away", folder)? } } else { std.sys.Fs.remove_tree(place)? }
+    assert is_repaired()
+}
+
+test "a file, a link or a folder that somebody puts in the place of a page while the build runs" {
+    for place in ["/s/public/index.html", "/s/public/guide/index.html", "/s/public/new/page/index.html", "/s/public/old/page/index.html", "/s/public/x"] {
+        for what in ["file", "link", "folder", "holder"] {
+            // The output folder itself cannot be exchanged in this way: the notes of this test are beside it.
+            if what == "holder" && (place == "/s/public/index.html" || place == "/s/public/x") { continue }
+            provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Meddling } { begin()?; meddled(place, what)? }
+            provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Plain, Meddling } { begin()?; meddled(place, what)? }
+        }
+    }
+}
+
+test "a disk that can neither exchange files nor link them" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Plain } { begin()?; assert is_repaired() }
+}
+
+test "a folder that becomes a link just after a page in it was exchanged" {
+    // The second text is that of another page of ours, so the hash does not tell that it is foreign.
+    for text in ["thesis", "home"] {
+        provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Meddling } {
+            begin()?
+            put_file("/docs/index.html", text)?
+            put_file("/meddle", "after /s/public/guide/index.html\nholder")?
+            let r = write("/s", "/s/public", after(), false)
+            assert bloodbinder.has_errors(r.messages) && !std.sys.Fs.exists("/meddle")?
+            assert tree("/docs") == "index.html: $text\n"
+            std.sys.Fs.remove("/s/public/guide")?
+            std.sys.Fs.rename("/away", "/s/public/guide")?
+            assert is_repaired()
+        }
+    }
+}
+
+test "a file that somebody makes in the last moment, on a disk that cannot link" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Meddling, Plain } {
+        begin()?
+        put_file("/meddle", "new /s/public/new/page/index.html\nfile")?
+        let r = write("/s", "/s/public", after(), false)
+        assert bloodbinder.has_errors(r.messages) && !std.sys.Fs.exists("/meddle")?
+        assert std.sys.Fs.read_text("/s/public/new/page/index.html")? == "thesis"
+        std.sys.Fs.remove("/s/public/new/page/index.html")?
+        assert is_repaired()
+    }
+}
+
+/// `/s/public/guide` is a mounted folder.
+priv layer Mounted: std.sys.Fs needs { std.sys.Fs } {
+    fn rename(from: str, to: str) fails { std.sys.IoError } {
+        if from.starts_with("/s/public/guide/") != to.starts_with("/s/public/guide/") { fail std.sys.io(.Other { code: std.os.EXDEV }, to) }
+        std.sys.Fs.rename(from, to)?
+    }
+    ..
+}
+
+/// `/s/public/guide` is a part of the disk that counts as another one, as a subvolume of btrfs, where only the move of a real file fails.
+priv layer Subvolume: std.sys.Fs needs { std.sys.Fs } {
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } {
+        let s = std.sys.Fs.stat(path)?
+        if path == "/s/public/guide" { s.dev += 1 }
+        s
+    }
+    ..
+}
+
+test "a subvolume inside the output folder" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        begin()?
+        provide { Subvolume } { assert told(write("/s", "/s/public", after(), false)).contains("public/guide: error: another disk or folder is mounted here") }
+        assert tree("/s/public") == BEFORE && is_repaired()
+    }
+}
+
+test "a folder that is mounted inside the output folder" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        begin()?
+        provide { Mounted } {
+            let r = write("/s", "/s/public", after(), false)
+            assert told(r).contains("public/guide: error: another disk or folder is mounted here") && told(r).contains("nothing in it has changed")
+            assert tree("/s/public") == BEFORE
+            // It does no harm while nothing in it changes.
+            let files = site([("/", "home 2"), ("/guide/", "guide"), ("/old/page/", "old"), ("/x", "file"), ("/same.txt", "same")])
+            assert !bloodbinder.has_errors(write("/s", "/s/public", files, false).messages)
+        }
+        assert is_repaired()
+    }
+}
+
+/// The folder `/s/public/old` is in use, so it cannot be removed.
+priv layer Busy: std.sys.Fs needs { std.sys.Fs } {
+    fn remove(path: str) fails { std.sys.IoError } { if path == "/s/public/old" { fail std.sys.io(.Other { code: std.os.EBUSY }, path) }; std.sys.Fs.remove(path)? }
+    ..
+}
+
+test "an empty folder that cannot be removed does not stop the build" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Busy } {
+        begin()?
+        let r = write("/s", "/s/public", after(), false)
+        assert !bloodbinder.has_errors(r.messages) && told(r).contains("public/old: warning: this folder held pages that are gone, and it cannot be removed")
+        assert tree("/s/public") == AFTER.replace("same.txt", "old/\nsame.txt")
+        assert write("/s", "/s/public", after(), false).messages.len() == 3
+    }
+}
+
+/// `/alias` is a second name of `/data`, `/src` of `/data/s` and `/top` of the root, as bind mounts give.
+priv layer Alias: std.sys.Fs needs { std.sys.Fs } {
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } { std.sys.Fs.stat(match path { "/alias" => "/data", "/src" => "/data/s", "/top" => "/", _ => path })? }
+    ..
+}
+
+test "an output folder that holds the source or home folder under another name" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Alias } {
+        put_file("/data/s/a.md", "")?
+        put_file("/data/home/me/thesis.txt", "x")?
+        put_file("/other/a.md", "")?
+        std.sys.Fs.make_dir_all("/alias")?
+        std.sys.Env.TestControl.set("HOME", "/data/home/me")
+        for (source, why) in [("/data/s", "holds the source folder"), ("/other", "is your home folder or holds it")] {
+            let r = write(source, "/alias", site([("/", "home")]), false)
+            assert r.messages.len() == 1 && r.messages[0].text.contains(why) && tree("/alias") == ""
+        }
+    }
+}
+
+test "the source folder is mounted from the output folder, and the output folder is the root under another name" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Alias } {
+        put_file("/data/s/a.md", "")?
+        put_file("/src/a.md", "")?
+        std.sys.Fs.make_dir_all("/top")?
+        let r = write("/src", "/data", site([("/", "home"), ("/s/x.txt", "x")]), false)
+        assert r.messages.len() == 1 && r.messages[0].text.contains("under another name") && tree("/data") == "s/a.md: \n"
+        assert write("/src", "/top", site([("/", "home")]), false).messages[0].text.contains("holds the source folder") && tree("/top") == ""
+    }
+}
+
+/// Takes only names in ASCII.
+priv layer Narrow: std.sys.Fs needs { std.sys.Fs } {
+    fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } { if path.contains("\u{E9}") { fail std.sys.io(.Invalid, path) }; std.sys.Fs.open(path, how)? }
+    ..
+}
+
+test "a disk that takes no accents, and a site without any" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Narrow } { assert told(build([("/", "home")])?) == "" }
+}
+
+/// Finds a file whatever way its accents are stored, but tells capitals apart.
+priv layer AccentsAlike: std.sys.Fs needs { std.sys.Fs } {
+    fn exists(path: str) -> bool fails { std.sys.IoError } { std.sys.Fs.exists(path)? || std.sys.Fs.exists(bloodbinder.composed(path))? }
+    ..
+}
+
+test "names that differ only in how accents are stored" {
+    let files = [("/caf\u{E9}.png", "1"), ("/cafe\u{301}.png", "2"), ("/", "home")]
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } { assert told(build(files)?) == "" }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, AccentsAlike } {
+        let r = build(files)?
+        assert r.messages.len() == 1 && r.messages[0].text.contains("how accents are stored") && tree("/s/public") == ""
+        assert told(build([("/Map.png", "1"), ("/map.png", "2")])?) == ""
+    }
+}
+
+/// Finds a file whatever the capitals of the name are.
+priv layer CapitalsAlike: std.sys.Fs needs { std.sys.Fs } {
+    fn exists(path: str) -> bool fails { std.sys.IoError } { std.sys.Fs.exists(path)? || std.sys.Fs.exists(std.text.lower(path))? }
+    ..
+}
+
+test "names that differ only in capitals" {
+    let files = [("/Map.png", "1"), ("/map.png", "2"), ("/", "home")]
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        assert told(build(files)?) == ""
+        assert tree("/s/public") == "Map.png: 1\nindex.html: home\nmap.png: 2\n"
+    }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, CapitalsAlike } {
+        let _ = build([("/Map.png", "1"), ("/", "home")])?
+        // The file got another name in the source folder.
+        for next in [[("/map.png", "1"), ("/", "home")], [("/Map.png", "2"), ("/map.png", "1")]] {
+            let r = build(next)?
+            assert r.messages.len() == 1 && r.messages[0].level is .Error && r.messages[0].text.contains("only in capitals")
+            assert tree("/s/public") == "Map.png: 1\nindex.html: home\n"
+        }
+    }
+}
+
+test "on a real disk" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        // The tests run in the project's folder. `out` is not part of the repository.
+        std.sys.Fs.make_dir_all("out")?
+        let dir = std.r#test.TempDir.new_in(std.sys.Fs.resolve("out")?, "output")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        put_file("$root/s/photo.jpg", "photo")?
+        put_file("$root/docs/index.html", "docs")?
+        put_file("$root/s/public/CNAME", "mine")?
+        std.sys.Fs.write_os(std.path.OsPath.from_str("$root/s/public").join([99, 233]), [])?
+        let files = before()
+        files.push(File { address: "/photo.jpg", body: .Copy("photo.jpg") })
+        let r = write("$root/s", "$root/s/public", files, false)
+        assert told(r) == "public/CNAME: warning: no build of this source folder wrote this file, so it stays as it is\npublic/c\u{FFFD}: warning: no build of this source folder wrote this file, so it stays as it is\n"
+        assert r.written == 6 && std.sys.Fs.stat("$root/s/public/index.html")?.mode % 512 == 420
+        assert write("$root/s", "$root/s/public", files, false).unchanged == 6
+        // The next build replaces, adds and removes. A second name of an old file keeps the old content.
+        std.sys.Fs.link_os(std.path.OsPath.from_str("$root/s/public/index.html"), std.path.OsPath.from_str("$root/kept.html"))?
+        let next = write("$root/s", "$root/s/public", after(), false)
+        assert next.written == 4 && next.removed == 3 && next.messages.len() == 2
+        assert std.sys.Fs.read_text("$root/kept.html")? == "home" && std.sys.Fs.read_text("$root/s/public/x/index.html")? == "folder"
+        assert !std.sys.Fs.exists("$root/s/public/old")? && !std.sys.Fs.exists("$root/s/public/photo.jpg")?
+        assert std.sys.Fs.list("$root/s/public")?.len() == 6
+        // A link in the place of a folder.
+        std.sys.Fs.remove_tree("$root/s/public/guide")?
+        std.sys.Fs.symlink("$root/docs", "$root/s/public/guide")?
+        assert write("$root/s", "$root/s/public", before(), false).messages[0].level is .Error
+        assert std.sys.Fs.read_text("$root/docs/index.html")? == "docs"
+        // Another build holds the lock.
+        std.sys.Fs.remove("$root/s/public/guide")?
+        let fd = std.sys.Fs.open("$root/s/.bloodbinder/lock", .ReadWrite)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.lock(fd, .Exclusive)?
+        assert write("$root/s", "$root/s/public", before(), false).messages[0].text.starts_with("another build")
+        std.sys.Fs.lock(fd, .Unlock)?
+        assert !bloodbinder.has_errors(write("$root/s", "$root/s/public", before(), false).messages)
+        // A folder that cannot be written to, and one that belongs to everybody.
+        std.sys.Fs.create_dir_mode("$root/shut", 320)?
+        let shut = write("$root/s", "$root/shut", before(), false)
+        assert shut.messages.len() == 1 && shut.messages[0].text.contains("Permission denied") && shut.messages[0].text.contains("nothing in it has changed")
+        for folder in ["/", std.sys.Fs.resolve("$root/..")?] { assert write("$root/s", folder, before(), false).messages[0].level is .Error }
+    }
+}
