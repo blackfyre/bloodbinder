@@ -1,19 +1,6 @@
 /// The scenarios of the specification `code-highlighting` that need a page, on folders in memory with the grammars that are shipped.
 namespace markdown
 
-/// The grammars in `packages/grammars`.
-priv fn shipped() -> Vec<highlight.Source> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let out: Vec<highlight.Source> = []
-    for folder in ["chroma", "own"] {
-        for entry in std.sys.Fs.list("packages/grammars/$folder")? {
-            if entry.name.ends_with(".xml") { out.push(highlight.Source { file: "$folder/${entry.name}", text: std.sys.Fs.read_text("packages/grammars/$folder/${entry.name}")? }) }
-        }
-    }
-    out.sort_by { (a: highlight.Source, b: highlight.Source) -> Ordering => a.file.cmp(b.file) }
-    assert out.len() == 241
-    out
-}
-
 /// A grammar that gives every word `kind`.
 priv fn words(name: str, alias: str, kind: str) -> str {
     "<lexer>\n<config><name>$name</name><alias>$alias</alias></config>\n<rules><state name=\"root\">\n<rule pattern=\"\\w+\"><token type=\"$kind\"/></rule>\n<rule pattern=\"\\W+\"><token type=\"Text\"/></rule>\n</state></rules></lexer>"
@@ -40,8 +27,7 @@ priv fn tokens_in(html: str) -> str {
 }
 
 test "an unknown language gives lines, and a warning with file, line and similar names" {
-    let grammars: Vec<highlight.Source> = []
-    provide { std.sys.Host } { grammars = shipped()? }
+    let grammars = built_in.grammars()
     provide { std.sys.MemFs } {
         let page = "# Notes\n\n${"text\n".repeat(9)}```dbmll\na < b\n\nc\n```\n\n```go\na\n\nc\n```\n"
         let html = in_site_with([("notes.md", page)], "notes.md", grammars)?
@@ -52,8 +38,7 @@ test "an unknown language gives lines, and a warning with file, line and similar
 }
 
 test "similar names are few, can be written behind a fence, and are left out when there are none" {
-    let grammars: Vec<highlight.Source> = []
-    provide { std.sys.Host } { grammars = shipped()? }
+    let grammars = built_in.grammars()
     let library = highlight.Library.load(grammars)
     let cases: Vec<(str, str)> = [("pyhton", "python"), ("PYTHN", "python"), ("javascrpt", "javascript"), ("dokcerfile", "dockerfile"), ("plain-words-nobody-knows", "")]
     for (wrong, right) in cases {
@@ -211,8 +196,7 @@ priv const LEAST: [(str, str); 25] = [
 ]
 
 test "the 25 least languages on one page have colours and give no warning" {
-    let grammars: Vec<highlight.Source> = []
-    provide { std.sys.Host } { grammars = shipped()? }
+    let grammars = built_in.grammars()
     let body = ""
     for (language, code) in LEAST { body.push("```$language\n$code\n```\n\n") }
     let html = ""
