@@ -118,13 +118,22 @@ test "a mistake in a template is reported once, with the first page and the numb
     provide { std.sys.MemFs } {
         let files = [("index.md", "# Start"), ("a.md", ""), ("b.md", ""), ("c.md", "```sh\nx\n```"), ("templates/page.html", "\n{% for i in [1, 2] %}<a href=\"{{ \"x:\" }}\"></a>{% endfor %}")]
         let got = page_of_site(files, "index.md")?
-        assert got.starts_with("templates/page.html:2: warning: the address is") && got.contains("(in the page a.md and 2 more)\n<!doctype") && std.text.count(got, "warning") == 1
+        assert got.starts_with("templates/page.html:2: warning: the address is") && got.contains("(in the page a.md and 2 more pages)\n<!doctype") && std.text.count(got, "warning") == 1
         files[4] = ("templates/page.html", "{{ page.no }}")
-        assert page_of_site(files, "index.md")? == "templates/page.html:1: error: unknown name `no`; the nearest known name is `url`\n" ||
-            page_of_site(files, "index.md")?.ends_with(" (in the page a.md and 2 more)\n")
+        assert page_of_site(files, "index.md")? == "templates/page.html:1: error: unknown name `no`; the nearest known name is `kind` (in the page a.md and 2 more pages)\n"
+        // Two blocks and the page itself are one page.
+        files[4] = ("templates/code.html", "{% include \"p\" %}")
+        assert page_of_site([("index.md", ""), ("c.md", "```\nx\n```\n\n```\ny\n```"), ("templates/code.html", "{% include \"p.html\" %}"), ("templates/page.html", "{% include \"p.html\" %}"), ("templates/p.html", "{{ page.no }}")], "c.md")?.contains("(in the code block at c.md:1 and 2 more pages)")
         // The template for code runs before the content of any page is finished.
         files[4] = ("templates/code.html", "{{ page.title }}{{ page.content }}")
         assert page_of_site(files, "index.md")?.starts_with("templates/code.html:1: error: unknown name `content`") && page_of_site(files, "index.md")?.ends_with("(in the code block at c.md:1)\n")
+    }
+}
+
+test "line breaks of a value are not lines of the template" {
+    provide { std.sys.MemFs } {
+        let got = page_of_site([("bloodbinder.toml", "raw_html = true"), ("index.md", "a\n\nb\n\n<textarea><b>"), ("templates/home.html", "{{ page.content }}\n{{ page.title }}")], "index.md")?
+        expect(got.starts_with("templates/home.html:2: error: this value is inside `<textarea>` (which began in line 1)"), got)
     }
 }
 

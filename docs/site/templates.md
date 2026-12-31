@@ -4,7 +4,7 @@ Templates turn pages into HTML. They are text files in the folder `templates` of
 The language resembles Jinja and Twig.
 
 > The command that builds a site does not exist yet. The templates described here are finished and tested, and `bloodbinder explain` works.
-> Each example on this page is run by a test. The built-in templates are plain for now; their look comes later.
+> The blocks with templates and commands and the examples of the filters are run by tests. The built-in templates are plain for now; their look comes later.
 
 ## Which template a page gets
 
@@ -27,8 +27,8 @@ looked for page.html:
   2. built-in/page.html: found
 ```
 
-`--source FOLDER` names the folder of the site when you are somewhere else. The path of the page is always seen from that folder. A section
-without a file of its own is named by its folder, as in `bloodbinder explain guide`.
+`--source FOLDER` names the folder of the site when you are somewhere else. The path of the page is always seen from that folder. A folder
+stands for its own page, as in `bloodbinder explain guide`.
 
 The built-in templates are:
 
@@ -393,7 +393,8 @@ A value is written so that it cannot become markup. How depends on the place whe
 | in an attribute with an address, such as `href` or `src` | is replaced by `#` with a warning when it starts with a scheme that is not known to be harmless, such as `javascript:` |
 | in `<script>`, `<style>`, or an attribute for events such as `onclick` | needs the filter `json` or `raw` |
 | in the attribute `style` | may have letters, digits, spaces and `# % . , - _`. Anything else needs a filter |
-| in an attribute without quotation marks, or elsewhere in a tag | is an error |
+| in `srcdoc` | is an error, except finished HTML at the start of the attribute |
+| in an attribute without quotation marks, or elsewhere in a tag | is an error. Only a whole number may be in the name of a tag: `<h{{ heading.level }}>` |
 
 ```jinja
 <h1>{{ page.title }}</h1>
@@ -401,7 +402,7 @@ A value is written so that it cannot become markup. How depends on the place whe
 ```
 
 ```text
-templates/page.html:2: error: this value is inside `<script>`, where escaping for HTML does not protect; expected the filter `json`, as in `{{ value | json }}` (in the page guide/install.md and 1 more)
+templates/page.html:2: error: this value is inside `<script>`, where escaping for HTML does not protect; expected the filter `json`, as in `{{ value | json }}` (in the page guide/install.md and 1 more page)
 ```
 
 ```jinja
@@ -424,4 +425,4 @@ A template is trusted: what you write in it is not checked for scripts. The filt
 A build stops with file and line when a template never ends or takes too much: 50 templates inside each other through `include`, 300 levels of tags,
 blocks and templates together, 10,000,000 steps for a page, 100 MB for a page, and about 32 MB for a value that a template makes.
 
-A message about a template names the first page on which it came up, and on how many others it did.
+A message about a template names the first page on which it came up, and how many more pages have it.

@@ -18,9 +18,16 @@ test "the reason for a template is visible" {
         assert explained(files, "guide/Első.md")? == "guide/Első.md\naddress: /docs/guide/első/\ntemplate: wide.html\nlooked for wide.html, which the front matter names in line 2:\n  1. templates/wide.html: found\n"
         for form in ["guide", "guide/", "/s/guide"] { assert explained(files, form)? == "guide/\naddress: /docs/guide/\ntemplate: section.html\nlooked for section.html:\n  1. templates/section.html: found\n" }
         for form in [".", "./", "/s"] { assert explained(files, form)?.starts_with("/\naddress: /docs/\ntemplate: home.html\n") }
+        for (folder, file) in [("trip", "trip/index.md"), ("notes/", "notes/_index.md")] {
+            assert explained([("trip/index.md", ""), ("trip/a.png", ""), ("notes/_index.md", ""), ("notes/a.md", "")], folder)?.starts_with("$file\n")
+        }
         assert explained(files, "wip.md")? == "error: wip.md is a draft, or lies in a section that is one, so it has no address and no template\n"
         assert explained(files, "guide/strat.md")? == "error: guide/strat.md is no page of the folder /s; expected the path of a Markdown file in it. The nearest is guide/start.md\n"
     }
+}
+
+test "a name with control characters stays one line" {
+    provide { std.sys.MemFs } { assert explained([("a.md", "---\ntemplate: \"a\\nb\"\n---\n")], "a.md")?.contains("\nlooked for \"a\\nb\", which") }
 }
 
 test "no template, and content with a mistake" {

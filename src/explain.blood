@@ -4,7 +4,7 @@ namespace bloodbinder
 /// `text` is for the output and `errors` for the error output. `errors` is empty when a template was found.
 pub struct Explanation { pub text: str, pub errors: str }
 
-/// `file` is relative to the source folder, or absolute. A section without a file of its own is named by its folder.
+/// `file` is relative to the source folder, or absolute. A folder stands for its own page.
 pub fn explain(folder: str, file: str) -> Explanation needs { std.sys.Fs } {
     let reading = content.read(folder, content.Options { })
     let .Some(site) = reading.site else { return Explanation { text: "", errors: errors_of(reading.messages) } }
@@ -15,7 +15,7 @@ pub fn explain(folder: str, file: str) -> Explanation needs { std.sys.Fs } {
     for part in site.parts { if template.template_name(part) is .Some(name) { own.push(name.clone()) } }
     let choice = template.choose(page, own)
     let named = if page.template.is_empty() { "" } else { ", which the front matter names in line ${page.template_line}" }
-    let out = "${shown(page.file)}\naddress: ${site.base_path[0..site.base_path.len() - 1]}${page.address}\ntemplate: ${if choice.error is .Some(_) { "none" } else { choice.name.clone() }}\nlooked for ${choice.name}$named:\n"
+    let out = "${shown(page.file)}\naddress: ${site.base_path[0..site.base_path.len() - 1]}${page.address}\ntemplate: ${if choice.error is .Some(_) { "none" } else { shown(choice.name) }}\nlooked for ${shown(choice.name)}$named:\n"
     for k in 0..choice.places.len() { out.push("  ${k + 1}. ${shown(choice.places[k].file)}: ${if choice.places[k].found { "found" } else { "not there" }}\n") }
     Explanation { text: out, errors: if choice.error is .Some(m) { "${m.line_of_text()}\n" } else { "" } }
 }
@@ -45,6 +45,12 @@ priv fn page_from(site: pages.Site, wanted: str) -> Option<u64> {
     for i in 0..site.pages.len() {
         let p = site.pages[i]
         if p.file == wanted || (!p.has_file && p.file[0..p.file.len() - 1] == wanted) { return .Some(i) }
+        if !p.has_file { continue }
+        // `guide` stands for `guide/_index.md` or `guide/index.md`.
+        let name = std.text.ascii_lower_str(std.path.file_name(p.file) ?? "")
+        let folder = p.file[0..p.file.len() - name.len()].clone()
+        if folder.ends_with("/") { folder = folder[0..folder.len() - 1].clone() }
+        if folder == wanted && (name.starts_with("index.") || name.starts_with("_index.")) { return .Some(i) }
     }
     .None
 }

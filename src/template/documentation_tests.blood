@@ -66,6 +66,7 @@ test "each example in the documentation" {
             let file = std.text.strip_prefix(blocks[i].source.trim(), "bloodbinder explain ") ?? ""
             let e = bloodbinder.explain("/s", file)
             assert e.errors == ""
+            assert bloodbinder.explain("/s", "guide").text.starts_with("guide/_index.md\n")
             expect(e.text == blocks[i + 1].source, "gave ${std.text.fmt_quoted(e.text)}\n expected ${std.text.fmt_quoted(blocks[i + 1].source)}")
         }
     }

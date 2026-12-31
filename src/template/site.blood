@@ -4,8 +4,8 @@ namespace template
 /// `pages` has the HTML of each page, in the order of `Site.pages`. It is there unless a message is an error.
 pub struct Written { pub pages: Option<Vec<str>>, pub messages: Vec<bloodbinder.Message> }
 
-/// A message about a template, the place in the site where it came up first, the last one, and how many came after the first.
-priv struct Finding { priv message: bloodbinder.Message, priv place: str, priv last: str, priv others: u64 }
+/// A message about a template, the place in the site where it came up first, and the pages that have it.
+priv struct Finding { priv message: bloodbinder.Message, priv place: str, priv pages: Set<u64> }
 
 /// One mistake in a template comes up on every page that uses it, and is reported once.
 priv struct Findings { priv list: Vec<Finding>, priv known: Map<str, u64>, priv failed: bool }
@@ -32,7 +32,7 @@ pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source]) ->
     let out: Vec<str> = []
     for i in 0..site.pages.len() {
         data.names = [entry("page", page_at(i)), entry("site", .Shared(0))]
-        out.push(rendered(t, choices[i].name, data, "page ${bloodbinder.shown(site.pages[i].file)}", mut found))
+        out.push(rendered(t, choices[i].name, data, i, "page ${bloodbinder.shown(site.pages[i].file)}", mut found))
     }
     let failed = found.failed
     messages = reported(move found)
@@ -53,26 +53,27 @@ priv fn content_html(t: Templates, mut data: Data, i: u64, file: str, content: p
             .Html { html: h } => out.push(h),
             .Code { block } => {
                 data.names = [entry("code", code_data(block)), entry("page", page_at(i)), entry("site", .Shared(0))]
-                out.push(rendered(t, "code.html", data, "code block at ${bloodbinder.shown(file)}:${block.line}", mut found))
+                out.push(rendered(t, "code.html", data, i, "code block at ${bloodbinder.shown(file)}:${block.line}", mut found))
             },
         }
     }
     out
 }
 
-/// `place` is what the template is used for, for messages.
-priv fn rendered(t: Templates, name: str, data: Data, place: str, mut found: Findings) -> str {
+/// `i` is the page, and `place` says for messages what the template is used for.
+priv fn rendered(t: Templates, name: str, data: Data, i: u64, place: str, mut found: Findings) -> str {
     let Rendering { html: out, messages } = t.render(name, data)
     for m in messages {
         if m.level is .Error { found.failed = true }
         let key = m.line_of_text()
         if found.known.lookup(key) is .Some(k) {
-            // A loop in one page can give the same warning often.
-            if found.list[k].last != place { found.list[k].others += 1; found.list[k].last = place.clone() }
+            let _ = found.list[k].pages.insert(i)
             continue
         }
         found.known.insert(key, found.list.len())
-        found.list.push(Finding { message: m.clone(), place: place.clone(), last: place.clone(), others: 0 })
+        let on = Set.new<u64>()
+        let _ = on.insert(i)
+        found.list.push(Finding { message: m.clone(), place: place.clone(), pages: move on })
     }
     out ?? ""
 }
@@ -80,7 +81,8 @@ priv fn rendered(t: Templates, name: str, data: Data, place: str, mut found: Fin
 priv fn reported(move found: Findings) -> Vec<bloodbinder.Message> {
     let out: Vec<bloodbinder.Message> = []
     for f in found.list {
-        let more = if f.others == 0 { "" } else { " and ${f.others} more" }
+        let others = f.pages.len() - 1
+        let more = if others == 0 { "" } else if others == 1 { " and 1 more page" } else { " and $others more pages" }
         out.push(bloodbinder.Message { text: "${f.message.text} (in the ${f.place}$more)", ..f.message.clone() })
     }
     bloodbinder.sort_messages(mut out)
