@@ -1,4 +1,9 @@
 [
+  {"type":"Name","value":"Accept"},
+  {"type":"Text","value":" "},
+  {"type":"Operator","value":":"},
+  {"type":"Literal","value":"*/*"},
+  {"type":"Text","value":"\n"},
   {"type":"Name","value":"Cache-Control"},
   {"type":"Operator","value":":"},
   {"type":"Text","value":" "},
