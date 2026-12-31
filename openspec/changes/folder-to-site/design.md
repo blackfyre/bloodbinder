@@ -225,7 +225,8 @@ shows. `docs/releases.md` has the details.
 
 - **One pin** in `workspace.blood`, and in the container file with a checksum. Every check, release and developer uses it.
 - **Daily trial:** `tools/try-blood.sh [VERSION]` copies the repository, builds the container with the newest release, runs
-  `blood rewrite --to`, then all checks, then builds the documentation site and compares it with the pinned version's result.
+  `blood rewrite --to`, then all checks, then builds the documentation site and compares it with the pinned version's result, file by file. A difference is a result of its own, because it can be an
+  error in Blood, or a correct change that somebody has to see.
   A workflow runs it once a day and on demand. The checksum for a trial comes from the release itself, so a trial proves
   compatibility, not origin, and nothing it builds is published.
 - **When it fails:** one issue per Blood version, with the failed step and the first error. Main stays green because it uses the pin.

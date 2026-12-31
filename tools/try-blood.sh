@@ -1,7 +1,8 @@
 #!/bin/sh
 # Tries a Blood release on a copy of the project: tools/try-blood.sh for the newest one, tools/try-blood.sh X.Y.Z for a
 # given one. --newest only prints the newest release if it is newer than the pin. docs/blood-releases.md says what to do with the result.
-# Exit code: 0 passed or nothing to try, 1 the release does not work for us, 2 the trial could not be made.
+# Exit code: 0 passed or nothing to try, 1 the release does not work for us, 2 the trial could not be made, 3 all checks passed, but the documentation
+# site is not the same as with the pinned version.
 # The checksum comes from the release itself: a trial shows that a release works, not where it comes from.
 set -eu
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
@@ -30,9 +31,10 @@ case "${1:-}" in
 esac
 
 command -v openspec > /dev/null || stop "OpenSpec is not installed; the checks need it"
-sha256=''
+sha256='' count='' files=''
 # One folder per version, replaced by the next trial of it. The copy has the working tree's files without ignored ones.
 work="${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder/try-$version"
+volume="bloodbinder-try-$version-$(printf %s "$work" | sha256sum | cut -c1-8)"
 prepare() {
   rm -rf "$work" && mkdir -p "$work/a" "$work/b" &&
     (cd "$root" && git ls-files -co --exclude-standard -z > "$work/files") &&
@@ -44,7 +46,7 @@ prepare() {
 FROM="$root" prepare || stop "cannot copy the project to $work"
 
 finish() { # STATUS STEP ERROR
-  printf 'version=%s\nstatus=%s\nsha256=%s\nstep=%s\nerror=%s\n' "$version" "$1" "$sha256" "$2" "$3" > "$work/result"
+  printf 'version=%s\nstatus=%s\nsha256=%s\nstep=%s\nerror=%s\ncount=%s\nfiles=%s\n' "$version" "$1" "$sha256" "$2" "$3" "$count" "$files" > "$work/result"
   echo "== result, also in $work/result"
   cat "$work/result"
 }
@@ -64,7 +66,8 @@ step() { # NAME COMMAND...
   name=$1; shift
   echo "== $name"
   begin=$(date +%s)
-  if "$@" > "$work/$name.log" 2>&1; then cat "$work/$name.log"; return; fi
+  # ./dev ends a container after this time. The minute more is for a command outside that waits, for example for a pipe that the release left in the copy.
+  if timeout "$((BLOODBINDER_TIMEOUT + 60))" "$@" > "$work/$name.log" 2>&1; then cat "$work/$name.log"; return; fi
   if [ $(($(date +%s) - begin)) -ge "$BLOODBINDER_TIMEOUT" ]; then
     printf '\nFAIL  ended after %s seconds without a result\n' "$BLOODBINDER_TIMEOUT" >> "$work/$name.log"
   fi
@@ -93,8 +96,17 @@ fi
 sed -i "s/^ARG BLOOD_VERSION=.*/ARG BLOOD_VERSION=$version/; s/^ARG BLOOD_SHA256=.*/ARG BLOOD_SHA256=$sha256/" "$work/b/container/Containerfile" ||
   stop "cannot write to $work"
 
+# The site as the pinned version makes it, before anything of the release runs, and with a compiler cache that the release never sees. A fault here is ours.
+made=yes
+BLOODBINDER_ROOT="$work/a" BLOODBINDER_CACHE_VOLUME="$volume-pin" "$root/tools/site.sh" "$work/a/docs/site" > "$work/pinned-site.log" 2>&1 || made=no
+podman volume rm "$volume-pin" > /dev/null 2>&1 || :
+if [ "$made" = no ]; then
+  tail -n 20 "$work/pinned-site.log"
+  stop "the pinned Blood $pin does not build the documentation site"
+fi
+
 # The release can change the copy. So no script from the copy runs outside the container, and the image stays the one built first.
-export BLOODBINDER_ROOT="$work/b" BLOODBINDER_CACHE_VOLUME="bloodbinder-try-$version" BLOODBINDER_TIMEOUT="${BLOODBINDER_TIMEOUT:-600}"
+export BLOODBINDER_ROOT="$work/b" BLOODBINDER_CACHE_VOLUME="$volume" BLOODBINDER_TIMEOUT="${BLOODBINDER_TIMEOUT:-600}"
 BLOODBINDER_IMAGE=$("$root/dev" --image)
 export BLOODBINDER_IMAGE
 keep_image=no
@@ -121,6 +133,18 @@ step rewrite "$root/dev" env BLOOD_TOOLCHAIN=local sh -c '
   done
   # The licences of the release are part of the program. A difference is in the patch.
   cd /work && sh tools/licences.sh && perl tools/built-in.pl' sh "$version"
+pipes=$(find "$work/b" ! -type f ! -type d ! -type l | wc -l)
+[ "$pipes" -eq 0 ] || fail rewrite "the copy holds $pipes things that are no file, folder or link"
 (cd "$work" && diff -ruN --no-dereference -x .blood -x out a b > migration.patch) || [ $? -eq 1 ] || stop "cannot compare the copies"
 for part in $("$root/tools/check.sh" --list); do step "$part" "$root/tools/check.sh" "$part"; done
-finish passed '' ''
+# Both programs get the same pages, those of the original.
+step site "$root/tools/site.sh" "$work/a/docs/site"
+code=0
+"$root/tools/compare-sites.pl" "$work/a/out/site/site" "$work/b/out/site/site" > "$work/differences" 2> "$work/compare.log" || code=$?
+case "$code" in
+  0) finish passed '' '' ;;
+  1) count=$(wc -l < "$work/differences") files=$(head -n 20 "$work/differences" | tr '\n' ' ')
+     finish differs '' ''
+     exit 3 ;;
+  *) cat "$work/compare.log"; fail site "$(first_error site "$work/compare.log")" ;;
+esac

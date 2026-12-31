@@ -60,7 +60,7 @@ depends on highlighting because it decides whether the plan holds (design, decis
 - [x] 7.2 Build the static program and the container image with one script that also writes checksums; verify both in bare Debian 13 and Alpine images, and that files written by the container image belong to the user who started it
 - [ ] 7.3 Run the quick start from the text of its page in a bare image; verify that a changed option makes it fail
 - [ ] 7.4 Measure build time and memory for the documentation site and for 1,000 generated pages; verify by recording the numbers and the machine in `docs/measurements.md`
-- [ ] 7.5 Extend `tools/try-blood.sh` to build the documentation site with both versions and compare; verify with a change that alters one page
+- [x] 7.5 Extend `tools/try-blood.sh` to build the documentation site with both versions and compare; verify with a change that alters one page
 - [ ] 7.6 Update README and `docs/roadmap.md` to the state reached; verify each statement about a feature against a scenario
 
 ## Workflow follow-up
