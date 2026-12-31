@@ -5,7 +5,7 @@ next step. Behaviour is specified in `openspec/`; the specification is authorita
 
 ## Commands
 
-`./dev` provides the pinned Blood toolchain in a container. OpenSpec (2.4.1 was used) runs outside it:
+`./dev` provides the pinned Blood toolchain in a container. OpenSpec (2.5.0 was used, with Node.js 22.20 or newer) runs outside it:
 
 ```sh
 ./dev blood check       # types and ownership
