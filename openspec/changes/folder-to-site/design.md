@@ -149,21 +149,64 @@ removes: footnotes with several paragraphs, attributes on lists, tables, quotes 
 
 ### 6. Files written in one step
 
-`output` builds everything in memory, compares it with the output folder and then writes only what differs, each file through a
-temporary name. Errors in content are therefore found before the first file is written. A list of written files is kept in `.bloodbinder/` in the source folder; only files on it are ever
-removed. A full disk or a power failure in the middle can leave a mix of old and new files; the
-command says so when it can, and the next build repairs it.
+The site is built in memory, compared with the output folder, and only what differs is written. Errors in content are therefore found before the first file is
+written.
+
+**What is ours.** A list in `.bloodbinder/` in the source folder has the path and the SHA-256 of each file that was written. A file is ours when both agree. The hash
+is what makes the list safe: a file that somebody changed or put in the place of ours is recognised, and so is one that appears after an interrupted build at a path
+that this build only planned. The price is that a tool that changes files of the output in place makes them foreign; it has to work on a copy.
+
+**The order of steps.** Each step can be the last one, and the next build finds a list that knows every content a file may have:
+
+1. Take a lock, read the list, compare. Everything that can be refused is refused here.
+2. Save the list with the name of a new folder inside the output folder, the stage, and write all new files into it. A full disk is met here, where it does no harm.
+3. Save the list with the old and the new hash of each file.
+4. Move old files out of their places and new ones into them. A new file takes only a free place, and an old file is exchanged with the new one and looked at
+   afterwards; if it is not the one that was compared, it goes back.
+5. Remove the stage and save the final list.
+
+A file is flushed to the disk before the list relies on it. The stage is inside the output folder because a file can be moved in one step only on one disk.
+
+A new file has the mode 0644, less what the user's mask takes away; a copy does not keep the mode of its source. An empty folder that cannot be removed is a warning.
+
+**What remains.** Files are found by their paths, so three gaps of an instant stay open:
+
+- When a folder of the output becomes a link between the last look and the step, one of our files can land behind the link, in a free place. The build then says that the
+  folder is a link. What was moved out is looked at afterwards, and goes back if it is not our old file or its folder is a link by then. When the way back
+  leads through a link that appeared only then, this is noticed as well and undone.
+- These looks can be deceived by somebody who makes a link and takes it away again between two of them. A file behind it can then be exchanged with ours, or be
+  taken for ours if it has the content of our old page.
+- A disk that cannot link files, such as some USB and network disks, has no single step that puts a file only into a free place. An empty file takes the place first,
+  which fails when something is there. What somebody writes into this empty file, or puts in its place, before the next step is lost. For the same reason an empty
+  file on such a disk at the place of a planned page counts as ours after an interruption.
+
+A failure in step 4 can leave a mix of old and new files; the command says so, and the next build repairs it when the cause is gone.
+
+- *Removing the output folder before each build* is simpler and loses every foreign file.
+- *Building a second folder and exchanging both* moves foreign files too, and does not work when the output folder is a mounted disk.
 
 ### 7. Built-in files become Blood source
 
-A script turns the built-in templates, theme and grammars into a Blood file of text constants, and a check fails when that file is
-out of date. When Blood can embed files, the script goes.
+`tools/built-in.pl` turns the built-in templates, theme and grammars, and the notices that the grammars need, into Blood files of text constants
+in `src/built_in/`. They are part of the repository, so that `blood build` is enough to build the program, and a check fails when they are out of
+date. When Blood can embed files, the script goes.
+
+- **Exact text:** each file is a raw text with more `#` than any quote inside it, so nothing in it is escaped, and a test compares each constant with
+  its file.
+- **One place for each file:** templates and style are in `built-in/`, grammars and notices stay in `packages/grammars`. The generated files are never edited.
+- *Reading the files from a folder beside the program* would end "one file to download". *Making the constants during each build* would need a
+  step before `blood build`, also for those who only want to compile the program.
 
 ### 8. What people download
 
 A static program for `x86_64-unknown-linux-musl`, built with `BLOOD_CPU=generic`, and a container image that holds only this program.
 The image is the way for Podman and Docker users on Linux; on macOS and Windows it runs in their Linux machine, which we have not
 tried. Building from source stays possible with `./dev`.
+
+`tools/release.sh` builds the program once; the image, the list of parts and the checks take that file, so what is released is what was tested. The image
+names no user: Podman without root maps root in the container to the user who started it, and Docker gets `--user`. A user in the image would own the output
+under a number that is nobody's. The list of parts (SPDX) is made from the lock file and the list of grammars, and a check compares it with what the program itself
+shows. `docs/releases.md` has the details.
 
 ### 9. How Blood's releases are followed
 

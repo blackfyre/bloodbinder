@@ -26,16 +26,60 @@ The output SHALL go to `public` inside the source folder unless `--out` or the c
 - **WHEN** the output folder lies inside the source folder
 - **THEN** its files are never read as content or copied into the output
 
-### Requirement: Only own files are removed
-The command SHALL remove an output file only when an earlier build of the same source folder wrote it and the present build does not.
+#### Scenario: Folder that holds more than a site
+- **WHEN** the output folder is the root of the file system, the home folder, the source folder, or a folder that holds one of the last two, also under a second name, or `.bloodbinder` in the source folder,
+  or when the source or home folder is mounted from inside the output folder and the build would write into it
+- **THEN** the build changes nothing, names the folder and says why it is refused, and the exit code is 1
+
+### Requirement: Only own files are changed
+The command SHALL overwrite or remove an output file only when an earlier build of the same source folder wrote it, it still has the content that this build
+gave it, and the present build has other content for it or none. Every other file in the output folder is foreign and SHALL keep its place and its content. The
+command SHALL write no file through a link inside the output folder.
 
 #### Scenario: Page removed
 - **WHEN** a page is deleted from the source and the site is built again
-- **THEN** the page's output file is gone
+- **THEN** the page's output file is gone, and so is its folder if nothing else is in it
 
 #### Scenario: Foreign file
 - **WHEN** the output folder holds a file that no build wrote
-- **THEN** the file is unchanged and a warning names it
+- **THEN** the file is unchanged and a warning names it. A folder in which no build wrote anything is named once
+
+#### Scenario: Foreign file where a page belongs
+- **WHEN** a foreign file with other content, a link or a foreign folder is where the build has to write a file
+- **THEN** no file in the output folder has changed, an error names what is in the way, and the exit code is 1
+
+#### Scenario: Own file changed by hand
+- **WHEN** somebody changed a file after the build that wrote it
+- **THEN** it counts as foreign
+
+#### Scenario: Folder replaced by a link
+- **WHEN** a folder in the output folder was replaced by a link to another folder
+- **THEN** nothing in that other folder is changed or removed
+
+#### Scenario: Folder mounted inside the output folder
+- **WHEN** another disk or folder is mounted inside the output folder and a file in it has to change
+- **THEN** no file in the output folder has changed, an error names the mounted folder, and the exit code is 1
+
+#### Scenario: Foreign file with the right content
+- **WHEN** a foreign file already has the content that the build would write there
+- **THEN** the build succeeds, and the file stays foreign
+
+#### Scenario: No file to write
+- **WHEN** the site has no file at all
+- **THEN** nothing is removed, and the build fails with an error
+
+### Requirement: List of own files
+The command SHALL keep the paths and the hashes of the files that it wrote in `.bloodbinder/` in the source folder, one list for each output folder. Without a
+list, every file in the output folder is foreign. A list that is damaged, or that names a place outside the output folder, SHALL stop the build before it changes
+anything. So SHALL a source folder in which the list cannot be saved.
+
+#### Scenario: List names a file outside
+- **WHEN** the list was edited and names `../thesis.txt`
+- **THEN** no file has changed, the error names the list and says what to do, and the exit code is 1
+
+#### Scenario: Two builds at the same time
+- **WHEN** a build starts while another build of the same source folder is writing
+- **THEN** it changes nothing and says so, and the exit code is 1
 
 ### Requirement: A failed build leaves the old output
 When a build fails because of its content, templates, grammars or settings, the output folder SHALL keep the content it had before the build. When writing itself fails, the command SHALL say that the output is incomplete.
@@ -46,7 +90,15 @@ When a build fails because of its content, templates, grammars or settings, the 
 
 #### Scenario: Disk is full
 - **WHEN** a file cannot be written
-- **THEN** the command names the file and the reason, says that the output is incomplete, and the exit code is 1
+- **THEN** the command names the file and the reason, says that the output is incomplete and whether anything in it has changed, and the exit code is 1
+
+#### Scenario: Interrupted build
+- **WHEN** a build is ended or the power fails at any moment, and the site is built again
+- **THEN** the output is that of the second build, nothing of the first is left, and foreign files are unchanged
+
+#### Scenario: Names that a disk takes for one
+- **WHEN** two output paths differ only in capitals, or in how an accent is stored, and the disk of the output folder keeps only one of them
+- **THEN** no file in the output folder has changed, an error names both, and the exit code is 1
 
 ### Requirement: Messages name the place
 Every error and warning about a source file SHALL name the file, the line where a line is known, what was found and what was expected.

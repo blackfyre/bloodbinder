@@ -24,7 +24,8 @@ find({ no_chdir => 1, wanted => sub {
     if (-d $_ && $path =~ m{^(?:\.git|spikes|openspec|docs|out)$|(?:^|/)(?:\.blood|out)$}) { $File::Find::prune = 1; return }
     return unless -f $_ && $path =~ /\.blood$/;
     if    ($path =~ m{(?:^|/)package\.blood$}) { push @manifests, $path }
-    elsif ($path ne 'workspace.blood')         { push @sources, $path }
+    # tools/built-in.pl makes the files in src/built_in, and its check refuses anything else there. They hold text only.
+    elsif ($path ne 'workspace.blood' && $path !~ m{^src/built_in/}) { push @sources, $path }
 } }, '.');
 die "error: found no package.blood or no source files in $root\n" unless @manifests && @sources;
 

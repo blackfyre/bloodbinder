@@ -107,6 +107,7 @@ trap clean_up EXIT
 
 # Debian's packages and the download do not depend on how the release behaves: a fault here says nothing about it.
 podman build --target download "$work/b/container" > "$work/download.log" 2>&1 || { tail -n 20 "$work/download.log"; stop "cannot download the release or Debian's packages"; }
+"$root/tools/check-release.sh" --images > "$work/download.log" 2>&1 || { tail -n 20 "$work/download.log"; stop "cannot download the images in which the program is tried"; }
 step container "$root/dev" blood --version
 # shellcheck disable=SC2016 # the inner shell expands these
 step rewrite "$root/dev" env BLOOD_TOOLCHAIN=local sh -c '
