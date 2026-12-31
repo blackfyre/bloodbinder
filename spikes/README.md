@@ -8,7 +8,7 @@ to build on: nothing in `src/` uses them. Repeat all of them with:
 ```
 
 Measured on 31 December 2026 in the project's container (Blood 0.0.28, Clang 19.1.7, Linux x86-64, six CPU cores). Some
-results come from the content of a multilingual personal site that is not public: 63 Markdown files, 71 code blocks and 28
+results come from the content of a multilingual personal site whose repository is not public: 63 Markdown files, 71 code blocks and 28
 images. `run.sh` repeats every trial on the public samples in this folder only.
 
 | Trial | Works | Result |
