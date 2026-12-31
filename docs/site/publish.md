@@ -54,9 +54,6 @@ A host can ask for a file with a fixed name, such as `CNAME` with the name of yo
 Do not put it into the output folder. Bloodbinder calls every file there that it did not write foreign: it leaves the file alone, warns about it in each
 build, and with `--strict` it stops.
 
-A name that starts with a dot, such as `.nojekyll`, is not copied. In the output folder it gives a warning like any foreign file, so you cannot use `--strict`
-with it. Only `.git` gives none.
-
 ## Into a branch of Git
 
 Some hosts show what is in one branch of a Git repository. Keep that branch in a folder of its own beside your source folder, and build into it. In this
