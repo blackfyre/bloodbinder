@@ -6,13 +6,12 @@ depends on highlighting because it decides whether the plan holds (design, decis
 
 ## 1. Workspace, checks and Blood's releases
 
-- [ ] 1.1 Turn the repository into a workspace with the program and an empty `packages/highlight`; pin the version in `workspace.blood`; verify that `./dev blood test` runs tests of both members
-- [ ] 1.2 Add `tools/check.sh` with check, test, lint, OpenSpec validation, equal pins, the list of allowed imports and `spikes/run.sh`; verify that each part fails on a deliberate mistake
-- [ ] 1.3 Add `tools/try-blood.sh [VERSION]` as decision 9 describes, without the documentation site; verify with 0.0.28 (passes) and with a copy of the source that the version refuses (fails, names the step, leaves the working tree unchanged)
-- [ ] 1.4 Add the workflows `check` (every push) and `blood-newest` (daily and by hand); verify locally that the scripts end early when there is no new release, record a successful version with its checksum as ready, and prepare one issue text per failed version; verify and the workflow files with a linter, and note in `docs/roadmap.md` that they first run after publication
-- [ ] 1.5 Describe in `docs/blood-releases.md` what to do when a trial fails or succeeds; verify by following it once for a trial made to fail
-
-- [ ] 1.6 Add `musl-dev` to the container, pinned like the other packages; verify that the version program builds for `x86_64-unknown-linux-musl` and runs in a bare image
+- [x] 1.1 Turn the repository into a workspace with the program and an empty `packages/highlight`; pin the version in `workspace.blood`; verify that `./dev blood test` runs tests of both members
+- [x] 1.2 Add `tools/check.sh` with check, test, lint, OpenSpec validation, equal pins, the list of allowed imports and `spikes/run.sh`; verify that each part fails on a deliberate mistake
+- [x] 1.3 Add `tools/try-blood.sh [VERSION]` as decision 9 describes, without the documentation site; verify with 0.0.28 (passes) and with a copy of the source that the version refuses (fails, names the step, leaves the working tree unchanged)
+- [ ] 1.4 Add the workflows `check` (every push) and `blood-newest` (daily and by hand); verify locally that the scripts end early when there is no new release, record a successful version with its checksum as ready, and prepare one issue text per failed version; verify the workflow files with a linter, and see `check` pass on GitHub; note in `docs/roadmap.md` that `blood-newest` first runs after it is merged, because GitHub starts scheduled and manual workflows from the main branch only
+- [x] 1.5 Describe in `docs/blood-releases.md` what to do when a trial fails or succeeds; verify by following it once for a trial made to fail
+- [x] 1.6 Add `musl-dev` to the container, pinned like the other packages; verify that the version program builds for `x86_64-unknown-linux-musl` and runs in a bare image
 
 ## 2. Highlighter: engine and grammars
 

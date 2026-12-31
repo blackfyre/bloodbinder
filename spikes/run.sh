@@ -7,7 +7,7 @@ ok() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1: got '$2', 
 
 for t in markdown highlight theme images template extension; do
   mkdir -p "$t/out"
-  rm -f "$t/out/log.txt"
+  rm -f "$t/out/log.txt" "$t/out/$t"
   (cd "$t" && blood build -o "out/$t" > out/build.log 2>&1 || { echo "FAIL  $t does not build"; cat out/build.log; }) &
 done
 wait

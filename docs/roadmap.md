@@ -8,10 +8,10 @@ gets its own OpenSpec change when it begins.
 
 | | |
 |---|---|
-| Done | Inventory, five feasibility trials, build environment, specification of phase 1 |
-| Next | Task 1.1 in [`openspec/changes/folder-to-site/tasks.md`](../openspec/changes/folder-to-site/tasks.md) |
+| Done | Inventory, five feasibility trials, build environment, specification of phase 1, workspace, checks, trial of Blood releases |
+| Next | Task 2.1 in [`openspec/changes/folder-to-site/tasks.md`](../openspec/changes/folder-to-site/tasks.md) |
 | Not yet built | The generator |
-| Not yet automatic | Checks and the daily trial of Blood releases. They are planned as workflows (tasks 1.3 and 1.4) |
+| Automatic | The workflow `check` for every push. The workflow `blood-newest` for a daily trial of Blood releases: GitHub starts it only from the main branch, so it first runs after it is merged |
 
 Somebody who takes over reads `README.md`, this page, then `proposal.md` and `design.md` of the change. Four choices in the design
 are recommendations that the maintainer has not confirmed yet: a template language of our own, Lua and separate programs for
@@ -24,7 +24,7 @@ extensions, the way Blood's releases are followed, and an outside encoder for lo
 3. **Our own documentation site is built with Bloodbinder** from the first release on, and every check builds it.
 4. **Parts that are useful alone are packages.** The highlighter is the first.
 5. **It is announced when people can try it**, see [below](#when-people-can-try-it).
-6. **Every new Blood release is tried**: by hand with one command from the first task group on, automatically once the workflows of task 1.4 exist.
+6. **Every new Blood release is tried**: once a day by a workflow, and by hand with one command, see [blood-releases.md](blood-releases.md).
 
 The trials support this order. The highlighting trial kept text and lines in 71 of 71 blocks of real content, in light and dark, without a
 script. One part is unproven: reading Chroma's grammars, of which only the regular expressions were tested. It is therefore the first

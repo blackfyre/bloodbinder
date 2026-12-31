@@ -12,19 +12,23 @@ next step. Behaviour is specified in `openspec/`; the specification is authorita
 ./dev blood test
 ./dev blood lint
 openspec validate --all --strict
+tools/check.sh          # all of these, and pins, imports and spikes; PART... for some
+tools/test-tools.sh     # shows that the checks can fail; run it after an edit in tools/
+tools/try-blood.sh      # tries the newest Blood release on a copy
 ```
 
 Blood 0.0.28 has no formatter (`blood fmt` answers "formatting is not implemented yet"), so match the surrounding code.
-Run `check`, `test`, `lint` and the OpenSpec validation before a commit.
+Run `tools/check.sh` before a commit.
 
 ## Rules
 
 - **Blood is not in your training data.** Do not guess its syntax or library. `./dev blood guide` lists the guides, and
   the source of each package is at the release's tag in `anomalyco/blood`.
-- **The Blood version is pinned in two places** that change together: `toolchain` in `package.blood`, and `BLOOD_VERSION`
-  with `BLOOD_SHA256` in `container/Containerfile`. Each `spikes/*/package.blood` keeps the version it was measured with.
-- **Blood stays behind our own interfaces.** Only the modules that the design names may import a Blood package, so that a
-  breaking Blood release touches few files.
+- **The Blood version is pinned in two places** that change together: `toolchain` in `workspace.blood`, and `BLOOD_VERSION`
+  with `BLOOD_SHA256` in `container/Containerfile`. The `spikes/*/package.blood` files move with them, because the checks build the
+  spikes; `spikes/README.md` names the version that was measured. How the pin moves is in `docs/blood-releases.md`.
+- **Blood stays behind our own interfaces.** Only the modules that the design names may use a Blood package, so that a
+  breaking Blood release touches few files. The list is in `tools/check-imports.pl`.
 - **Text is never lost.** For any input, a code block's output with its tags removed equals its source. The trial
   `spikes/run.sh` checks samples; tests for any input come with task 2.5. Do not weaken them.
 - **Errors name the file and line** and what was expected. Never write an empty or partial page in place of an error.

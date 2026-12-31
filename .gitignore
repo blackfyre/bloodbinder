@@ -2,3 +2,4 @@
 .blood/
 out/
 /bloodbinder
+node_modules/

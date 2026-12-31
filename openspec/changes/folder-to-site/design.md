@@ -161,7 +161,7 @@ tried. Building from source stays possible with `./dev`.
 - **When it fails:** one issue per Blood version, with the failed step and the first error. Main stays green because it uses the pin.
   Whoever directs the project then decides: migrate in the next change; wait for the release after it; or, for an error in Blood,
   report it there. Blood accepts issues and no pull requests from outside.
-- **When it succeeds:** version and checksum are recorded as ready. The pin moves in a reviewed commit, at the latest before each
+- **When it succeeds:** version and checksum are recorded as ready, in the same one issue per version. The pin moves in a reviewed commit, at the latest before each
   release of ours. If a release has to use an older Blood version, its notes say why.
 - **Never** a second supported version at the same time, and no compatibility layer inside our code.
 
