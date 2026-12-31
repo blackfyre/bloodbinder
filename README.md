@@ -27,6 +27,7 @@ languages, a preview server. The [roadmap](docs/roadmap.md) has the order.
 | [docs/existing-work.md](docs/existing-work.md) | Site generators and libraries that already exist in Blood |
 | [packages/highlight](packages/highlight/README.md) | The highlighter as a package for other Blood programs, with an example |
 | [packages/grammars](packages/grammars/README.md) | Which languages can be highlighted, with the measured table |
+| [docs/commonmark.md](docs/commonmark.md) | The CommonMark examples, and each one whose result differs on purpose |
 | [docs/blood-releases.md](docs/blood-releases.md) | How a new Blood release is tried, and what follows from the result |
 | [spikes/README.md](spikes/README.md) | Feasibility trials with their measured results |
 

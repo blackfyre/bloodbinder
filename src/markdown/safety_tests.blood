@@ -1,0 +1,201 @@
+/// Page text cannot run a script unless raw HTML is allowed. The output is read here as a browser would read it, apart from the code that wrote it.
+namespace markdown
+
+priv const TAGS: [str; 31] = [
+    "a", "blockquote", "br", "code", "del", "div", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "img", "input", "li", "ol", "p", "pre", "section", "span",
+    "strong", "sup", "table", "tbody", "td", "th", "thead", "tr", "ul",
+]
+
+priv const NAMES: [str; 14] = ["align", "alt", "checked", "cite", "class", "data-x", "disabled", "href", "id", "lang", "role", "src", "title", "type"]
+
+priv fn is_one_of(name: str, list: [str]) -> bool {
+    for x in list { if x == name { return true } }
+    false
+}
+
+/// What is wrong with `html`, or an empty text.
+priv fn fault_in(html: str) -> str {
+    let s: [u8] = html
+    let i: u64 = 0
+    let open: Vec<str> = []
+    let ids: Map<str, bool> = Map.new<str, bool>()
+    while i < s.len() {
+        if s[i] == 0 || s[i] == '>' { return "a loose sign at $i" }
+        if s[i] != '<' { i += 1; continue }
+        i += 1
+        let closes = s[i] == '/'
+        if closes { i += 1 }
+        let from = i
+        while std.text.is_ascii_alnum(s[i]) { i += 1 }
+        let tag = string(s[from..i])
+        if !is_one_of(tag, TAGS) { return "the tag $tag" }
+        if closes {
+            if (open.pop() ?? "nothing") != tag { return "$tag is closed at $i and was not the last to open" }
+        } else if !is_one_of(tag, ["br", "hr", "img", "input"]) { open.push(tag.clone()) }
+        let seen: Vec<str> = []
+        while s[i] != '>' {
+            if s[i] != ' ' { return "a sign in $tag at $i" }
+            i += 1
+            let start = i
+            while s[i] != '=' && s[i] != '>' && s[i] != ' ' { i += 1 }
+            let name = string(s[start..i])
+            if !is_one_of(name, NAMES) || is_one_of(name, seen) { return "the attribute $name" }
+            seen.push(name.clone())
+            if s[i] != '=' { continue }
+            if s[i + 1] != '"' { return "no quotes at $i" }
+            i += 2
+            let value_at = i
+            while s[i] != '"' { if s[i] == '<' { return "a tag in $name" }; i += 1 }
+            let value = string(s[value_at..i])
+            i += 1
+            if name == "id" {
+                if ids.lookup(value) is .Some(_) || value.contains(" ") { return "the identifier $value" }
+                ids.insert(value.clone(), true)
+            }
+            if name == "href" || name == "src" || name == "cite" {
+                let small = std.text.ascii_lower_str(value.replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"))
+                for b in std.bytes.of_str(small) { if b <= 32 || b == 127 { return "a control character in $name" } }
+                if small.starts_with("javascript:") || small.starts_with("vbscript:") || (small.starts_with("data:") && !small.starts_with("data:image/png")) { return "$name=$value" }
+            }
+        }
+        i += 1
+    }
+    if open.is_empty() { "" } else { "${open[open.len() - 1]} is never closed" }
+}
+
+test "addresses that a browser would run" {
+    let hostile: Vec<str> = [
+        "javascript:alert(1)", "JaVaScRiPt:alert(1)", "&#106;avascript:alert(1)", "&#x6A;avascript:alert(1)", "javascript&colon;alert(1)", "javascript&#58;alert(1)",
+        "java&Tab;script:alert(1)", "java&NewLine;script:alert(1)", "java&#9;script:alert(1)", "java&#13;script:alert(1)", "&#1;javascript:alert(1)", "&#32;javascript:alert(1)",
+        "\u{1}javascript:alert(1)", "java\u{1}script:alert(1)", "java\\script:alert(1)", "javascript\\:alert(1)", "vbscript:x", "VBScript:x", "data:text/html,<script>alert(1)</script>",
+        "data:text/html;base64,PHNjcmlwdD4=", "data:image/svg+xml,<svg onload=alert(1)>", "&#xFEFF;javascript:alert(1)", "\u{A0}javascript:alert(1)", "view-source:javascript:x",
+        "blob:x", "file:///etc/passwd", "jar:javascript:x", "feed:javascript:x", "&#0;javascript:alert(1)", "java&#0;script:alert(1)", "&#127;javascript:alert(1)",
+    ]
+    for h in hostile {
+        // `\s` is no escape in Markdown: the backslash stays, and what is before it is a path.
+        let is_path = h == "java\\script:alert(1)"
+        for body in ["[a](<$h>)", "![a](<$h>)", "[a]($h)", "![a]($h)", "[a][r]\n\n[r]: <$h>", "[a]\n\n[a]: $h", "<$h>", "![a][r]{.c}\n\n[r]: <$h>", "x\n{title=x cite=\"$h\"}", "> x\n{cite=\"$h\"}", "# x {data-x=\"$h\"}", "```x {data-x=\"$h\"}\n```"] {
+            let r = render(body, "p.md", 1, Options { })
+            let html = html_of(r.content)
+            let fault = fault_in(html)
+            if !fault.is_empty() { assert "$body: $fault: $html" == "" }
+            if !is_path && body.starts_with("[a](<") { assert !html.contains("href") && r.messages.len() == 1 }
+        }
+    }
+    for good in ["https://a.b/c:d", "a/b:c", "./a:b", "?a:b", "#a:b", "//a.b", "mailto:a@b.c", "TEL:123", "a%3Ab"] {
+        assert page("[a](<$good>)\n") == "<p><a href=\"$good\">a</a></p>\n"
+    }
+    assert page("![a](data:image/png;base64,AA==)\n") == "<p><img src=\"data:image/png;base64,AA==\" alt=\"a\"></p>\n"
+    assert page("[a](data:image/png;base64,AA==)\n").starts_with("<p>a</p>\n!")
+}
+
+test "attributes that could run a script or change the page" {
+    for a in ["onclick=x", "OnClick=\"x\"", "ONLOAD='x'", "style=\"x\"", "STYLE=x", "srcdoc=x", "src=x", "href=x", "action=x", "formaction=x", "xlink:href=x", "@click=x", ":href=x", "x-on:click=x", "v-html=x", "ping=x", "srcset=x", "background=x", "is=x", "hx-get=x", "contenteditable=true", "autofocus=x", "title=x title=y"] {
+        for body in ["# h {.c $a}", "p\n{.c $a}", "- l\n{.c $a}", "> q\n{.c $a}", "|t|\n|-|\n|u|\n{.c $a}", "![i](j){.c $a}"] {
+            let r = render(body, "p.md", 1, Options { })
+            let html = html_of(r.content)
+            assert "$body ${fault_in(html)} ${r.messages.len()} ${html.contains("class=\"c\"")}" == "$body  1 true"
+        }
+        let code = render("```x {.c $a}\ny\n```\n", "p.md", 1, Options { })
+        assert fault_in(html_of(code.content)) == ""
+    }
+    assert notices("```x {onclick=a style=b file=c}\n```\n").split("\n").len() == 2
+    // The value stays inside its quotes.
+    assert page("a\n{title='\"><script>'}\n") == "<p title=\"&quot;&gt;&lt;script&gt;\">a</p>\n"
+    assert page_with("a\n{onclick=x style=y}\n", Options { raw_html: true }) == "<p onclick=\"x\" style=\"y\">a</p>\n"
+}
+
+/// The next number of a simple series, so that a failure can be repeated.
+priv fn next_number(mut seed: u64, below_: u64) -> u64 {
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    (seed / 65536) % below_
+}
+
+test "random pages stay safe, keep their words and always end" {
+    let pieces: Vec<str> = [
+        "\n", "\n\n", "    ", "  ", "> ", "- ", "+   ", "1. ", "# ", "[", "]", "(", ")", "](", "![", "[^1]", "[^1]: ", "[^2]", "\n[^2]: ", "{", "}", "{.c}", "\n{.c #d}\n", "{onclick=x}",
+        "{title=\"", "\"", "'", "<", ">", "<b>", "</b>", "<script>", "</script>", "<style>", "<!--", "-->", "<img src=x onerror=y>", "`", "```\n", "\n~~~ x {", "*", "**", "_", "~~", "|", "\n|-|-|\n",
+        "| a | b |", "\\", "&lt;", "&#0;", "&quot;", "javascript:", "http://a.b", "www.a.b", "a@b.c", "\u{203D}", "\u{203D}q", "n0\u{203D}", "\u{203D}qb0\u{203D}", "\u{0}", "\t", "\r", "\r\n", "\u{E9}", "\u{1F600}", "---\n", "===\n", "]: ", "<a href=\"", "/>", "!", ":",
+        "[^1]:", "{=", "data:", "[r]", "\n[r]: x\n", "&#x203D;", "&#8253;q", "&#x203d;qn0&#8253;", "&#113;", "+ a\n", "1) ", "#", "\n\t", "{id=\"x y\"}", "](y \"t\")", "<x", "{#", "{.",
+    ]
+    let seed: u64 = 7
+    let faults = ""
+    for _ in 0..4000 {
+        let body = ""
+        for _ in 0..next_number(mut seed, 30) + 1 {
+            body.push(pieces[next_number(mut seed, pieces.len())])
+            if next_number(mut seed, 4) == 0 { body.push("w") }
+        }
+        let html = html_of(render(body, "p.md", 1, Options { }).content)
+        let fault = fault_in(html)
+        if !fault.is_empty() && faults.is_empty() { faults = "${std.text.fmt_quoted(body)}: $fault: $html" }
+        let _ = html_of(render(body, "p.md", 1, Options { raw_html: true }).content)
+        let _ = first_heading(body)
+    }
+    assert faults == ""
+}
+
+/// The text of `html` without tags, and with the characters that we escape.
+priv fn words_in(html: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let inside = false
+    for b in std.bytes.of_str(html) {
+        if b == '<' { inside = true } else if b == '>' { inside = false } else if !inside { out.push_byte(b) }
+    }
+    string(out.view_of()).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
+}
+
+test "code keeps its text" {
+    let seed: u64 = 11
+    let pieces: Vec<str> = ["\n", "\n\n", " ", "  ", "\t", "a", "[^1]", "[^1]: b", "{.c}", "\n{.c}", "<b>", "&amp;", "\u{203D}q", "\u{E9}", "\"", "~~~", "> ", "- ", "\\", "`"]
+    for _ in 0..2000 {
+        let code = ""
+        for _ in 0..next_number(mut seed, 12) + 1 { code.push(pieces[next_number(mut seed, pieces.len())]) }
+        code.push("\n")
+        let r = render("x[^1]\n\n`````x {file=f}\n$code`````\n{.k}\n\n[^1]: n\n", "p.md", 1, Options { })
+        let found = false
+        for part in r.content.parts {
+            if part is .Code { block } {
+                found = true
+                assert block.source == code
+                let html = code_html(block)
+                assert words_in(html) == "f$code"
+                assert block.lines.len() == html.count("<span class=\"line\">") && block.lines.len() == code.count("\n")
+            }
+        }
+        assert found
+    }
+}
+
+test "words are never lost" {
+    // Each piece holds words that a reader has to see, and pieces are put together in any order.
+    let pieces: Vec<str> = [
+        "W\n", "W\n\n", "# W\n", "# W {#a}\n", "W\n---\n", "> W\n", "> W\nW\n", "- W\n", "- W\n\n  W\n", "1. W\n", "\n[^n]: W\n", "\n[^n]: W\n\n    W\n", "[^m]: W\n", "W[^n]\n", "[W[^m]](x)\n",
+        "`W`\n", "```\nW\n```\n", "\n    W\n", "|W|W|\n|-|-|\n|W|W|\n", "|W|\n", "{.c}\n", "![W](x){.c}\n", "**W** _W_ ~~W~~\n", "<b>W</b>\n", "<div>\nW\n</div>\n\n", "[W](javascript:x)\n", "\\[^W]\n", "[^W]\n",
+        "***\n", "\n", "{W}\n", "W {.c}\n", "- [ ] W\n", "<!-- x -->\n", "  [^n]: W\n", "W\n\t[^m]: W\n", "- W\n          [^n]: W\n", "> W\n>         [^m]: W\n", "+ W\n+ W\n", "1) W\n", "100. W\n", "- [ ] [^n]: W\n", "> > W\n", ">      [^n]: W\n", "    [^m]: W\n", "        [^n]: W\n", "> > > W\n>          {.c}\n", "W\n{.c}\n", "W\n\t{.c}\n", "*W <script>x</script>*\n", "> [^m]: W\n", "- [^n]: W\n",
+    ]
+    let seed: u64 = 5
+    let lost = ""
+    for _ in 0..4000 {
+        let body = "Uses[^n] and[^m].\n\n"
+        let n: u64 = 0
+        for _ in 0..next_number(mut seed, 9) + 1 {
+            let piece = pieces[next_number(mut seed, pieces.len())]
+            for i in 0..piece.len() {
+                if piece.byte(i) == 'W' { body.push("w${n}w"); n += 1 } else { body.push(piece[i..i + 1].clone()) }
+            }
+        }
+        let r = render(body, "p.md", 1, Options { })
+        let html = html_of(r.content)
+        let told = ""
+        for m in r.messages { told.push(m.text) }
+        // A second definition of a footnote is left out, and cells that have no column; a message says so.
+        if told.contains("a second time") || told.contains("no more cells") { continue }
+        for k in 0..n {
+            let word = "w${k}w"
+            // An item that was made for a definition must not show.
+            if (!html.contains(word) || html.contains("+   ") || html.contains("1)  ")) && lost.is_empty() { lost = "${std.text.fmt_quoted(body)} lost $word: $html" }
+        }
+    }
+    assert lost == ""
+}

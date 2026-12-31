@@ -33,8 +33,8 @@ depends on highlighting because it decides whether the plan holds (design, decis
 
 ## 4. Markdown
 
-- [ ] 4.1 Render `md` events to HTML with heading identifiers and table of contents; verify with the CommonMark examples and record each intended difference
-- [ ] 4.2 Add attributes and footnotes in full; verify the scenarios and that attributes cannot carry scripts
+- [x] 4.1 Render `md` events to HTML with heading identifiers and table of contents; verify with the CommonMark examples and record each intended difference
+- [x] 4.2 Add attributes and footnotes in full; verify the scenarios and that attributes cannot carry scripts
 - [ ] 4.3 Add alerts, images without a paragraph and the raw HTML setting with its warning; verify the scenarios
 - [ ] 4.4 Resolve and check links, images and headings between pages; verify the scenarios with broken and correct links
 - [ ] 4.5 Connect code blocks to the highlighter with warnings and marked lines, and load grammars and the theme from the site; verify the scenarios that need a page, including a new, a replaced and a faulty grammar

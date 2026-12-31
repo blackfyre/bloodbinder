@@ -1,47 +1,43 @@
-/// Markdown. So far only the title of a page; rendering is task group 4.
+/// Markdown: the title of a page, and its text as HTML. The rules are in the specification `markdown-rendering`.
 namespace markdown
 
-priv struct Found { priv depth: u64, priv text: Option<str> }
+@derive(Copy)
+pub struct Options {
+    /// Lets HTML, attributes and addresses of any kind pass.
+    pub raw_html: bool = false,
+    pub heading_ids: bool = true,
+}
 
-/// The text of the first level-one heading that is not in a quote or a list, without its markup and attributes.
+pub struct Rendered { pub content: pages.Content, pub messages: Vec<bloodbinder.Message> }
+
+/// Renders the text of a page. `file` and `first_line`, the line of the file at which `body` starts, are for messages.
+pub fn render(body: str, file: str, first_line: u64, options: Options) -> Rendered {
+    let p = prepare(body)
+    let s = state(p, file, first_line, options)
+    md.parse_events(p.text, .Gfm) { batch, mut inlines => write_blocks(mut s, batch, mut inlines) }
+    finish(mut s)
+}
+
+/// The text of the first level-one heading that is not in a quote or a list, without its markup, attributes and footnotes.
 pub fn first_heading(body: str) -> Option<str> {
-    let found = Found { depth: 0, text: .None }
-    md.parse_events(body, .Gfm) { batch, mut inlines =>
+    let p = prepare(body)
+    let depth: u64 = 0
+    let title: Option<str> = .None
+    md.parse_events(p.text, .Gfm) { batch, mut inlines =>
         for i in 0..batch.events.len {
             match batch.events[i] {
-                .Quote { count } => found.depth += count,
-                .EndQuote { count } => found.depth -= count,
-                .Item { position, .. } => if position is .First { .. } { found.depth += 1 },
-                .EndList { count, .. } => found.depth -= count,
-                .Heading { level, text } => if level == 1 && found.depth == 0 && found.text is .None {
-                    let out = std.bytes.Bytes.new()
-                    inlines.parse(without_attributes(text.slice(batch.text))) { ev =>
-                        match ev {
-                            .Text { text: t } => out.push_bytes(t),
-                            .Code { text: t } => out.push_bytes(t),
-                            .Autolink { text: t, .. } => out.push_bytes(t),
-                            .Break { .. } => out.push_byte(' '),
-                            _ => {},
-                        }
-                    }
-                    found.text = .Some((out.to_str() ?? "").trim())
+                .Quote { count } => depth += count,
+                .EndQuote { count } => depth -= count,
+                .Item { position, .. } => if position is .First { .. } { depth += 1 },
+                .EndList { count, .. } => depth -= count,
+                .Heading { level, .. } => if level == 1 && depth == 0 && title is .None {
+                    let s = state(p, "", 1, Options { })
+                    if batch.events[i] is .Heading { text, .. } { write_heading(mut s, 1, text.slice(batch.text), 1, mut inlines) }
+                    title = .Some(s.headings[0].text.clone())
                 },
                 _ => {},
             }
         }
     }
-    if found.text is .Some(t) && !t.is_empty() { .Some(t.clone()) } else { .None }
-}
-
-/// `Setup {#setup .wide}` without its attributes.
-priv fn without_attributes(heading: [u8]) -> [u8] {
-    let end = heading.len()
-    while end > 0 && std.text.is_ascii_space(heading[end - 1]) { end -= 1 }
-    if end == 0 || heading[end - 1] != '}' { return heading }
-    let at = end - 1
-    while at > 0 && heading[at] != '{' { at -= 1 }
-    if heading[at] != '{' || (at > 0 && !std.text.is_ascii_space(heading[at - 1])) { return heading }
-    let first = heading[at + 1]
-    let is_list = first == '#' || first == '.' || std.bytes.find_byte(heading, at, end, '=') < end
-    if is_list { heading[0..at] } else { heading }
+    if title is .Some(t) && !t.is_empty() { .Some(t.clone()) } else { .None }
 }

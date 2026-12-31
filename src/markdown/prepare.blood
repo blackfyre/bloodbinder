@@ -1,0 +1,469 @@
+/// Blood's `md` package knows neither footnotes nor attributes. Here the text is changed so that it finds them:
+///
+/// - `[^name]` becomes a mark, a short piece of text that the page itself does not hold.
+/// - A footnote's definition becomes an item of a list, because an item holds paragraphs in the same way. Its place is remembered.
+/// - A line of attributes becomes an HTML comment with a mark, which ends the block before it.
+///
+/// A mark that turns up where it has no meaning, as in code, is changed back. No line is added or removed, so that lines keep their numbers.
+namespace markdown
+
+/// Definitions can hold definitions. This many levels are read; deeper ones stay text.
+priv const MAX_LEVELS: u64 = 20
+
+/// `name` is as written. `at` is the position of the list item that takes the place of the definition, and `mark` the number of the mark that was there.
+priv struct Note { priv name: str, priv at: u64, priv mark: u64 }
+
+priv struct Prepared {
+    priv text: str,
+    /// What every mark begins with. It does not occur in the page.
+    priv prefix: str,
+    /// What a footnote's definition starts with as an item of a list. It has four signs, as deep as the lines below it are indented.
+    priv item: str,
+    /// The names in `[^name]`, by the number of the mark.
+    priv names: Vec<str>,
+    priv notes: Vec<Note>,
+    /// The marks of definitions that cannot become an item where they stand, for example behind a box to tick. They stay text.
+    priv kept: Map<u64, bool>,
+    /// The attributes for a block or an image, as written, by the number of the mark.
+    priv lists: Vec<str>,
+}
+
+/// `kind` is 'n' for `[^name]`, 'c' for the same with another closing bracket behind it, 'b' for the attributes of a block, 'i' for those of an image, and 'e' for an empty definition.
+@derive(Copy)
+priv struct Mark { priv kind: u8, priv number: u64, priv start: u64, priv end: u64 }
+
+/// Text to replace: `[start, end)`.
+priv struct Edit { priv start: u64, priv end: u64, priv text: str, priv note: Option<Note> }
+
+priv const MARK: str = "\u{203D}"
+
+priv fn mark(prefix: str, kind: str, number: u64) -> str { "$prefix$kind$number$MARK" }
+
+/// The first mark at or after `from`.
+priv fn find_mark(prefix: str, text: [u8], from: u64) -> Option<Mark> {
+    if prefix.is_empty() { return .None }
+    let start = std.bytes.find(text, from, text.len(), prefix)
+    if start == text.len() { return .None }
+    let i = start + prefix.len()
+    let kind = text[i]
+    i += 1
+    let number: u64 = 0
+    while std.text.is_ascii_digit(text[i]) { number = number * 10 + (text[i] - 48).to_u64(); i += 1 }
+    .Some(Mark { kind, number, start, end: i + MARK.len() })
+}
+
+/// `text` with the numeric character references that could spell a part of a mark, such as `&#x203D;`, as the characters they stand for. `md` resolves
+/// them later, and a mark must not come out of that.
+priv fn with_references(text: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let i: u64 = 0
+    while i < text.len() {
+        let end = i + 2
+        let code: u64 = 0
+        if text[i] == '&' && end < text.len() && text[i + 1] == '#' {
+            let base: u64 = if text[end] == 'x' || text[end] == 'X' { 16 } else { 10 }
+            if base == 16 { end += 1 }
+            while end < text.len() && code < 1000000 && (if base == 16 { std.text.is_ascii_hexdigit(text[end]) } else { std.text.is_ascii_digit(text[end]) }) {
+                let b = std.text.ascii_lower(text[end])
+                code = code * base + (if b <= '9' { b - '0' } else { b - 'a' + 10 }).to_u64()
+                end += 1
+            }
+        }
+        if (code == 0x203D || code == 113) && end < text.len() && text[end] == ';' {
+            out.push_str(if code == 113 { "q" } else { MARK })
+            i = end + 1
+        } else { out.push_byte(text[i]); i += 1 }
+    }
+    out
+}
+
+/// `text` as its author wrote it.
+priv fn restored(p: Prepared, text: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let at: u64 = 0
+    while find_mark(p.prefix, text, at) is .Some(m) {
+        let start = m.start
+        let end = m.end
+        if m.kind == 'b' && std.bytes.ends_with(text[at..start], "<!--") && std.bytes.starts_with(text[end..], "-->") { start -= 4; end += 3 }
+        out.push_bytes(text[at..start])
+        out.push_str(source_of(p, m))
+        at = end
+    }
+    out.push_bytes(text[at..])
+    string(out.view_of())
+}
+
+priv fn source_of(p: Prepared, m: Mark) -> str {
+    match m.kind { 'n' => "[^${p.names[m.number]}]", 'c' => "[^${p.names[m.number]}]]", 'e' => "", _ => p.lists[m.number].clone() }
+}
+
+/// Line breaks become `\n`, and a zero byte the sign for a character that cannot be shown, as CommonMark asks.
+priv fn simple(body: str) -> std.bytes.Bytes {
+    let from: [u8] = body
+    let out = std.bytes.Bytes.with_capacity(from.len())
+    for i in 0..from.len() {
+        if from[i] == 0 { out.push_str("\u{FFFD}") } else if from[i] != '\r' { out.push_byte(from[i]) } else if i + 1 == from.len() || from[i + 1] != '\n' { out.push_byte('\n') }
+    }
+    out
+}
+
+priv fn prepare(body: str) -> Prepared {
+    let text = simple(body)
+    let p = Prepared { text: "", prefix: "", item: "", names: [], notes: [], kept: Map.new<u64, bool>(), lists: [] }
+    if std.bytes.find(text.view_of(), 0, text.len(), "[^") == text.len() && std.bytes.find_byte(text.view_of(), 0, text.len(), '{') == text.len() {
+        p.text = string(text.view_of())
+        return p
+    }
+    let resolved = with_references(text.view_of())
+    p.prefix = "$MARK${std.text.repeat("q", 1 + std.num.max(longest_run(text.view_of()), longest_run(resolved.view_of())))}"
+    // A list of the page with the same sign would become one with the footnotes.
+    p.item = if holds_item(text.view_of(), "+") && !holds_item(text.view_of(), ")") { "1)  " } else { "+   " }
+    p.text = with_names(text.view_of(), mut p)
+    for _ in 0..MAX_LEVELS {
+        let edits = definitions(p)
+        if edits.is_empty() { break }
+        let next = p.clone()
+        apply(mut next, edits)
+        let failed = settle(mut next)
+        if failed.is_empty() { p = next; continue }
+        // Without these, the others are tried again.
+        let known = p.kept.len()
+        for number in failed { p.kept.insert(number, true) }
+        if p.kept.len() == known { break }
+    }
+    let (edits, lists) = block_attributes(p)
+    if edits.is_empty() { return p }
+    let next = p.clone()
+    next.lists = lists
+    apply(mut next, edits)
+    if settle(mut next).is_empty() { next } else { p }
+}
+
+/// Sees to it that each definition is an item of a list, and each line of attributes a block of its own. One that is not has too much white space for the
+/// lists and quotes around it, so that goes. Gives the marks of the
+/// definitions that are still none.
+priv fn settle(mut p: Prepared) -> Vec<u64> {
+    for round in 0..4 {
+        let (notes, others) = strays(p)
+        if notes.is_empty() && others.is_empty() { return [] }
+        if round == 3 { return [n.mark for n in p.notes if notes.contains(n.at)] }
+        let places: Vec<u64> = []
+        // At last all of them, because each can change what the next one belongs to.
+        if round == 2 { for n in p.notes { places.push(n.at) } } else { for at in notes { places.push(at) } }
+        for at in others { places.push(at) }
+        places.sort()
+        let source: [u8] = p.text
+        let edits: Vec<Edit> = []
+        for at in places {
+            let start = at
+            while start > 0 && (source[start - 1] == ' ' || source[start - 1] == '\t') { start -= 1 }
+            if start > 0 && source[start - 1] != '\n' && source[start - 1] != '>' { continue }
+            let is_quote = start > 0 && source[start - 1] == '>'
+            edits.push(Edit { start, end: at, text: if is_quote { " " } else { "" }, note: .None })
+        }
+        apply(mut p, edits)
+    }
+    []
+}
+
+/// The definitions that are no item of a list, and the lines of attributes that are no block.
+priv fn strays(p: Prepared) -> (Vec<u64>, Vec<u64>) {
+    let items: Map<u64, bool> = Map.new<u64, bool>()
+    let blocks: Map<u64, bool> = Map.new<u64, bool>()
+    md.parse_events(p.text, .Gfm) { batch, mut _ =>
+        for i in 0..batch.events.len {
+            match batch.events[i] {
+                .Item { .. } => items.insert(batch.sources[i].start, true),
+                .Raw { text } => if find_mark(p.prefix, text.slice(batch.text), 0) is .Some(m) && m.start == 4 { blocks.insert(m.number, true) },
+                _ => {},
+            }
+        }
+    }
+    let (notes, others): (Vec<u64>, Vec<u64>) = ([], [])
+    for n in p.notes { if items.lookup(n.at) is .None { notes.push(n.at) } }
+    let at: u64 = 0
+    while find_mark(p.prefix, p.text, at) is .Some(m) {
+        at = m.end
+        if m.kind == 'b' && blocks.lookup(m.number) is .None { others.push(m.start - 4) }
+    }
+    (notes, others)
+}
+
+/// The most letters `q` in a row behind the sign that starts a mark.
+priv fn longest_run(text: [u8]) -> u64 {
+    let longest: u64 = 0
+    let at: u64 = 0
+    loop {
+        at = std.bytes.find(text, at, text.len(), MARK)
+        if at == text.len() { return longest }
+        at += MARK.len()
+        let start = at
+        while at < text.len() && text[at] == 'q' { at += 1 }
+        longest = std.num.max(longest, at - start)
+    }
+}
+
+/// Whether something that could start an item of a list with `sign`, `+` or `)`, is at the start of any line. Other items and quotes can stand before it.
+priv fn holds_item(text: [u8], sign: str) -> bool {
+    let is_prefix = true
+    for i in 0..text.len() {
+        if text[i] == '\n' { is_prefix = true; continue }
+        if !is_prefix { continue }
+        if text[i] == sign.byte(0) && (i + 1 == text.len() || std.text.is_ascii_space(text[i + 1])) { return true }
+        if !is_block_sign(text[i]) { is_prefix = false }
+    }
+    false
+}
+
+/// What can stand before the text of a line: white space, and the signs of quotes and lists.
+priv fn is_block_sign(b: u8) -> bool { std.text.is_ascii_digit(b) || std.bytes.find_byte(" \t>+-*.)", 0, 8, b) < 8 }
+
+/// Whether `at` is in brackets that start a line, as in the definition of a link.
+priv fn in_label(text: [u8], at: u64) -> bool {
+    let i = at
+    while i > 0 && at - i < 1000 {
+        i -= 1
+        if text[i] == '[' && (i == 0 || text[i - 1] != '\\') {
+            while i > 0 && is_block_sign(text[i - 1]) && at - i < 1000 { i -= 1 }
+            return i == 0 || text[i - 1] == '\n'
+        }
+    }
+    false
+}
+
+/// The name in `[^name]` at `at`, or nothing. A name has no white space, no opening bracket and no sign that means something in attributes, a table,
+/// code or HTML.
+priv fn name_at(text: [u8], at: u64) -> Option<str> {
+    let end = at + 2
+    while end < text.len() && text[end] != ']' {
+        if text[end] <= 32 || std.bytes.find_byte("[|`\"'{}<>=\\", 0, 11, text[end]) < 11 { return .None }
+        end += 1
+    }
+    if end >= text.len() || end == at + 2 { .None } else { .Some(string(text[at + 2..end])) }
+}
+
+/// Names of footnotes are the same whatever their capitals.
+priv fn key(name: str) -> str { std.text.lower(name) }
+
+/// Replaces each `[^name]` with a mark.
+priv fn with_names(text: [u8], mut p: Prepared) -> str {
+    let defined: Map<str, bool> = Map.new<str, bool>()
+    let at: u64 = 0
+    loop {
+        at = std.bytes.find(text, at, text.len(), "[^")
+        if at == text.len() { break }
+        if name_at(text, at) is .Some(name) {
+            let after = at + 3 + name.len()
+            if after < text.len() && text[after] == ':' { defined.insert(key(name), true) }
+        }
+        at += 2
+    }
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let done: u64 = 0
+    at = 0
+    loop {
+        at = std.bytes.find(text, at, text.len(), "[^")
+        if at == text.len() { break }
+        let slashes: u64 = 0
+        while slashes < at && text[at - slashes - 1] == '\\' { slashes += 1 }
+        let name = if slashes % 2 == 1 { "" } else { name_at(text, at) ?? "" }
+        if name.is_empty() { at += 2; continue }
+        let end = at + 3 + name.len()
+        let next = if end < text.len() { text[end] } else { ' ' }
+        // `[^a](b)` is a link, unless the page defines the note.
+        let is_other = next == '(' && defined.lookup(key(name)) is .None
+        if !is_other {
+            out.push_bytes(text[done..at])
+            // `md` would take `[x [^a]]: b` for the definition of a link, because a mark has no brackets. This mark holds the bracket behind it too.
+            let closes = std.bytes.starts_with(text[end..], "]:") && in_label(text, at)
+            out.push_str(mark(p.prefix, if closes { "c" } else { "n" }, p.names.len()))
+            p.names.push(move name)
+            if closes { end += 1 }
+            done = end
+        }
+        at = end
+    }
+    out.push_bytes(text[done..])
+    string(out.view_of())
+}
+
+/// How many lists are open after an event.
+priv fn count_items(event: md.Block, mut open: u64) {
+    match event {
+        .Item { position, .. } => if position is .First { .. } { open += 1 },
+        .EndList { count, .. } => open -= count,
+        _ => {},
+    }
+}
+
+/// The column of `at` in its line. Tabs lead to the next multiple of four.
+priv fn column_of(source: [u8], at: u64) -> u64 {
+    let start = at
+    while start > 0 && source[start - 1] != '\n' { start -= 1 }
+    let column: u64 = 0
+    for b in source[start..at] { if b == '\t' { column += 4 - column % 4 } else if b & 192 != 128 { column += 1 } }
+    column
+}
+
+/// The column of what the line with `at` belongs to, when that line continues the paragraph that starts at `block`. A line can leave out the signs of inner
+/// quotes; then that is the place of the first sign it leaves out.
+priv fn column_for(source: [u8], block: u64, at: u64) -> u64 {
+    let signs: u64 = 0
+    let i = at
+    while i > 0 && source[i - 1] != '\n' { i -= 1; if source[i] == '>' { signs += 1 } }
+    let start = block
+    while start > 0 && source[start - 1] != '\n' { start -= 1 }
+    for k in start..block {
+        if source[k] != '>' { continue }
+        if signs == 0 { return column_of(source, k) }
+        signs -= 1
+    }
+    column_of(source, block)
+}
+
+/// A line inside a paragraph can be indented by any depth, but what takes its place there cannot. Gives the start of the white space before `at`, and how
+/// many spaces have to take its place. `wanted` is the column of what it belongs to, and `slack` how much deeper
+/// it may stand.
+priv fn indent(source: [u8], wanted: u64, slack: u64, at: u64, in_list: bool) -> (u64, u64) {
+    let start = at
+    while start > 0 && (source[start - 1] == ' ' || source[start - 1] == '\t') { start -= 1 }
+    // Spaces before a definition would count for the lines below it.
+    if !in_list && (start == 0 || source[start - 1] == '\n') { return (start, 0) }
+    let (from, to) = (column_of(source, start), column_of(source, at))
+    if to <= wanted + slack { return (at, 0) }
+    (start, if wanted > from { wanted - from } else { 0 })
+}
+
+/// Whether the line at `at` starts with the signs of a heading.
+priv fn is_heading_line(source: [u8], at: u64) -> bool {
+    let i = at
+    while i < source.len() && source[i] == '#' { i += 1 }
+    i > at && i - at <= 6 && (i == source.len() || std.text.is_ascii_space(source[i]))
+}
+
+/// Finds the lines that define a footnote. `md` takes them for lines of paragraphs or tables; what it takes for code or HTML is left alone.
+priv fn definitions(p: Prepared) -> Vec<Edit> {
+    let edits: Vec<Edit> = []
+    if p.names.is_empty() { return edits }
+    let source: [u8] = p.text
+    let items: u64 = 0
+    md.parse_events(p.text, .Gfm) { batch, mut _ =>
+        for i in 0..batch.events.len {
+            count_items(batch.events[i], mut items)
+            let span: Option<md.Span> = match batch.events[i] {
+                .Para { text, .. } | .Table { text, .. } => .Some(text),
+                // The line above `---`. A heading with `#` holds no definition.
+                .Heading { text, .. } => if is_heading_line(source, batch.sources[i].start) { .None } else { .Some(text) },
+                _ => .None,
+            }
+            let .Some(text) = span else { continue }
+            let at = text.start
+            // The column of the paragraph, and then of the last definition in it, because the next one stands beside that.
+            let block = batch.source_span(md.Span { start: text.start, end: text.start }).start
+            let wanted = column_of(source, block)
+            let slack: u64 = 3
+            while at < text.end {
+                let end = std.bytes.find_byte(batch.text, at, text.end, '\n')
+                if find_mark(p.prefix, batch.text[at..end], 0) is .Some(m) && m.kind == 'n' && m.start == 0 && p.kept.lookup(m.number) is .None && at + m.end < end && batch.text[at + m.end] == ':' {
+                    let from = batch.source_span(md.Span { start: at, end: at + m.end + 1 })
+                    if slack > 0 { wanted = column_for(source, block, from.start) }
+                    let (start, spaces) = indent(source, wanted, slack, from.start, items > 0)
+                    wanted = column_of(source, start) + spaces
+                    slack = 0
+                    let rest = from.end
+                    while rest < source.len() && (source[rest] == ' ' || source[rest] == '\t') { rest += 1 }
+                    let empty = rest == source.len() || source[rest] == '\n'
+                    let filler = if empty { mark(p.prefix, "e", 0) } else { "" }
+                    edits.push(Edit { start, end: rest, text: "${std.text.repeat(" ", spaces)}${p.item}$filler", note: .Some(Note { name: p.names[m.number].clone(), at: 0, mark: m.number }) })
+                }
+                at = end + 1
+            }
+        }
+    }
+    edits
+}
+
+/// Finds the lines of attributes that end a block, or that follow a block whose own lines cannot hold them, such as code.
+priv fn block_attributes(p: Prepared) -> (Vec<Edit>, Vec<str>) {
+    let edits: Vec<Edit> = []
+    let lists: Vec<str> = []
+    if std.bytes.find_byte(p.text, 0, p.text.len(), '{') == p.text.len() { return (edits, lists) }
+    let source: [u8] = p.text
+    let before_can_take = false
+    let items: u64 = 0
+    md.parse_events(p.text, .Gfm) { batch, mut _ =>
+        for i in 0..batch.events.len {
+            count_items(batch.events[i], mut items)
+            let could = before_can_take
+            before_can_take = batch.events[i] is .Code { .. } | .Heading { .. } | .EndQuote { .. } | .EndList { .. }
+            let (text, first) = match batch.events[i] {
+                .Para { text, .. } => (text, text.start),
+                .Table { text, layout } => (text, text.start + layout.body),
+                _ => continue,
+            }
+            // From the last line up, as long as a line holds only attributes.
+            let end = text.end
+            while end > first && batch.text[end - 1] == '\n' { end -= 1 }
+            let found: Vec<Edit> = []
+            while end > first {
+                let start = end
+                while start > first && batch.text[start - 1] != '\n' { start -= 1 }
+                let line = restored(p, batch.text[start..end])
+                if only_attributes(line.trim()) is .None { break }
+                let from = batch.source_span(md.Span { start, end })
+                if start == text.start && !(could && follows_text(source, from.start)) { break }
+                let wanted = column_for(source, batch.source_span(md.Span { start: text.start, end: text.start }).start, from.start)
+                let (at, spaces) = indent(source, wanted, 3, from.start, items > 0)
+                found.push(Edit { start: at, end: from.end, text: "${std.text.repeat(" ", spaces)}$line", note: .None })
+                end = if start > first { start - 1 } else { first }
+            }
+            for k in 0..found.len() {
+                let e = found[found.len() - 1 - k]
+                let number = lists.len()
+                lists.push(e.text.trim())
+                let spaces = e.text[0..std.text.find(e.text, "{") ?? 0].clone()
+                edits.push(Edit { start: e.start, end: e.end, text: "$spaces<!--${mark(p.prefix, "b", number)}-->", note: .None })
+            }
+        }
+    }
+    (edits, lists)
+}
+
+/// Whether the line above the one with `at` holds anything but the signs of a quote.
+priv fn follows_text(source: [u8], at: u64) -> bool {
+    let i = at
+    while i > 0 && source[i - 1] != '\n' { i -= 1 }
+    if i == 0 { return false }
+    i -= 1
+    while i > 0 && source[i - 1] != '\n' {
+        i -= 1
+        if source[i] != ' ' && source[i] != '\t' && source[i] != '>' { return true }
+    }
+    false
+}
+
+/// Makes the changes, which are in the order of the text, and moves the notes that were found before.
+priv fn apply(mut p: Prepared, edits: [Edit]) {
+    let from: [u8] = p.text
+    let out = std.bytes.Bytes.with_capacity(from.len())
+    let notes: Vec<Note> = []
+    let done: u64 = 0
+    let old: u64 = 0
+    for e in edits {
+        while old < p.notes.len() && p.notes[old].at < e.start {
+            notes.push(Note { name: p.notes[old].name.clone(), mark: p.notes[old].mark, at: out.len() + p.notes[old].at - done })
+            old += 1
+        }
+        out.push_bytes(from[done..e.start])
+        if e.note is .Some(n) { notes.push(Note { name: n.name.clone(), mark: n.mark, at: out.len() + e.text.len() - e.text.trim_start().len() }) }
+        out.push_str(e.text)
+        done = e.end
+    }
+    while old < p.notes.len() {
+        notes.push(Note { name: p.notes[old].name.clone(), mark: p.notes[old].mark, at: out.len() + p.notes[old].at - done })
+        old += 1
+    }
+    out.push_bytes(from[done..])
+    p.notes = notes
+    p.text = string(out.view_of())
+}

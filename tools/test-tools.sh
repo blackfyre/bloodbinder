@@ -62,6 +62,10 @@ expect() {
   mistake chroma 'XML: expected at least one test file' "rm packages/grammars/tests/xml.*"
   mistake chroma 'tests/htlm.page: expected a name' "for f in actual expected; do mv packages/grammars/tests/html.page.\$f packages/grammars/tests/htlm.page.\$f; done"
   mistake chroma 'expected the unchanged file' "sed -i 's/Keyword/Name/' packages/grammars/chroma/go.xml"
+  mistake commonmark 'expected exactly the examples that differ' "sed -i '/^| 611 /d' docs/commonmark.md"
+  mistake commonmark 'expected one or more reasons' "sed -i '/^| 611 /s/links |$/Typo-1 |/' docs/commonmark.md"
+  mistake commonmark 'expected an explanation' "sed -i '/^| 611 /s/links |$/typo |/' docs/commonmark.md"
+  mistake commonmark 'expected exactly the examples that differ' "sed -i 's/<blockquote/<quote/' src/markdown/render.blood"
 } > "$work/3.out" &
 {
   # A rule that takes text and gives no token for it, and an engine that ends lines in other places.
@@ -137,6 +141,6 @@ wait
 cat "$work"/[1-7].out
 count=$(cat "$work"/[1-7].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=56
+expected=60
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]

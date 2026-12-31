@@ -1,0 +1,6 @@
+Package {
+    name: "commonmark_table"
+    version: "0.0.0"
+    entry: "commonmark_table.main"
+    deps: [Dep { name: "bloodbinder", source: .Path { path: "../.." }, caps: [] }]
+}

@@ -1,0 +1,367 @@
+/// Writes HTML from the events of `md`.
+///
+/// Some things are known only at the end: the numbers of footnotes, identifiers, and attributes that stand below their block. Their places in
+/// the output hold a zero byte, a letter, a number and a zero byte until `finish` fills them. No other zero byte reaches the output.
+namespace markdown
+
+/// The attributes of one element. `line` is where they are written, for messages.
+priv struct Slot { priv id: str, priv classes: Vec<str>, priv others: Vec<pages.Attribute>, priv element: Element, priv line: u64 }
+
+/// A quote, list or item whose end has not come. A footnote's item collects its text apart from the page.
+@derive(Copy)
+priv enum Open {
+    Quote { slot: u64 },
+    /// `slot` is there once an item was written: a list of footnotes only is not.
+    List { slot: Option<u64>, ordered: bool },
+    Item { slot: u64 },
+    Note { note: u64 },
+}
+
+/// Where the inline parser is. It does not say, so its events are looked up in the text.
+priv struct Cursor {
+    priv text: str, priv at: u64, priv line: u64,
+    /// Behind the last line break there are no more lines to count, and nothing is looked up.
+    priv last_break: u64,
+}
+
+/// A link or image whose end has not come. `written` is the address as the inline parser gives it, `end` what closes the element, and `slot` holds
+/// the attributes of an image.
+priv struct Target { priv written: str, priv address: str, priv title: str, priv refused: bool, priv end: str, priv slot: Option<u64> }
+
+priv struct State {
+    priv p: Prepared,
+    priv file: str,
+    priv raw_html: bool,
+    priv heading_ids: bool,
+    /// Where the lines of `p.text` start, and the number of the first line in the file.
+    priv starts: Vec<u64>,
+    priv first_line: u64,
+    /// The last one is written to.
+    priv out: Vec<std.bytes.Bytes>,
+    priv open: Vec<Open>,
+    /// On each level, the last block that can take attributes.
+    priv last: Vec<Option<u64>>,
+    priv slots: Vec<Slot>,
+    priv headings: Vec<Found>,
+    priv codes: Vec<pages.CodeBlock>,
+    /// The slot of each code block.
+    priv code_slots: Vec<u64>,
+    /// The note of each reference, and each note's HTML.
+    priv references: Vec<u64>,
+    priv notes: Vec<Option<str>>,
+    priv note_of: Map<str, u64>,
+    priv note_at: Map<u64, u64>,
+    priv cursor: Cursor,
+    /// Links and images that are open.
+    priv targets: Vec<Target>,
+    priv in_link: u64,
+    priv in_image: u64,
+    /// References inside a link or image, which are written behind it.
+    priv waiting: Vec<u64>,
+    priv image: Option<u64>,
+    /// The text `[ ]` or `[x]` at the start of a footnote, until its paragraph comes.
+    priv box: str,
+    /// The visible text without markup, while a heading is read.
+    priv plain: str,
+    /// `script` or `style` while its content is skipped.
+    priv skipping: str,
+    /// The line of the last warning about raw HTML.
+    priv html_line: u64,
+    priv messages: Vec<bloodbinder.Message>,
+}
+
+priv fn state(p: Prepared, file: str, first_line: u64, options: Options) -> State {
+    let starts: Vec<u64> = [0]
+    for i in 0..p.text.len() { if p.text.byte(i) == '\n' { starts.push(i + 1) } }
+    let s = State {
+        p: p.clone(), file: file.clone(), raw_html: options.raw_html, heading_ids: options.heading_ids, starts, first_line,
+        out: [std.bytes.Bytes.new()], open: [], last: [.None], slots: [], headings: [], codes: [], code_slots: [], references: [], notes: [],
+        note_of: Map.new<str, u64>(), note_at: Map.new<u64, u64>(), cursor: Cursor { text: "", at: 0, line: 0, last_break: 0 }, targets: [], in_link: 0, in_image: 0,
+        waiting: [], image: .None, box: "", plain: "", skipping: "", html_line: 0, messages: [],
+    }
+    for i in 0..p.notes.len() {
+        let n = p.notes[i]
+        s.notes.push(.None)
+        s.note_at.insert(n.at, i)
+        if s.note_of.lookup(key(n.name)) is .None { s.note_of.insert(key(n.name), i) } else {
+            warn(mut s, line_at(s, n.at), "the footnote `[^${n.name}]` is defined a second time; expected one definition. The first one is used")
+        }
+    }
+    s
+}
+
+priv fn line_at(s: State, at: u64) -> u64 {
+    let (low, high): (u64, u64) = (0, s.starts.len())
+    while high - low > 1 {
+        let middle = (low + high) / 2
+        if s.starts[middle] <= at { low = middle } else { high = middle }
+    }
+    s.first_line + low
+}
+
+priv fn warn(mut s: State, line: u64, text: str) {
+    s.messages.push(bloodbinder.Message { level: .Warning, file: s.file.clone(), line, text: text.clone() })
+}
+
+priv fn put(mut s: State, text: str) {
+    let top = s.out.len() - 1
+    s.out[top].push_str(text)
+}
+
+priv fn put_place(mut s: State, kind: str, number: u64) { put(mut s, "\u{0}$kind$number\u{0}") }
+
+/// A block starts on a line of its own.
+priv fn new_line(mut s: State) {
+    let top = s.out.len() - 1
+    let n = s.out[top].len()
+    if n > 0 && s.out[top].byte(n - 1) != '\n' { s.out[top].push_byte('\n') }
+}
+
+priv fn new_slot(mut s: State, element: Element, line: u64) -> u64 {
+    s.slots.push(Slot { id: "", classes: [], others: [], element, line })
+    s.slots.len() - 1
+}
+
+/// Remembers the block that a following line of attributes belongs to.
+priv fn set_last(mut s: State, slot: Option<u64>) {
+    let top = s.last.len() - 1
+    s.last[top] = slot
+}
+
+priv fn go_in(mut s: State, move what: Open) { s.open.push(move what); s.last.push(.None) }
+
+priv fn go_out(mut s: State) -> Open {
+    let _ = s.last.pop() ?? .None
+    s.open.pop() ?? .Quote { slot: 0 }
+}
+
+priv fn give(mut s: State, slot: u64, list: [pages.Attribute], line: u64) {
+    s.slots[slot].line = line
+    let element = s.slots[slot].element
+    for a in list {
+        if a.name == "id" {
+            if a.value.is_empty() { continue }
+            let space = std.text.find_byte_from(a.value, 0) { b => b <= 32 }
+            if space is .Some(_) {
+                warn(mut s, line, "the identifier ${std.text.fmt_quoted(a.value)} is left out, because it holds white space; expected one word")
+                continue
+            }
+            if s.slots[slot].id.is_empty() { s.slots[slot].id = a.value.clone() } else { warn(mut s, line, "this element has two identifiers; expected one. `${s.slots[slot].id}` is used") }
+            continue
+        }
+        if a.name == "class" {
+            for word in a.value.split(" ") { if !word.is_empty() { s.slots[slot].classes.push(word.clone()) } }
+            continue
+        }
+        if !s.raw_html && refusal(a.name, a.value, element) is .Some(why) {
+            warn(mut s, line, "the attribute `${a.name}` is left out, because it $why. Attributes of any kind need `raw_html = true` in bloodbinder.toml")
+            continue
+        }
+        let twice = false
+        for other in s.slots[slot].others { if other.name == a.name { twice = true } }
+        if twice { warn(mut s, line, "the attribute `${a.name}` is given twice; expected it once. The first one is used"); continue }
+        s.slots[slot].others.push(a.clone())
+    }
+}
+
+priv fn write_blocks(mut s: State, batch: md.Batch, mut inlines: md.Inlines) {
+    for i in 0..batch.events.len {
+        let line = line_at(s, batch.sources[i].start)
+        match batch.events[i] {
+            .Quote { count } => for _ in 0..count {
+                let slot = new_slot(mut s, .Quote, line)
+                new_line(mut s)
+                put(mut s, "<blockquote")
+                put_place(mut s, "A", slot)
+                put(mut s, ">\n")
+                go_in(mut s, .Quote { slot })
+            },
+            .EndQuote { count } => for _ in 0..count {
+                let slot: Option<u64> = if go_out(mut s) is .Quote { slot: found } { .Some(found) } else { .None }
+                new_line(mut s)
+                put(mut s, "</blockquote>\n")
+                set_last(mut s, slot)
+            },
+            .Item { kind, position, task } => write_item(mut s, kind, position is .First { .. }, task, batch.sources[i].start, line),
+            .EndItem => end_item(mut s),
+            .EndList { count, .. } => for _ in 0..count {
+                end_item(mut s)
+                let slot: Option<u64> = .None
+                if go_out(mut s) is .List { slot: found, ordered } {
+                    slot = found
+                    if slot is .Some(_) { put(mut s, if ordered { "</ol>\n" } else { "</ul>\n" }) }
+                }
+                set_last(mut s, slot)
+            },
+            .Heading { level, text } => write_heading(mut s, level, text.slice(batch.text), line, mut inlines),
+            .Para { text, .. } => {
+                let bytes = text.slice(batch.text)
+                let first = line_at(s, batch.source_span(md.Span { start: text.start, end: text.start }).start)
+                let in_note = s.open.len() > 0 && s.open[s.open.len() - 1] is .Note { .. }
+                if find_mark(s.p.prefix, bytes, 0) is .Some(m) && m.kind == 'e' && m.end == bytes.len() { continue }
+                if md.is_tight_para(batch.events, i) && !in_note {
+                    write_inline(mut s, bytes, first, false, mut inlines)
+                    // Such a paragraph has no element of its own; the item takes its attributes.
+                    if s.open[s.open.len() - 1] is .Item { slot } { set_last(mut s, .Some(slot)) }
+                    continue
+                }
+                let slot = new_slot(mut s, .Paragraph, first)
+                new_line(mut s)
+                put(mut s, "<p")
+                put_place(mut s, "A", slot)
+                put(mut s, ">${s.box}")
+                s.box = ""
+                write_inline(mut s, bytes, first, false, mut inlines)
+                put(mut s, "</p>\n")
+                set_last(mut s, .Some(slot))
+            },
+            .Rule => { new_line(mut s); put(mut s, "<hr>\n"); set_last(mut s, .None) },
+            .Raw { text } => write_raw(mut s, text.slice(batch.text), line, mut inlines),
+            .Code { info, text } => write_code(mut s, info.slice(batch.text), text.slice(batch.text), line, mut inlines),
+            .Table { text, layout } => write_table(mut s, batch, text, layout, mut inlines),
+        }
+    }
+}
+
+priv fn write_item(mut s: State, kind: md.ListKind, first: bool, task: md.TaskState, at: u64, line: u64) {
+    if first { go_in(mut s, .List { slot: .None, ordered: !(kind is .Bullet) }) }
+    if s.note_at.lookup(at) is .Some(note) {
+        s.out.push(std.bytes.Bytes.new())
+        go_in(mut s, .Note { note })
+        // A box to tick belongs to a list of tasks. Here it is text.
+        s.box = match task { .None => "", .Unchecked => "[ ] ", .Checked => "[x] " }
+        return
+    }
+    let top = s.open.len() - 1
+    if s.open[top] is .List { slot: .None, ordered } {
+        let slot = new_slot(mut s, .List, line)
+        s.open[top] = .List { slot: .Some(slot), ordered }
+        new_line(mut s)
+        put(mut s, if ordered { "<ol" } else { "<ul" })
+        if kind is .Ordered { start } { if start != 1 { s.slots[slot].others.push(pages.Attribute { name: "start", value: "$start" }) } }
+        put_place(mut s, "A", slot)
+        put(mut s, ">\n")
+    }
+    new_line(mut s)
+    let slot = new_slot(mut s, .Paragraph, line)
+    put(mut s, "<li")
+    put_place(mut s, "A", slot)
+    put(mut s, match task { .None => ">", .Unchecked => "><input type=\"checkbox\" disabled> ", .Checked => "><input type=\"checkbox\" disabled checked> " })
+    if !(task is .None) { s.slots[slot].classes.push("task") }
+    go_in(mut s, .Item { slot })
+}
+
+priv fn end_item(mut s: State) {
+    if go_out(mut s) is .Note { note } {
+        let html = s.out.pop() ?? std.bytes.Bytes.new()
+        s.notes[note] = .Some(string(html.view_of()))
+    } else { put(mut s, "</li>\n") }
+}
+
+priv fn write_heading(mut s: State, level: u64, text: [u8], line: u64, mut inlines: md.Inlines) {
+    let slot = new_slot(mut s, .Heading, line)
+    let end = text.len()
+    if trailing_attributes(text) is .Some(found) {
+        end = found.1
+        // An underlined heading can have several lines; the attributes are on the last.
+        give(mut s, slot, [pages.Attribute { name: a.name.clone(), value: restored(s.p, a.value) } for a in found.0], line + std.bytes.count_byte(text, '\n'))
+    }
+    new_line(mut s)
+    put(mut s, "<h$level")
+    put_place(mut s, "A", slot)
+    put(mut s, ">")
+    s.plain = ""
+    write_inline(mut s, text[0..end], line, false, mut inlines)
+    put(mut s, "</h$level>\n")
+    let in_note = false
+    for o in s.open { if o is .Note { .. } { in_note = true } }
+    if s.heading_ids {
+        // A heading inside a footnote gets no entry in the table of contents.
+        s.headings.push(Found { level: if in_note { 0 } else { level }, text: s.plain.trim(), slot })
+    }
+    set_last(mut s, .Some(slot))
+}
+
+priv fn write_raw(mut s: State, text: [u8], line: u64, mut inlines: md.Inlines) {
+    if find_mark(s.p.prefix, text, 0) is .Some(m) && m.kind == 'b' && m.start == 4 {
+        let list = only_attributes(s.p.lists[m.number].trim()) ?? []
+        if s.last[s.last.len() - 1] is .Some(slot) { give(mut s, slot, list, line); return }
+        warn(mut s, line, "these attributes follow no element that can take them; expected a heading, paragraph, list, table, quote, image or code block above")
+        new_line(mut s)
+        put(mut s, "<p>${escaped(s.p.lists[m.number])}</p>\n")
+        return
+    }
+    set_last(mut s, .None)
+    new_line(mut s)
+    if s.raw_html {
+        put(mut s, restored(s.p, text).replace("\u{0}", "\u{FFFD}"))
+        new_line(mut s)
+        return
+    }
+    // The words between the tags stay. Markup in them is read as in a paragraph.
+    s.out.push(std.bytes.Bytes.new())
+    let end = text.len()
+    while end > 0 && std.text.is_ascii_space(text[end - 1]) { end -= 1 }
+    write_inline(mut s, text[0..end], line, false, mut inlines)
+    let words = string((s.out.pop() ?? std.bytes.Bytes.new()).view_of()).trim()
+    if !words.is_empty() { put(mut s, "<p>$words</p>\n") }
+}
+
+priv fn write_code(mut s: State, info: [u8], text: [u8], line: u64, mut inlines: md.Inlines) {
+    let (word, list, rest) = read_info(restored(s.p, info).trim())
+    let language = decoded(word, mut inlines)
+    if !rest.is_empty() { warn(mut s, line, "`${rest}` after the language of this code block is not understood; expected attributes such as {file=\"main.go\"}") }
+    let slot = new_slot(mut s, .Code, line)
+    give(mut s, slot, list, line)
+    let source = restored(s.p, text)
+    s.codes.push(pages.CodeBlock { language, id: "", classes: [], attributes: [], html_attributes: [], lines: lines_of_code(source), source, line })
+    new_line(mut s)
+    put_place(mut s, "C", s.codes.len() - 1)
+    s.code_slots.push(slot)
+    put(mut s, "\n")
+    set_last(mut s, .Some(slot))
+}
+
+/// A word with its escapes and character references resolved. `md` does that for the address of a link.
+priv fn decoded(word: str, mut inlines: md.Inlines) -> str {
+    if !word.contains("\\") && !word.contains("&") { return word.clone() }
+    let out: Option<str> = .None
+    inlines.parse("![](<$word>)") { ev => if ev is .Image { dest, .. } { out = .Some(string(dest)) } }
+    out ?? word.clone()
+}
+
+priv fn write_table(mut s: State, batch: md.Batch, text: md.Span, layout: md.TableLayout, mut inlines: md.Inlines) {
+    let table = text.slice(batch.text)
+    let first = line_at(s, batch.source_span(md.Span { start: text.start, end: text.start }).start)
+    let slot = new_slot(mut s, .Table, first)
+    let columns = batch.columns[layout.start..layout.end]
+    new_line(mut s)
+    put(mut s, "<table")
+    put_place(mut s, "A", slot)
+    put(mut s, ">\n<thead>\n<tr>\n")
+    for c in columns { write_cell(mut s, "th", c.align, c.cell.slice(table), first, mut inlines) }
+    put(mut s, "</tr>\n</thead>\n")
+    let cells: Vec<md.Span> = []
+    let at = layout.body
+    let line = first + 2
+    if at < table.len() { put(mut s, "<tbody>\n") }
+    while at < table.len() {
+        let end = std.bytes.find_byte(table, at, table.len(), '\n')
+        let row = table[at..end]
+        md.split_table_row(row, mut cells)
+        put(mut s, "<tr>\n")
+        for k in 0..columns.len() { write_cell(mut s, "td", columns[k].align, if k < cells.len() { cells[k].slice(row) } else { row[0..0] }, line, mut inlines) }
+        put(mut s, "</tr>\n")
+        if cells.len() > columns.len() { warn(mut s, line, "this row has ${cells.len()} cells, but the table has ${columns.len()} columns; expected no more cells than columns. The others are left out") }
+        at = end + 1
+        line += 1
+    }
+    put(mut s, if layout.body < table.len() { "</tbody>\n</table>\n" } else { "</table>\n" })
+    set_last(mut s, .Some(slot))
+}
+
+priv fn write_cell(mut s: State, tag: str, align: md.Align, text: [u8], line: u64, mut inlines: md.Inlines) {
+    put(mut s, "<$tag${match align { .None => "", .Left => " align=\"left\"", .Right => " align=\"right\"", .Center => " align=\"center\"" }}>")
+    write_inline(mut s, text, line, true, mut inlines)
+    put(mut s, "</$tag>\n")
+}

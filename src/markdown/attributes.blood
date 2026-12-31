@@ -1,0 +1,109 @@
+/// Attributes in braces: `{#setup .wide title="Text"}`.
+namespace markdown
+
+/// What attributes can be given to.
+@derive(Copy, Eq)
+priv enum Element { Heading, Paragraph, List, Table, Quote, Image, Code }
+
+/// Reads a list of attributes that starts at `at`, on one line. Gives the list and the position after it, or nothing when the braces hold
+/// anything else. `#id` and `.class` become attributes with the names `id` and `class`.
+priv fn read_attributes(text: [u8], at: u64) -> Option<(Vec<pages.Attribute>, u64)> {
+    if at >= text.len() || text[at] != '{' { return .None }
+    let found: Vec<pages.Attribute> = []
+    let i = at + 1
+    loop {
+        while i < text.len() && (text[i] == ' ' || text[i] == '\t') { i += 1 }
+        if i >= text.len() { return .None }
+        if text[i] == '}' { return if found.is_empty() { .None } else { .Some((found, i + 1)) } }
+        let from = i
+        if text[i] == '#' || text[i] == '.' {
+            i += 1
+            while i < text.len() && !ends_word(text[i]) {
+                if text[i] == '"' || text[i] == '\'' || text[i] == '=' || text[i] == '{' { return .None }
+                i += 1
+            }
+            if i == from + 1 { return .None }
+            found.push(pages.Attribute { name: if text[from] == '#' { "id" } else { "class" }, value: string(text[from + 1..i]) })
+            continue
+        }
+        while i < text.len() && is_name_byte(text[i]) { i += 1 }
+        if i == from || i + 1 >= text.len() || text[i] != '=' { return .None }
+        let name = std.text.ascii_lower_str(string(text[from..i]))
+        i += 1
+        let quote = text[i]
+        let value = std.bytes.Bytes.new()
+        if quote == '"' || quote == '\'' {
+            i += 1
+            while i < text.len() && text[i] != quote {
+                if text[i] == '\n' { return .None }
+                if text[i] == '\\' && i + 1 < text.len() && (text[i + 1] == quote || text[i + 1] == '\\') { i += 1 }
+                value.push_byte(text[i])
+                i += 1
+            }
+            if i >= text.len() { return .None }
+            i += 1
+            if i < text.len() && !ends_word(text[i]) { return .None }
+        } else {
+            while i < text.len() && !ends_word(text[i]) {
+                if text[i] == '"' || text[i] == '\'' || text[i] == '{' { return .None }
+                value.push_byte(text[i])
+                i += 1
+            }
+            if value.is_empty() { return .None }
+        }
+        found.push(pages.Attribute { name, value: string(value.view_of()) })
+    }
+}
+
+/// The attributes when `text` is nothing but a list of them.
+priv fn only_attributes(text: [u8]) -> Option<Vec<pages.Attribute>> {
+    if read_attributes(text, 0) is .Some(found) && found.1 == text.len() { .Some(found.0.clone()) } else { .None }
+}
+
+/// The attributes at the end of a heading, after white space, and where the heading's own text ends.
+priv fn trailing_attributes(text: [u8]) -> Option<(Vec<pages.Attribute>, u64)> {
+    if text.len() == 0 || text[text.len() - 1] != '}' { return .None }
+    for i in 0..text.len() {
+        if text[i] != '{' || (i > 0 && !std.text.is_ascii_space(text[i - 1])) { continue }
+        if only_attributes(text[i..]) is .Some(found) {
+            let end = i
+            while end > 0 && std.text.is_ascii_space(text[end - 1]) { end -= 1 }
+            return .Some((found.clone(), end))
+        }
+    }
+    .None
+}
+
+priv fn ends_word(b: u8) -> bool { b == '}' || b == ' ' || b == '\t' || b == '\n' }
+
+priv fn is_name_byte(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '-' || b == '_' || b == ':' || b == '.' || b == '@' }
+
+priv const EVERYWHERE: [str; 13] = [
+    "title", "lang", "dir", "role", "hidden", "translate", "tabindex", "itemprop", "itemscope", "itemtype", "itemid", "itemref", "align",
+]
+
+/// Why an attribute must not come from page text, or nothing when it may. This is a list of what is allowed: a name that nobody thought of is
+/// left out.
+priv fn refusal(name: str, value: str, element: Element) -> Option<str> {
+    if name.starts_with("on") || name.contains(":") || name.contains("@") || name.contains(".") { return .Some("could run a script") }
+    if name == "style" { return .Some("could change more than this element") }
+    if name != "title" && !name.starts_with("aria-") && !is_safe_text(value) { return .Some("holds an address that could run a script") }
+    if element is .Code { return .None }
+    if name.starts_with("data-") || name.starts_with("aria-") { return .None }
+    for known in EVERYWHERE { if name == known { return .None } }
+    let own: Vec<str> = match element {
+        .Image => ["width", "height", "loading", "decoding", "fetchpriority", "sizes"],
+        .List => ["start", "reversed", "type"],
+        .Quote => ["cite"],
+        _ => [],
+    }
+    for known in own { if name == known { return if name == "cite" && !is_safe_address(value, false) { .Some("holds an address of an unknown kind") } else { .None } } }
+    .Some("is not one that page text can give to this element")
+}
+
+/// Whether an attribute of a code block may stand in a tag. The others are data for templates.
+priv fn is_for_tag(name: str) -> bool {
+    if name.starts_with("data-") || name.starts_with("aria-") { return true }
+    for known in EVERYWHERE { if name == known { return true } }
+    false
+}

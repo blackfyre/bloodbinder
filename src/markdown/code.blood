@@ -1,0 +1,68 @@
+/// Code blocks as data, and the HTML for them until templates write it.
+namespace markdown
+
+/// The one place where a block gets its tokens. The highlighter comes in here (task 4.5); until then each line is one token without a class.
+priv fn lines_of_code(source: str) -> Vec<Vec<pages.Token>> {
+    let lines: Vec<Vec<pages.Token>> = []
+    let from: u64 = 0
+    for i in 0..source.len() {
+        if source.byte(i) != '\n' && i + 1 != source.len() { continue }
+        lines.push([pages.Token { class: "", text: source[from..i + 1].clone() }])
+        from = i + 1
+    }
+    lines
+}
+
+/// The language and the attributes that follow the fence. What is neither is given back in the third place.
+priv fn read_info(info: str) -> (str, Vec<pages.Attribute>, str) {
+    let text: [u8] = info
+    let end: u64 = 0
+    while end < text.len() && !std.text.is_ascii_space(text[end]) && !(text[end] == '{' && only_attributes(text[end..]) is .Some(_)) { end += 1 }
+    let rest = info[end..].trim()
+    let language = info[0..end].clone()
+    if rest.is_empty() { return (language, [], "") }
+    if only_attributes(rest) is .Some(found) { return (language, found.clone(), "") }
+    (language, [], rest)
+}
+
+/// The HTML of a page. Code blocks are written with one element for each line.
+pub fn html_of(content: pages.Content) -> str {
+    let out = ""
+    for part in content.parts {
+        match part { .Html { html } => out.push(html), .Code { block } => out.push(code_html(block)) }
+    }
+    out
+}
+
+pub fn code_html(b: pages.CodeBlock) -> str {
+    let classes: Vec<str> = ["code"]
+    for c in b.classes { classes.push(c.clone()) }
+    let out = "<div${tag_attributes(b.id, classes, b.html_attributes)}>"
+    for a in b.attributes { if a.name == "file" { out.push("<p class=\"code-file\">${escaped(a.value)}</p>") } }
+    let language = if b.language.is_empty() { "" } else { " class=\"language-${escaped(b.language)}\"" }
+    out.push("<pre><code$language>")
+    for line in b.lines {
+        out.push("<span class=\"line\">")
+        for token in line {
+            if token.class.is_empty() { out.push(escaped(token.text)) } else { out.push("<span class=\"${escaped(token.class)}\">${escaped(token.text)}</span>") }
+        }
+        out.push("</span>")
+    }
+    out.push("</code></pre></div>")
+    out
+}
+
+priv fn tag_attributes(id: str, classes: [str], others: [pages.Attribute]) -> str {
+    let out = ""
+    if !id.is_empty() { out.push(" id=\"${escaped(id)}\"") }
+    if classes.len() > 0 {
+        out.push(" class=\"")
+        for i in 0..classes.len() {
+            if i > 0 { out.push(" ") }
+            out.push(escaped(classes[i]))
+        }
+        out.push("\"")
+    }
+    for a in others { out.push(" ${a.name}=\"${escaped(a.value)}\"") }
+    out
+}

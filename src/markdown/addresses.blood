@@ -1,0 +1,69 @@
+/// Addresses in links and images: which are safe, and how they are written.
+namespace markdown
+
+priv const SCHEMES: [str; 12] = ["http", "https", "mailto", "tel", "sms", "ftp", "xmpp", "irc", "ircs", "matrix", "geo", "magnet"]
+
+/// Pictures that cannot hold a script.
+priv const PICTURES: [str; 6] = ["png", "gif", "jpeg", "jpg", "webp", "avif"]
+
+/// The part before the first colon, as a browser reads it, or nothing for an address without one. Browsers skip white space and control characters
+/// at the start, and line breaks and tabs anywhere. All of them are skipped everywhere here, which can only find more schemes than a browser does.
+priv fn scheme_of(address: str) -> Option<str> {
+    let out = std.bytes.Bytes.new()
+    for b in std.bytes.of_str(address) {
+        if b <= 32 || b == 127 { continue }
+        if b == ':' { return .Some(string(out.view_of())) }
+        if b == '/' || b == '?' || b == '#' || b == '\\' { return .None }
+        out.push_byte(std.text.ascii_lower(b))
+    }
+    .None
+}
+
+/// Only known schemes are safe, and addresses without one.
+priv fn is_safe_address(address: str, image: bool) -> bool {
+    let .Some(scheme) = scheme_of(address) else { return true }
+    for known in SCHEMES { if scheme == known { return true } }
+    if !image || scheme != "data" { return false }
+    let small = std.text.ascii_lower_str(address)
+    for kind in PICTURES { if small.starts_with("data:image/$kind;") || small.starts_with("data:image/$kind,") { return true } }
+    false
+}
+
+/// Whether text that is no address by its name would also do no harm as one.
+priv fn is_safe_text(value: str) -> bool {
+    let .Some(scheme) = scheme_of(value) else { return true }
+    scheme != "javascript" && scheme != "vbscript" && scheme != "data"
+}
+
+/// An address with the characters percent-encoded that must not stand in one. What is already encoded stays.
+priv fn encoded_address(address: str) -> str {
+    let out = ""
+    for b in std.bytes.of_str(address) {
+        let stays = std.text.is_ascii_alnum(b) || std.bytes.find_byte("-_.+!*'(),%#@?=;:/&$~", 0, 21, b) < 21
+        if stays && b < 128 { out.push_byte(b) } else {
+            out.push("%")
+            out.push_hex_u64_upper(b.to_u64(), 2)
+        }
+    }
+    out
+}
+
+/// Text for HTML, both between tags and in an attribute with quotes.
+priv fn escaped(text: str) -> str {
+    let from: [u8] = text
+    let out = std.bytes.Bytes.with_capacity(from.len() + 8)
+    for b in from {
+        match b {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            // Marks a place in our own output.
+            0 => out.push_str("\u{FFFD}"),
+            _ => out.push_byte(b),
+        }
+    }
+    string(out.view_of())
+}
+
+priv fn string(bytes: [u8]) -> str { std.text.from_utf8_lossy(bytes) }
