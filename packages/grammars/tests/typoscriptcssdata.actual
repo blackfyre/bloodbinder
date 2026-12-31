@@ -1,0 +1,4 @@
+p{color:{$styles.colour}}
+/* a note */
+b{width:###WIDTH###;}
+// the rest

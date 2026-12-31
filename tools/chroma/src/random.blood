@@ -1,0 +1,145 @@
+/// Gives random text to every shipped language: no text may be lost, and each line stays an element of its own.
+namespace chroma_table
+
+/// Characters and marks on which grammars and line breaks go wrong.
+const PIECES: [str; 40] = [
+    "\n", "\n", "\n\n", "\r\n", "\r", "\t", " ", "  \n", "    ", "<", ">", "&", "&amp;", "</", "<!--", "-->", "\"", "'", "`", "\"\"\"", "\\",
+    "{{", "}}", "{%", "%}", "{", "}", "(", ")", "/*", "*/", "//", "#", "$", "é", "日本", "🙂", "e\u{301}", "\u{feff}", "\u{0}",
+]
+
+/// A part of a test file, a mark, any letters, or any character at all. Parts of test files lead deep into a grammar, and cutting them
+/// anywhere leaves its states open.
+fn random_text(mut r: std.rand.Rng, own: Vec<str>) -> str {
+    let out = ""
+    for _ in 0..r.below(24) {
+        match r.below(8) {
+            0 | 1 | 2 | 3 => if !own.is_empty() {
+                let s = own[r.below(own.len())].clone()
+                let from = s.floor_char_boundary(r.below(s.len() + 1))
+                let to = s.floor_char_boundary(std.num.min(s.len(), from + r.below(80)))
+                if to > from { out.push(s[from..to]) }
+            },
+            4 | 5 => out.push(PIECES[r.below(PIECES.len())]),
+            6 => for _ in 0..1 + r.below(8) { out.push(std.text.from_scalar((32 + r.below(95)).to_u32())) },
+            _ => {
+                let c = r.below(0x110000)
+                if c < 0xD800 || c > 0xDFFF { out.push(std.text.from_scalar(c.to_u32())) }
+            }
+        }
+    }
+    out
+}
+
+/// The lines of a text, written apart from the engine's own way: a line ends at LF, at CR with LF, or at CR alone.
+fn lines_with_breaks(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let parts = text.split("\n")
+    for i in 0..parts.len() {
+        let last = i + 1 == parts.len()
+        // A CR at the end of a part belongs to the LF that follows.
+        let pair = !last && parts[i].ends_with("\r")
+        let part = if pair { parts[i][0..parts[i].len() - 1].clone() } else { parts[i].clone() }
+        let shorter = part.split("\r")
+        for j in 0..shorter.len() - 1 { out.push("${shorter[j]}\r") }
+        let rest = shorter[shorter.len() - 1].clone()
+        if !last { rest.push(if pair { "\r\n" } else { "\n" }) }
+        if !rest.is_empty() { out.push(move rest) }
+    }
+    out
+}
+
+/// Removes tags and decodes entities, as a browser does.
+fn text_of_html(html: str) -> str {
+    let out = ""
+    let parts = html.split("<")
+    out.push(parts[0])
+    for i in 1..parts.len() {
+        let end = parts[i].find(">") ?? continue
+        out.push(parts[i][end + 1..])
+    }
+    out.replace("&lt;", "<").replace("&gt;", ">").replace("&#13;", "\r").replace("&amp;", "&")
+}
+
+/// Rules of Chroma's files that take text and give no token for it. The engine shows such a block as plain text with a warning. Any other
+/// rule that does this is an error.
+const KNOWN_LOSSES: [(str, u64); 3] = [
+    // The rule for a "{" alone in its line has no token for the blanks around it.
+    ("caddyfile.xml", 13),
+    // The rule for ";" has no token.
+    ("devicetree.xml", 142),
+    // A group in a repeated part keeps only its last round: "opt a, b, c".
+    ("rgbasm.xml", 176),
+]
+
+/// What is wrong with the result for this text, or nothing.
+fn wrong(result: highlight.Highlighted, text: str) -> Option<str> {
+    if result.warning is .Some(w) && w.trouble == .Text {
+        let known = false
+        for (file, line) in KNOWN_LOSSES { if file == w.file && line == w.line { known = true } }
+        if !known { return .Some(w.message()) }
+    }
+    let lines = lines_with_breaks(text)
+    if result.lines.len() != lines.len() { return .Some("expected ${lines.len()} lines, got ${result.lines.len()}") }
+    for i in 0..lines.len() {
+        let joined = ""
+        for t in result.lines[i] { joined.push(t.text) }
+        if joined != lines[i] { return .Some("line ${i + 1}: expected ${short(lines[i])}, got ${short(joined)}") }
+    }
+    let html = result.html()
+    if html.split("<span class=\"line\">").len() != lines.len() + 1 { return .Some("the HTML has not one element for each line") }
+    if text_of_html(html) != text { return .Some("the HTML has another text") }
+    .None
+}
+
+struct Batch { language: str, own: Vec<str>, seed: u64, rounds: u64 }
+struct Tried { bad: str, warned: Vec<str> }
+
+/// A language that shows more than one text in 20 as plain text has a faulty grammar, or a limit is too low. Plain text would pass every other test.
+const PLAIN_ONE_IN: u64 = 20
+
+fn try_batch(lib: highlight.Library, b: Batch) -> Tried {
+    let warned: Vec<str> = []
+    let plain: u64 = 0
+    let why = ""
+    for i in 0..b.rounds {
+        let r = std.rand.seeded(std.rand.splitmix_word(b.seed, i))
+        let text = random_text(mut r, b.own)
+        let result = lib.highlight(b.language, text)
+        if wrong(result, text) is .Some(why) { return Tried { bad: "${b.language}, text ${i + 1}: $why\n  the text: ${std.json.encode(text)}", warned } }
+        if result.warning is .Some(w) {
+            warned.push(w.message())
+            if w.trouble != .Idle && w.trouble != .Language { plain += 1; why = w.message() }
+        }
+    }
+    if plain > 5 && plain * PLAIN_ONE_IN > b.rounds {
+        return Tried { bad: "${b.language}: $plain of ${b.rounds} texts are plain text, expected at most one in $PLAIN_ONE_IN; the last warning: $why", warned }
+    }
+    Tried { bad: "", warned }
+}
+
+/// The same seed, number of rounds and grammars give the same texts.
+fn check_random(lib: highlight.Library, samples: Vec<Sample>, seed: u64, rounds: u64) -> u8 needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("random text, seed $seed, $rounds for each language\n")?
+    let languages = lib.languages()
+    languages.push("nosuch")
+    languages.push("")
+    let batches: Vec<Batch> = []
+    for i in 0..languages.len() {
+        let own: Vec<str> = []
+        for s in samples { if (lib.find(s.language) ?? "") == languages[i] { own.push(s.source.clone()) } }
+        batches.push(Batch { language: languages[i].clone(), own, seed: std.rand.splitmix_word(seed, i), rounds })
+    }
+    let results: Vec<Tried> = []
+    results = std.tasks.par_map_dynamic(batches, 1) { b => try_batch(lib, b) }
+    let bad: u64 = 0
+    let counts: Map<str, u64> = Map.new()
+    for t in results {
+        if !t.bad.is_empty() { bad += 1; std.sys.Stdio.eprintln("error: ${t.bad}") }
+        for w in t.warned { if !w.starts_with("nosuch:") { counts.insert(w.clone(), (counts.lookup(w) ?? 0) + 1) } }
+    }
+    for (what, n) in counts.entries() { std.sys.Stdio.write_out("warned, text complete: $what, $n times\n")? }
+    std.sys.Stdio.write_out("${languages.len()} languages, ${languages.len() * rounds} texts, $bad languages with an error\n")?
+    if bad == 0 { return 0 }
+    std.sys.Stdio.eprintln("repeat it with: ./dev sh tools/chroma.sh --random $seed $rounds")
+    1
+}

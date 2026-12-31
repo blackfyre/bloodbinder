@@ -12,8 +12,9 @@ next step. Behaviour is specified in `openspec/`; the specification is authorita
 ./dev blood test
 ./dev blood lint
 openspec validate --all --strict
-tools/check.sh          # all of these, and pins, imports and spikes; PART... for some
+tools/check.sh          # all of these, and pins, imports, grammars and spikes; PART... for some
 ./dev sh tools/chroma.sh  # the table of languages; with a language, the first difference in each of its files
+./dev sh tools/chroma.sh --random  # random text in all shipped languages; with a seed, the same texts again
 tools/test-tools.sh     # shows that the checks can fail; run it after an edit in tools/
 tools/try-blood.sh      # tries the newest Blood release on a copy
 ```
@@ -32,8 +33,9 @@ Run `tools/check.sh` before a commit.
 - **Blood stays behind our own interfaces.** Only the modules that the design names may use a Blood package, so that a
   breaking Blood release touches few files. The list is in `tools/check-imports.pl`.
 - **Text is never lost.** For any input, a code block's output with its tags removed equals its source. The trial
-  `spikes/run.sh` checks samples; tests for any input come with task 2.5. Do not weaken them.
+  `spikes/run.sh` checks samples, and `tools/check.sh random` checks random text in all shipped languages. Do not weaken them.
 - **Errors name the file and line** and what was expected. Never write an empty or partial page in place of an error.
+- **No grammar without its origin.** `packages/grammars/origins.tsv` names origin, licence and notices of each file. Chroma's files stay unchanged.
 - **No code from Hugo or its documentation.** Hugo is Apache-2.0. Take ideas and behaviour, not text.
 - **This repository is public.** No names of private repositories, no content from them, no local paths. The first user
   is "a multilingual personal site".

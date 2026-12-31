@@ -9,7 +9,7 @@ gets its own OpenSpec change when it begins.
 | | |
 |---|---|
 | Done | Inventory, five feasibility trials, build environment, specification of phase 1, workspace, checks, trial of Blood releases, highlighting engine measured against Chroma's test files, reading a content folder |
-| Next | Task 2.4 in [`openspec/changes/folder-to-site/tasks.md`](../openspec/changes/folder-to-site/tasks.md) |
+| Next | Tasks 2.6 and 2.8 in [`openspec/changes/folder-to-site/tasks.md`](../openspec/changes/folder-to-site/tasks.md) |
 | Not yet built | The generator |
 | Automatic | The workflow `check` for every push. The workflow `blood-newest` for a daily trial of Blood releases. Its first run, started by hand on 31 December 2026, passed with Blood 0.0.28 |
 
@@ -29,7 +29,7 @@ outside encoder for lossy WebP. It does not affect phase 1.
 
 The trials support this order. The highlighting trial kept text and lines in 71 of 71 blocks of real content, in light and dark, without a
 script. Reading Chroma's grammars was the open risk. The engine now does it: 234 languages give the same tokens as Chroma in all of its test files,
-23 of the 25 minimum languages among them. HTML needs a test file and HTTP a grammar of our own, see
+and all 25 minimum languages have a grammar and pass their test files, see
 [packages/grammars](../packages/grammars/README.md). Highlighting can therefore lead the first release.
 
 ```mermaid

@@ -1,0 +1,8 @@
+{# a note #}
+{% extends "base.html" %}
+<h1>{{ page.title|upper }}</h1>
+{%- for item in items -%}
+  <li>{{ loop.index + 1 }} { {% if item is not none and true %}{{ item['a'] }}{% endif %}</li>
+{% endfor %}
+{% raw %}{{ as it is }}{% endraw %}
+<p>end</p>

@@ -1,0 +1,17 @@
+[
+  {"type":"Name","value":"Accept"},
+  {"type":"Text","value":" "},
+  {"type":"Operator","value":":"},
+  {"type":"Literal","value":"*/*"},
+  {"type":"Text","value":"\n"},
+  {"type":"Name","value":"Cache-Control"},
+  {"type":"Operator","value":":"},
+  {"type":"Text","value":" "},
+  {"type":"Literal","value":"max-age=60"},
+  {"type":"Text","value":"\n"},
+  {"type":"Name","value":"Date"},
+  {"type":"Operator","value":":"},
+  {"type":"Text","value":" "},
+  {"type":"Literal","value":"Thu, 31 Dec 2026 10:00:00 GMT"},
+  {"type":"Text","value":"\n"}
+]
