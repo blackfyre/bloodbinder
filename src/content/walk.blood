@@ -2,8 +2,14 @@
 namespace content
 
 /// The source folder and the output folder. `real` paths are absolute and hold no link. `output_real` is empty unless the output folder is
-/// inside the source folder. `output_entry` is the place of the output folder itself, which can be a link to another folder.
-priv struct Source { priv path: str, priv real: str, priv output_real: str, priv output_entry: str }
+/// inside the source folder. `output_entry` is the place of the output folder itself, which can be a link to another folder. `former` are the real paths of
+/// folders that earlier builds wrote to. `theme_entry` is the place of the theme file itself, which can be a link, and `theme_real` its real path.
+priv struct Source {
+    priv path: str, priv real: str, priv output_real: str = "", priv output_entry: str = "", priv former: Vec<str> = [], priv theme_entry: str = "", priv theme_real: str = "",
+}
+
+/// Folders of the source folder that are used and not published.
+priv const PARTS: [str; 3] = ["templates", "grammars", "extensions"]
 
 /// Deeper folders are refused, because a program has only so much room for the steps from folder to folder.
 priv const MAX_FOLDERS: u64 = 100
@@ -11,7 +17,7 @@ priv const MAX_FOLDERS: u64 = 100
 /// `path` is relative to the source folder and empty for the source folder itself. The lists are sorted by name.
 priv struct Folder { priv path: str, priv name: str, priv folders: Vec<Folder>, priv markdown: Vec<str>, priv others: Vec<str> }
 
-priv enum Target { File, Folder { real: str }, Output }
+priv enum Target { File { real: str }, Folder { real: str }, Output }
 
 priv fn below(folder: str, name: str) -> str { if folder.is_empty() { name.clone() } else { "$folder/$name" } }
 
@@ -33,6 +39,8 @@ priv fn reason(kind: std.sys.IoKind) -> str {
 /// What stands at `path`, whose folder really is `real_folder`. Fails with what is wrong when it must not or cannot be read.
 priv fn look_at(source: Source, path: str, name: str, real_folder: str, is_link: bool) -> Target needs { std.sys.Fs } fails { Fault } {
     let real = std.path.join(real_folder, name)
+    // Nothing here is published, whatever it holds.
+    let is_unpublished = is_part(path) || real == source.theme_entry
     let is_output = real == source.output_entry || (!is_link && real == source.output_real)
     if is_output && is_link {
         // A link to a folder that does not exist yet is no mistake here.
@@ -50,7 +58,6 @@ priv fn look_at(source: Source, path: str, name: str, real_folder: str, is_link:
         if !is_inside(real, source.real) {
             fail Fault { line: 0, text: "this link leads outside the source folder, to ${bloodbinder.shown(real)}; expected a target inside it. Copy the target into the source folder" }
         }
-        if !source.output_real.is_empty() && is_inside(real, source.output_real) { fail Fault { line: 0, text: "this link leads into the output folder, which is never read as content" } }
     }
     let stat = std.sys.Fs.stat(real) catch {
         std.sys.IoError { kind, .. } => fail Fault { line: 0, text: if is_link { "this link leads to ${bloodbinder.shown(real)}, but ${reason(kind)}" } else { "this cannot be read: ${reason(kind)}" } },
@@ -59,11 +66,42 @@ priv fn look_at(source: Source, path: str, name: str, real_folder: str, is_link:
         if stat.kind is .Dir { return .Output }
         fail Fault { line: 0, text: "the output folder has this name, but this is not a folder; expected another name for one of them" }
     }
+    if is_link {
+        if why_left_out(source, is_unpublished, real, stat.kind is .Dir) is .Some(why) {
+            fail Fault { line: 0, text: "this link leads to ${bloodbinder.shown(inside(source, real))}, $why; ${if is_unpublished { "expected another target. Put a copy in the place of the link" } else { "expected a target that is published under its own name. Remove the link, or put a copy in its place if everybody may read it" }}" }
+        }
+    } else if source.former.contains(real) && stat.kind is .Dir { return .Output }
     match stat.kind {
-        .File => .File,
+        .File => .File(real),
         .Dir => .Folder(real),
         .Symlink | .Other => fail Fault { line: 0, text: "this is neither a file nor a folder; expected one of them" },
     }
+}
+
+/// The path of `real`, which is in the source folder, from there.
+priv fn inside(source: Source, real: str) -> str { real[(if source.real == "/" { 1 } else { std.num.min(source.real.len() + 1, real.len()) })..].clone() }
+
+/// Whether the file or folder at `path` is used by the program and never published: the settings, and what is in the folders for parts.
+priv fn is_part(path: str) -> bool { path == SETTINGS_FILE || holds_parts(path.split("/")[0]) }
+
+priv fn holds_parts(name: str) -> bool {
+    for part in PARTS { if name == part { return true } }
+    false
+}
+
+/// Why a link must not lead to `real`: what is left out because of its name would otherwise be published under the name of the link.
+priv fn why_left_out(source: Source, is_unpublished: bool, real: str, is_folder: bool) -> Option<str> {
+    if !source.output_real.is_empty() && is_inside(real, source.output_real) { return .Some("into the output folder, which is never read as content") }
+    for f in source.former { if is_inside(real, f) { return .Some("into a folder that an earlier build wrote to, which is never read as content") } }
+    let target = inside(source, real)
+    let parts = target.split("/")
+    for part in parts { if part.starts_with(".") { return .Some("which is not published because `${bloodbinder.shown(part)}` starts with a dot") } }
+    // Links among these publish nothing.
+    if is_unpublished { return .None }
+    if holds_parts(parts[0]) && (parts.len() > 1 || is_folder) { return .Some("which is not published because it belongs to the folder `${parts[0]}`") }
+    if target == SETTINGS_FILE { return .Some("which is not published because it holds the settings") }
+    if real == source.theme_real { return .Some("which is not published because it is the theme file") }
+    .None
 }
 
 /// `open` holds the real paths of the folders that are being listed, from the source folder down.
@@ -89,7 +127,7 @@ priv fn walk(source: Source, path: str, name: str, real: str, mut open: Vec<str>
         let target = look_at(source, at, entry.name, real, is_link) catch { Fault { text, .. } => { messages.push(error(at, 0, text)); continue } }
         match target {
             .Output => {},
-            .File => if is_markdown(entry.name) { folder.markdown.push(move at) } else { folder.others.push(move at) },
+            .File(inner) => if inner == source.theme_real { } else if is_markdown(entry.name) { folder.markdown.push(move at) } else { folder.others.push(move at) },
             .Folder(inner) => {
                 let circle = false
                 for o in open { if inner == o || (is_link && is_inside(o, inner)) { circle = true } }
@@ -117,6 +155,18 @@ priv fn warn_of_hidden_pages(source: Source, mut messages: Vec<bloodbinder.Messa
     if first_markdown(source.output_real, 0) is .Some(file) {
         messages.push(bloodbinder.Message { level: .Warning, file: folder, line: 0,
             text: "this is the output folder, so nothing in it is read as content, but it holds Markdown files such as ${bloodbinder.shown(file[start..].clone())}; expected your pages outside the output folder. Move them, or choose another folder with `output`" })
+    }
+}
+
+/// What an earlier build wrote needs no word. Other files in such a folder can be meant as content, so their author has to know that they are none.
+priv fn warn_of_former(source: Source, written: [output.Written], mut messages: Vec<bloodbinder.Message>) needs { std.sys.Fs } {
+    let except = source.former.clone()
+    except.push(source.output_real.clone())
+    except.push(source.output_entry.clone())
+    for w in written {
+        let file = output.first_other(source.real, w, except) ?? continue
+        messages.push(bloodbinder.Message { level: .Warning, file: w.folder.clone(), line: 0,
+            text: "an earlier build wrote a site into this folder, so nothing in it is read as content, but it also holds other files such as ${bloodbinder.shown(file)}; expected your own files outside it. Move them, and delete the folder. To use this folder for content, delete what the build wrote in it and then ${w.list}" })
     }
 }
 

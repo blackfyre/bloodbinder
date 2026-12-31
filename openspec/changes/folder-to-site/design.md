@@ -156,6 +156,10 @@ written.
 is what makes the list safe: a file that somebody changed or put in the place of ours is recognised, and so is one that appears after an interrupted build at a path
 that this build only planned. The price is that a tool that changes files of the output in place makes them foreign; it has to work on a copy.
 
+The lists also say which folders were output folders before. `content` asks `output` for them and leaves them out, because the settings name only the present one.
+It finds a folder by its path, so one that was renamed, or that came without its list, is not known. A mark inside the output folder would go along with it, but
+would be published with the site.
+
 **The order of steps.** Each step can be the last one, and the next build finds a list that knows every content a file may have:
 
 1. Take a lock, read the list, compare. Everything that can be refused is refused here.

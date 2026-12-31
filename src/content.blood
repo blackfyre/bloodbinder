@@ -34,7 +34,7 @@ pub fn read(folder: str, options: Options) -> Reading needs { std.sys.Fs } {
 
 /// The text of a file that `read` found, such as a grammar or the theme. `path` is relative to the source folder.
 pub fn text_of(folder: str, path: str) -> str needs { std.sys.Fs } fails { bloodbinder.Message } {
-    read_text(Source { path: folder.clone(), real: "", output_real: "", output_entry: "" }, path) catch { Fault { line, text } => fail error(path, line, text) }
+    read_text(Source { path: folder.clone(), real: "" }, path) catch { Fault { line, text } => fail error(path, line, text) }
 }
 
 priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages.Site> needs { std.sys.Fs } {
@@ -45,7 +45,7 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
         std.sys.IoError { kind, .. } => { work.messages.push(error("", 0, "the source folder ${bloodbinder.shown(folder)} cannot be read: ${reason(kind)}")); return .None },
     }
     if !is_folder { work.messages.push(error("", 0, "${bloodbinder.shown(folder)} is not a folder; expected the folder with your content")); return .None }
-    let source = Source { path: folder.clone(), real, output_real: "", output_entry: "" }
+    let source = Source { path: folder.clone(), real }
     let c = configured(source, mut work.messages)
     if !options.base_url.is_empty() {
         if base_url_of(options.base_url) is .Some(url) { c.settings.base_url = url.clone() } else {
@@ -73,15 +73,34 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
         let (file, line) = if options.output.is_empty() { (SETTINGS_FILE, c.output_line) } else { ("", 0u64) }
         work.messages.push(error(file, line, "the output folder is the source folder itself; expected another folder"))
     }
+    let old: Vec<output.Written> = []
+    for w in output.written_folders(source.real, mut work.messages) {
+        // A folder above it can have become a link since.
+        let place = std.sys.Fs.resolve(std.path.join(source.real, w.folder)) ?? continue
+        let is_folder = try { std.sys.Fs.stat(place)?.kind is .Dir } catch { std.sys.IoError { .. } => false }
+        if !is_folder || place == source.real || !is_inside(place, source.real) { continue }
+        // Nothing in the present output folder is read anyway.
+        if !source.output_real.is_empty() && is_inside(place, source.output_real) { continue }
+        let known = w.clone()
+        known.folder = inside(source, place)
+        // Behind a link there can also be a folder that no build wrote to.
+        if known.folder != w.folder && !output.holds_own(source.real, known) { continue }
+        if old.find_index({ o => o.folder == known.folder }) is .Some(i) { output.add_list(mut old[i], known); continue }
+        old.push(move known)
+        source.former.push(place)
+    }
+    if !c.settings.theme.is_empty() { check_theme(mut source, mut c, mut work.messages) }
+    check_settings_link(source, mut work.messages)
 
     let open: Vec<str> = []
     let name = std.path.file_name(source.real) ?? ""
     let root = walk(source, "", name, source.real, mut open, mut work.messages)
     warn_of_hidden_pages(source, mut work.messages)
+    warn_of_former(source, old, mut work.messages)
     let parts: Vec<str> = []
     let kept: Vec<Folder> = []
     for f in root.folders {
-        if f.path == "templates" || f.path == "grammars" || f.path == "extensions" {
+        if holds_parts(f.path) {
             let (markdown, others): (Vec<str>, Vec<str>) = ([], [])
             push_all(f, mut markdown, mut others)
             for path in markdown { parts.push(path.clone()) }
@@ -90,8 +109,6 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
     }
     parts.sort()
     root.folders = move kept
-    if !c.settings.theme.is_empty() { check_theme(source, mut c, mut work.messages) }
-    let theme = c.settings.theme.clone()
     if count_markdown(root) == 0 {
         if !bloodbinder.has_errors(work.messages) {
             work.messages.push(error("", 0, "found no content in ${bloodbinder.shown(folder)}; expected at least one Markdown file, with a name that ends with .md"))
@@ -99,7 +116,7 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
         return .None
     }
 
-    let node = home(source, root, c.settings.title, theme, mut work) ?? return .None
+    let node = home(source, root, c.settings.title, mut work) ?? return .None
     let list: Vec<pages.Page> = []
     place_nodes(move node, .None, mut list)
     for i in 0..list.len() {
@@ -122,7 +139,7 @@ priv fn configured(source: Source, mut messages: Vec<bloodbinder.Message>) -> Co
         std.sys.IoError { kind, .. } => { messages.push(error(SETTINGS_FILE, 0, "this file cannot be read: ${reason(kind)}")); return none },
     }
     let text = try {
-        if !(look_at(source, SETTINGS_FILE, SETTINGS_FILE, source.real, stat.kind is .Symlink)? is .File) {
+        if !(look_at(source, SETTINGS_FILE, SETTINGS_FILE, source.real, stat.kind is .Symlink)? is .File(_)) {
             fail Fault { line: 0, text: "this is a folder; expected a file with settings" }
         }
         read_text(source, SETTINGS_FILE)?
@@ -130,8 +147,16 @@ priv fn configured(source: Source, mut messages: Vec<bloodbinder.Message>) -> Co
     read_settings(text, mut messages)
 }
 
-/// Makes the theme's path one that can be compared with the paths of files.
-priv fn check_theme(source: Source, mut c: Configured, mut messages: Vec<bloodbinder.Message>) needs { std.sys.Fs } {
+/// The settings are read before the output folder is known, so a link from them into one is found here.
+priv fn check_settings_link(source: Source, mut messages: Vec<bloodbinder.Message>) needs { std.sys.Fs } {
+    if bloodbinder.has_errors(messages) { return }
+    let is_link = try { std.sys.Fs.stat(on_disk(source, SETTINGS_FILE))?.kind is .Symlink } catch { std.sys.IoError { .. } => false }
+    if !is_link { return }
+    let _ = look_at(source, SETTINGS_FILE, SETTINGS_FILE, source.real, true) catch { Fault { text, .. } => { messages.push(error(SETTINGS_FILE, 0, text)); return } }
+}
+
+/// Makes the theme's path one that can be compared with the paths of files, and notes where the file is, so that it is not published.
+priv fn check_theme(mut source: Source, mut c: Configured, mut messages: Vec<bloodbinder.Message>) needs { std.sys.Fs } {
     let written = c.settings.theme.clone()
     let path = std.path.normalize(written)
     let ok = !std.path.is_abs(path) && path != ".." && !path.starts_with("../")
@@ -139,12 +164,23 @@ priv fn check_theme(source: Source, mut c: Configured, mut messages: Vec<bloodbi
         let real = std.sys.Fs.resolve(on_disk(source, path)) ?? ""
         let is_file = try { std.sys.Fs.stat(real)?.kind is .File } catch { std.sys.IoError { .. } => false }
         ok = is_file && is_inside(real, source.real)
+        if ok {
+            let name = std.path.file_name(path) ?? ""
+            let holder = std.sys.Fs.resolve(on_disk(source, std.path.parent(path) ?? "")) ?? source.real.clone()
+            source.theme_real = real
+            source.theme_entry = std.path.join(holder, name)
+            // The walk does not come to names with a dot at the start, so a link there is judged here.
+            let is_link = try { std.sys.Fs.stat(source.theme_entry)?.kind is .Symlink } catch { std.sys.IoError { .. } => false }
+            if is_link && path.split("/").find_index({ part => part.starts_with(".") }) is .Some(_) {
+                let _ = look_at(source, path, name, holder, true) catch { Fault { text, .. } => { messages.push(error(path, 0, text)); return } }
+            }
+        }
     }
     if !ok { messages.push(error(SETTINGS_FILE, c.theme_line, "`theme` is ${std.text.fmt_quoted(written)}; expected the path of a file inside the source folder")) }
     c.settings.theme = path
 }
 
-priv fn home(source: Source, root: Folder, site_title: str, theme: str, mut work: Work) -> Option<Node> needs { std.sys.Fs } {
+priv fn home(source: Source, root: Folder, site_title: str, mut work: Work) -> Option<Node> needs { std.sys.Fs } {
     let file: Option<str> = .None
     for path in root.markdown {
         let name = std.text.ascii_lower_str(stem(path))
@@ -161,12 +197,12 @@ priv fn home(source: Source, root: Folder, site_title: str, theme: str, mut work
     if front.url is .Some(_) { work.messages.push(error(file ?? "", front.url_line, "the home page is always at /; expected no `url`")) }
     let page = page_of(.Home, file, "", "/", name, move front, work.base_path)
     let node = Node { page, nodes: [] }
-    fill(source, root, Place { base: "/", hidden: false }, theme, mut node, mut work)
+    fill(source, root, Place { base: "/", hidden: false }, mut node, mut work)
     .Some(move node)
 }
 
 /// Adds to `node` what the folder holds beside the file of the node itself.
-priv fn fill(source: Source, folder: Folder, place: Place, theme: str, mut node: Node, mut work: Work) needs { std.sys.Fs } {
+priv fn fill(source: Source, folder: Folder, place: Place, mut node: Node, mut work: Work) needs { std.sys.Fs } {
     for path in folder.markdown {
         let name = stem(path)
         let small = std.text.ascii_lower_str(name)
@@ -177,19 +213,19 @@ priv fn fill(source: Source, folder: Folder, place: Place, theme: str, mut node:
         node.nodes.push(Node { page: page_of(.Page, .Some(path.clone()), "", address, title_from_name(name), move front, work.base_path), nodes: [] })
     }
     if !place.hidden {
-        for path in folder.others { if path != theme { work.files.push(file_at(path, "/$path", work.base_path)) } }
+        for path in folder.others { work.files.push(file_at(path, "/$path", work.base_path)) }
     }
     for inner in folder.folders {
-        if folder_node(source, inner, place, theme, mut work) is .Some(found) { node.nodes.push(found.clone()) }
+        if folder_node(source, inner, place, mut work) is .Some(found) { node.nodes.push(found.clone()) }
     }
 }
 
 /// A folder is a page, a section, or only holds files.
-priv fn folder_node(source: Source, folder: Folder, place: Place, theme: str, mut work: Work) -> Option<Node> needs { std.sys.Fs } {
+priv fn folder_node(source: Source, folder: Folder, place: Place, mut work: Work) -> Option<Node> needs { std.sys.Fs } {
     if count_markdown(folder) == 0 {
         let (markdown, others): (Vec<str>, Vec<str>) = ([], [])
         push_all(folder, mut markdown, mut others)
-        if !place.hidden { for path in others { if path != theme { work.files.push(file_at(path, "/$path", work.base_path)) } } }
+        if !place.hidden { for path in others { work.files.push(file_at(path, "/$path", work.base_path)) } }
         return .None
     }
     let own: Option<str> = .None
@@ -215,7 +251,7 @@ priv fn folder_node(source: Source, folder: Folder, place: Place, theme: str, mu
     let node = Node { page: page_of(kind, own, folder.path, address, title_from_name(folder.name), move front, work.base_path), nodes: [] }
     if is_section {
         if hidden && has_own { work.left_out += 1 }
-        fill(source, folder, Place { base, hidden }, theme, mut node, mut work)
+        fill(source, folder, Place { base, hidden }, mut node, mut work)
         if hidden || (!has_own && node.nodes.is_empty()) { return .None }
         return .Some(move node)
     }
@@ -226,9 +262,7 @@ priv fn folder_node(source: Source, folder: Folder, place: Place, theme: str, mu
         work.messages.push(error(path, 0, "${bloodbinder.shown(node.page.file)} makes this folder one page, which holds no other Markdown file; expected `_index.md` in its place, which makes a folder with several pages"))
     }
     if hidden { work.left_out += 1; return .None }
-    for path in others {
-        if path != theme { node.page.files.push(file_at(path, "$base${path[folder.path.len() + 1..]}", work.base_path)) }
-    }
+    for path in others { node.page.files.push(file_at(path, "$base${path[folder.path.len() + 1..]}", work.base_path)) }
     .Some(move node)
 }
 
