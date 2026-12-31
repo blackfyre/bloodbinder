@@ -137,6 +137,6 @@ wait
 cat "$work"/[1-7].out
 count=$(cat "$work"/[1-7].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=54
+expected=56
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]
