@@ -1,0 +1,55 @@
+# Bloodbinder
+
+A static site generator written in [Blood](https://github.com/anomalyco/blood), in the tradition of
+[Hugo](https://gohugo.io): Markdown, templates and syntax highlighting in one program.
+
+## Status
+
+**The generator is not built yet.** The program prints its version and nothing else.
+
+What the first release will do, as specified in
+[`openspec/changes/folder-to-site`](openspec/changes/folder-to-site/proposal.md):
+
+- turn a folder of Markdown into a complete, good-looking site with one command and no configuration;
+- highlight code without a script in the browser, in light and dark, and keep the same line structure for languages it does not know;
+- take a new language as a grammar file, and changed pages as template files, without a rebuild.
+
+What it will not do yet: extensions as programs or scripts (they come directly after it), feeds, tags, image processing, several
+languages, a preview server. The [roadmap](docs/roadmap.md) has the order.
+
+| Document | Content |
+|---|---|
+| [docs/roadmap.md](docs/roadmap.md) | Where the project stands, the phases, and what must be true before it is announced |
+| [openspec/changes/folder-to-site](openspec/changes/folder-to-site) | Proposal, design, specifications and tasks of the first release |
+| [docs/hugo-inventory.md](docs/hugo-inventory.md) | Hugo's features, and which of them we take, change or leave out |
+| [docs/existing-work.md](docs/existing-work.md) | Site generators and libraries that already exist in Blood |
+| [spikes/README.md](spikes/README.md) | Feasibility trials with their measured results |
+
+Blood is early pre-alpha. Its own README says that it has no backward compatibility before 1.0, that its ownership checker has
+known gaps, and that its cryptography must not be used in production. Bloodbinder inherits these limits.
+
+## Build
+
+You need Git and [Podman](https://podman.io) on Linux x86-64, nothing else. `./dev` builds a container image with Clang
+and the pinned Blood release, checks the release's SHA-256, and runs a command in it:
+
+```sh
+./dev blood test
+./dev blood run
+./dev blood build -o out/bloodbinder
+```
+
+The first run downloads packages and builds the image, which takes about 1.2 GB. The compiler cache stays in the Podman
+volume `bloodbinder-dev-cache`. To remove both:
+
+```sh
+podman volume rm bloodbinder-dev-cache
+podman image ls --filter reference=localhost/bloodbinder-dev   # then: podman image rm NAME:TAG
+```
+
+With Blood 0.0.28 and Clang 16 or newer installed, the same `blood` commands should work without the container; that is not
+tested.
+
+## Licence
+
+[MIT](LICENSE).

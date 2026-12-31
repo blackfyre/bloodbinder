@@ -1,0 +1,4 @@
+# Blood's local state and build products
+.blood/
+out/
+/bloodbinder

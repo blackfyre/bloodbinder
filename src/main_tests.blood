@@ -1,0 +1,5 @@
+namespace bloodbinder
+
+test "the version line names the program and its version" {
+    assert version_line() == "bloodbinder 0.0.0"
+}

@@ -1,0 +1,12 @@
+/// Entry point. The generator does not exist yet: this program only reports its version.
+namespace bloodbinder
+
+pub const VERSION: str = "0.0.0"
+
+pub fn version_line() -> str {
+    "bloodbinder $VERSION"
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("${version_line()}\n")?
+}
