@@ -114,3 +114,16 @@ test "YAML that repeats itself does not fill the memory" {
     assert said("---\nparams: &a\n  b: *a\n---\n").contains("a.md:2: error: ")
     assert said("---\nparams:\n  b: *none\n---\n").contains("error: ")
 }
+
+test "values nested very deep are an error with the line" {
+    let (deep, yaml, toml) = (100000u64, "this is not valid YAML: nesting depth limit exceeded", "this is not valid TOML: ")
+    let (open, close) = (std.text.repeat("[", deep), std.text.repeat("]", deep))
+    for text in ["a: $open$close", "a: $open", "a: ${std.text.repeat("{b: ", deep)}1${std.text.repeat("}", deep)}"] {
+        assert said("---\ntitle: A\n$text\n---\n") == "a.md:3: error: the front matter cannot be read: $yaml\n"
+    }
+    assert said("---\ntitle: A\na:\n ${std.text.repeat("- ", deep)}1\n---\n") == "a.md:4: error: the front matter cannot be read: $yaml\n"
+    for (text, why) in [("a = $open$close", "value"), ("a = ${std.text.repeat("{b = ", deep)}1${std.text.repeat("}", deep)}", "value"), ("a = {${std.text.repeat("b.", deep)}c = 1}", "a key"),
+        ("a${std.text.repeat(".b", deep)} = 1", "a key"), ("[a${std.text.repeat(".b", deep)}]", "document")] {
+        assert said("+++\ntitle = 'A'\n$text\n+++\n") == "a.md:3: error: the front matter cannot be read: $toml$why nests deeper than 64 levels\n"
+    }
+}
