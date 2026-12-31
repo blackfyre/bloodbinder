@@ -11,6 +11,7 @@ export BLOODBINDER_CACHE_VOLUME="bloodbinder-test-$$"
 trap 'rm -rf "$work"; podman volume rm "$BLOODBINDER_CACHE_VOLUME" > /dev/null 2>&1 || :' EXIT
 (cd "$root" && git ls-files -co --exclude-standard -z | tar --null -T - -cf "$work/files.tar")
 "$root/dev" true
+"$root/tools/look.sh" --image > /dev/null
 
 ok() { echo "ok    $1"; }
 bad() { echo "FAIL  $1"; sed 's/^/      /' "$2"; echo "$1" >> "$work/failed"; }
@@ -140,6 +141,11 @@ expect() {
 {
   mistake spikes 'FAIL  theme does not build' "echo 'nonsense' >> spikes/theme/main.blood"
   mistake spikes 'FAIL  a table goes through its hook' "sed -i 's/scroll/other/' spikes/markdown/hooks/table.html"
+  mistake look 'color-contrast: ' "sed -i 's/--quiet: #59636e/--quiet: #9aa4b2/' built-in/style/style.css && tools/built-in.pl"
+  mistake look 'the page scrolls sideways' "sed -i 's/^pre { overflow-x: auto }/pre { overflow: visible }/' built-in/style/style.css && tools/built-in.pl"
+  mistake look '#page:text leads nowhere' "sed -i 's/<main id=\"page:text\">/<main>/' built-in/templates/base.html && tools/built-in.pl"
+  mistake look 'expected a bar beside each marked line' "sed -i 's/border-inline-start: .3125rem solid; font/font/' built-in/style/style.css && tools/built-in.pl"
+  mistake look 'a request for the script http://other.example/x.js' "sed -i 's|^|<script src=\"http://other.example/x.js\"></script>|' built-in/templates/head.html && tools/built-in.pl"
 } > "$work/4.out" &
 {
   sum=$(printf '%064d' 0)
@@ -198,6 +204,6 @@ wait
 cat "$work"/[1-8].out
 count=$(cat "$work"/[1-8].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=88
+expected=93
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]

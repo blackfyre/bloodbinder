@@ -6,8 +6,7 @@ reason.
 
 > [!NOTE]
 > The command that builds a site does not exist yet. This page describes how the program reads a page's text, which is finished and tested. Each
-> example below is rendered by a test and has to give the HTML that is shown. The style sheet that gives the classes of code their colours comes with
-> the built-in look, which does not exist yet.
+> example below is rendered by a test and has to give the HTML that is shown.
 
 ## Tables, strikethrough, tasks and addresses
 
@@ -23,7 +22,7 @@ As on GitHub:
 ```
 
 ```html
-<table>
+<div class="table" tabindex="0"><table>
 <thead>
 <tr>
 <th>Tool</th>
@@ -36,12 +35,14 @@ As on GitHub:
 <td align="right">12</td>
 </tr>
 </tbody>
-</table>
+</table></div>
 <ul>
-<li class="task"><input type="checkbox" disabled checked> <del>Buy</del> Borrow a saw</li>
-<li class="task"><input type="checkbox" disabled> Read <a href="https://example.org">https://example.org</a></li>
+<li class="task"><label><input type="checkbox" disabled checked> <del>Buy</del> Borrow a saw</label></li>
+<li class="task"><label><input type="checkbox" disabled> Read <a href="https://example.org">https://example.org</a></label></li>
 </ul>
 ```
+
+The element around a table scrolls it when it is wider than the page. `tabindex="0"` there and at code lets the keyboard scroll too.
 
 A row with more cells than the table has columns gives a warning, because the cells that are too many are not shown.
 
@@ -150,7 +151,7 @@ Each line is an element of its own, whatever the language is:
 ````
 
 ```html
-<div class="code"><p class="code-file">saw.json</p><pre><code class="language-json"><span class="line">{
+<div class="code"><p class="code-file">saw.json</p><pre tabindex="0"><code class="language-json"><span class="line">{
 </span><strong class="line marked">  <span class="tok-keyword">&quot;teeth&quot;</span>: <span class="tok-number">24</span>
 </strong><span class="line">}
 </span></code></pre></div>
@@ -160,8 +161,8 @@ Each line is an element of its own, whatever the language is:
   [This page](https://github.com/blackfyre/bloodbinder/blob/main/packages/grammars/README.md) lists the languages that come with the program. A file in the
   folder `grammars` [adds or replaces one](content.md#grammars).
 - **Without a language, or with `text`,** code has no colours.
-- **A marked line** is a `<strong>`, so it is bold also where colours cannot be seen. An empty one shows nothing until a style sheet
-  gives `.marked` a sign of its own. Copying takes only the code.
+- **A marked line** is a `<strong>`. The built-in style shows a bar beside it, also when the line is empty and when the reader's own colours replace those of
+  the page. Copying takes only the code.
 - **A line in `mark` that does not exist** gives a warning, and so does anything that is no line. The other lines are marked.
 - **Code that a grammar cannot get through** within a fixed limit of work is shown without colours, with a warning that names the grammar. No text is lost.
 
@@ -174,7 +175,7 @@ An unknown language gives a warning, and the code is shown without colours:
 ````
 
 ```html
-<div class="code"><pre><code class="language-jsn"><span class="line">24
+<div class="code"><pre tabindex="0"><code class="language-jsn"><span class="line">24
 </span></code></pre></div>
 ```
 

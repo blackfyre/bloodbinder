@@ -21,7 +21,7 @@ test "a theme gives CSS for both schemes" {
     assert theme.css() == ".code { background-color: #ffffff }
 .code { color: #1f2328 }
 .code .tok-comment { color: #59636e }
-@media (prefers-color-scheme: dark) {
+@media screen and (prefers-color-scheme: dark) {
 .code { background-color: #16181d }
 .code { color: #e6e6e6 }
 .code .tok-comment { color: #9aa4b2 }
@@ -34,6 +34,13 @@ test "the theme of the trial passes, also with other line breaks and tabs" {
 property #116329 #7ee787\nvariable #1f2328 #e6e6e6\noperator #59636e #b6c0cc\ninserted #116329 #7ee787\ndeleted #a0111f #ff8a80"
     assert faults_of(text) == ""
     assert faults_of(text.replace("\n", "\r\n").replace(" ", "\t")) == ""
+}
+
+test "the background of marked lines is optional, and every colour has to be readable on it" {
+    let theme = Theme.read(Source { file: "theme.txt", text: "${SMALL}marked #fff3c4 #3a3520" })?
+    assert theme.css().contains("\n.code .marked { background-color: #fff3c4 }\n@media") && theme.css().ends_with("\n.code .marked { background-color: #3a3520 }\n}\n")
+    assert faults_of("${SMALL}marked #fff3c4 #6a6a6a") == "theme.txt:3: 'text' has a contrast of 4.33 to 1 in marked lines in the dark scheme (#e6e6e6 on #6a6a6a); expected at least 4.5 to 1
+theme.txt:4: 'comment' has a contrast of 2.14 to 1 in marked lines in the dark scheme (#9aa4b2 on #6a6a6a); expected at least 4.5 to 1\n"
 }
 
 test "a pale colour is refused with class, scheme and contrast" {
@@ -78,7 +85,7 @@ test "every other fault names its line and what was expected" {
     assert bad.contains("theme.txt:1: expected a colour like #1f2328 for 'text', got '#fff'\n")
     assert bad.contains("theme.txt:1: expected a colour like #1f2328 for 'text', got '#zzzzzz'\n")
     assert bad.contains("theme.txt:2: expected a class, a light and a dark colour, got 2 words\n")
-    assert bad.contains("theme.txt:3: there is no class 'coment'; expected one of background, text, ")
+    assert bad.contains("theme.txt:3: there is no class 'coment'; expected one of background, marked, text, ")
     assert bad.contains("theme.txt:5: the class 'comment' is in line 4 already\n")
     assert faults_of("") == "theme.txt:0: expected a line for 'background'\ntheme.txt:0: expected a line for 'text'\n"
 }

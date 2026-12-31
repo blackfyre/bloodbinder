@@ -1,0 +1,22 @@
+/// The style sheet of the built-in templates, and the colours that code has when a site brings no theme.
+namespace look
+
+/// `address` is an address of the site. It changes with the text, so a browser never shows a page with an older style sheet that it has kept.
+pub struct Style { pub address: str, pub text: str }
+
+/// `theme` is that of the site, if it has one.
+pub fn style(theme: Option<highlight.Theme>) -> Style {
+    let own = highlight.Source { file: "built-in/style/theme.txt", text: file("theme.txt") }
+    let colours = if theme is .Some(t) { t.css() } else {
+        // A test reads this theme, so it is never at fault.
+        try { highlight.Theme.read(own)?.css() } catch { bad => "/* ${bad.file}:${bad.faults[0].line}: ${bad.faults[0].why} */\n" }
+    }
+    let text = "${file("style.css")}$colours"
+    Style { address: "/style-${std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(text)))[0..12]}.css", text }
+}
+
+/// The file `name` in `built-in/style`. A test reads each that is used here, so it is there.
+priv fn file(name: str) -> str {
+    for f in built_in.look() { if f.path == "style/$name" { return f.text.clone() } }
+    ""
+}

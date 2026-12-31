@@ -98,7 +98,7 @@ pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
 .code .tok-comment { color: #59636e }
 .code .tok-keyword { color: #a0111f }
 .code .tok-number { color: #0550ae }
-@media (prefers-color-scheme: dark) {
+@media screen and (prefers-color-scheme: dark) {
 .code { background-color: #16181d }
 .code { color: #e6e6e6 }
 .code .tok-comment { color: #9aa4b2 }
@@ -142,7 +142,8 @@ example with the address and the commit above. Run it when the example or the in
 pass on their notices.
 
 **A theme** is a text with a line for each class: its name, its colour in the light scheme and in the dark one, as `#rrggbb`. A line that starts with `#` is
-a remark. `background` and `text` are needed. The others are `comment`, `keyword`, `string`, `number`, `type`, `function`, `property`, `variable`, `operator`,
+a remark. `background` and `text` are needed. `marked` is the background of lines that a page marks with an element of the class `marked`; without a line they
+have no background of their own. Every colour is checked against both backgrounds. The others are `comment`, `keyword`, `string`, `number`, `type`, `function`, `property`, `variable`, `operator`,
 `inserted` and `deleted`; without a line they look like `text`.
 
 **Limits.** Highlighting one text stops at a limit of steps, of nesting and of work in one regular expression; there is no limit in seconds. What differs

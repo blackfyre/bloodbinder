@@ -59,7 +59,7 @@ An unknown name, filter, block or template SHALL fail the build with the templat
 - **THEN** the result is `unknown`
 
 ### Requirement: Data of templates
-Every template SHALL get the site and the page, with everything that navigation, the place of the page in the site and a table of contents need: the pages above and below a page, headings, addresses, language, dates and the site's and the page's own parameters. A page SHALL lead to other pages with all of their data, however large the site is.
+Every template SHALL get the site with the address of its style sheet and the page, with everything that navigation, the place of the page in the site and a table of contents need: the pages above and below a page, headings, addresses, language, dates and the site's and the page's own parameters. A page SHALL lead to other pages with all of their data, however large the site is.
 
 #### Scenario: Place of the page
 - **WHEN** the template of `guide/start.md` writes the title and address of each page above it
