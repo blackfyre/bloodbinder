@@ -57,7 +57,7 @@ and the pinned Blood release, checks the release's SHA-256, and runs a command i
 ```
 
 `tools/check.sh` runs all checks that a change has to pass; it also needs Perl, and OpenSpec 2.5.0 with Node.js 22.20 or newer. The same
-checks run on GitHub for every push. A daily job tries new Blood releases, see [docs/blood-releases.md](docs/blood-releases.md).
+checks run on GitHub for every pull request and for main. A daily job tries new Blood releases, see [docs/blood-releases.md](docs/blood-releases.md).
 
 The first run of `./dev` downloads packages and builds the image, which takes about 1.2 GB. The compiler cache stays in the Podman
 volume `bloodbinder-dev-cache`. To remove both:
