@@ -33,6 +33,7 @@ languages, a preview server. The [roadmap](docs/roadmap.md) has the order.
 | [packages/grammars](packages/grammars/README.md) | Which languages can be highlighted, with the measured table |
 | [docs/commonmark.md](docs/commonmark.md) | The CommonMark examples, and each one whose result differs on purpose |
 | [docs/blood-releases.md](docs/blood-releases.md) | How a new Blood release is tried, and what follows from the result |
+| [docs/releases.md](docs/releases.md) | The files that a release will have, how they are made and what is checked |
 | [spikes/README.md](spikes/README.md) | Feasibility trials with their measured results |
 
 Blood is early pre-alpha. Its own README says that it has no backward compatibility before 1.0, that its ownership checker has

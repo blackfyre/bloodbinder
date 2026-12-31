@@ -204,6 +204,11 @@ A static program for `x86_64-unknown-linux-musl`, built with `BLOOD_CPU=generic`
 The image is the way for Podman and Docker users on Linux; on macOS and Windows it runs in their Linux machine, which we have not
 tried. Building from source stays possible with `./dev`.
 
+`tools/release.sh` builds the program once; the image, the list of parts and the checks take that file, so what is released is what was tested. The image
+names no user: Podman without root maps root in the container to the user who started it, and Docker gets `--user`. A user in the image would own the output
+under a number that is nobody's. The list of parts (SPDX) is made from the lock file and the list of grammars, and a check compares it with what the program itself
+shows. `docs/releases.md` has the details.
+
 ### 9. How Blood's releases are followed
 
 - **One pin** in `workspace.blood`, and in the container file with a checksum. Every check, release and developer uses it.
