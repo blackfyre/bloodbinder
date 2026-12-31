@@ -74,21 +74,21 @@ priv fn yaml_fields(text: str, first_line: u64) -> Vec<Field> fails { Fault } {
     let out: Vec<Field> = []
     let .Some(root) = doc.root_id() else { return out }
     if doc.is_null(root) { return out }
-    if !(doc.kind(root) is .Map) { fail Fault { line: first_line, text: "expected keys with values, such as `title: First steps`" } }
+    if !(doc.kind(root) is .Map) { fail Fault { line: first_line + breaks_before(text, first_content(text)), text: "expected keys with values, such as `title: First steps`" } }
     let from: u64 = 0
     let left = MAX_VALUES
     let key = doc.first_child(root)
     while key is .Some(k) {
         let .Some(v) = doc.next_child(root, k) else { break }
-        // A key that is written in an unusual way, such as `? key`, is not found; then the message names the start of the front matter.
-        let line = first_line - 1
-        let name = yaml_key(doc, k, line)?
+        let line: u64 = 0
+        let name = doc.as_str(doc.resolve(k) ?? k) ?? ""
         if key_place(text, name, from) is .Some(at) {
             line = first_line + breaks_before(text, at)
             from = at + 1
         }
+        let _ = yaml_key(doc, k, line)?
         let written = if doc.is_null(v) { Option<str>.None } else { doc.as_str(doc.resolve(v) ?? v) }
-        for field in out { if field.name == name { fail Fault { line, text: "the key `$name` is there twice" } } }
+        for field in out { if field.name == name { fail Fault { line, text: "the key `${bloodbinder.shown(name)}` is there twice" } } }
         out.push(Field { value: yaml_value(doc, v, line, 0, mut left)?, name, line, written })
         key = doc.next_child(root, v)
     }
@@ -117,7 +117,7 @@ priv fn yaml_value(doc: yaml.Doc, id: yaml.NodeId, line: u64, depth: u64, mut le
             while key is .Some(k) {
                 let .Some(v) = doc.next_child(node, k) else { break }
                 let name = yaml_key(doc, k, line)?
-                if pages.find_entry(entries, name) is .Some(_) { fail Fault { line, text: "the key `$name` is there twice" } }
+                if pages.find_entry(entries, name) is .Some(_) { fail Fault { line, text: "the key `${bloodbinder.shown(name)}` is there twice" } }
                 entries.push(pages.Entry { value: yaml_value(doc, v, line, depth + 1, mut left)?, name })
                 key = doc.next_child(node, v)
             }
@@ -133,10 +133,47 @@ priv fn yaml_value(doc: yaml.Doc, id: yaml.NodeId, line: u64, depth: u64, mut le
     }
 }
 
-/// Where the key `name` stands in the text, at or after `from`. The YAML package does not say where a key is. Keys of the outermost map
-/// stand at the start of a line; only a map in braces has them elsewhere.
+/// Where the first line starts its content, after empty lines and comments.
+priv fn first_content(text: str) -> u64 {
+    let b: [u8] = text
+    let at: u64 = 0
+    while at < b.len() {
+        while at < b.len() && std.text.is_ascii_space(b[at]) { at += 1 }
+        if at >= b.len() || b[at] != '#' { break }
+        while at < b.len() && b[at] != '\n' { at += 1 }
+    }
+    at
+}
+
+/// Where the key `name` stands in the text, at or after `from`. The YAML package does not say where a key is. The keys of the outermost map
+/// start their lines at one column, and what belongs to them stands further to the right. So the next line at that column is the key, also
+/// when it is written in an unusual way, such as `? key` or with escapes. A map in braces has its keys anywhere.
 priv fn key_place(text: str, name: str, from: u64) -> Option<u64> {
-    let in_braces: Option<u64> = .None
+    let b: [u8] = text
+    let first = first_content(text)
+    if first < b.len() && b[first] == '{' { return key_in_braces(text, name, from) }
+    let line_start = first
+    while line_start > 0 && b[line_start - 1] != '\n' { line_start -= 1 }
+    let column = first - line_start
+    let at = line_start
+    let found: Option<u64> = .None
+    while at < b.len() {
+        let (end, next) = line_at(b, at)
+        let start = at
+        while start < end && b[start] == ' ' { start += 1 }
+        // A list may stand at the column of its key.
+        let is_item = start < end && b[start] == '-' && (start + 1 == end || b[start + 1] == ' ')
+        if start >= from && start < end && start - at == column && b[start] != '#' && b[start] != ':' && !is_item {
+            if found is .None { found = .Some(start) }
+            let quote: u64 = if b[start] == '"' || b[start] == '\'' { 1 } else { 0 }
+            if text[start + quote..end].starts_with(name) { return .Some(start) }
+        }
+        at = next
+    }
+    found
+}
+
+priv fn key_in_braces(text: str, name: str, from: u64) -> Option<u64> {
     let b: [u8] = text
     let at = from
     while at < b.len() {
@@ -145,15 +182,12 @@ priv fn key_place(text: str, name: str, from: u64) -> Option<u64> {
         let end = hit + name.len()
         if start > 0 && end < b.len() && (b[start - 1] == '"' || b[start - 1] == '\'') && b[end] == b[start - 1] { start -= 1; end += 1 }
         while end < b.len() && (b[end] == ' ' || b[end] == '\t') { end += 1 }
-        if end < b.len() && b[end] == ':' {
-            if start == 0 || b[start - 1] == '\n' { return .Some(start) }
-            if in_braces is .None && (b[start - 1] == ' ' || b[start - 1] == '{' || b[start - 1] == ',') { in_braces = .Some(start) }
-        }
+        let begins = start == 0 || b[start - 1] == '\n' || b[start - 1] == ' ' || b[start - 1] == '{' || b[start - 1] == ','
+        if begins && end < b.len() && b[end] == ':' { return .Some(start) }
         at = hit + 1
         while at < b.len() && !text.is_char_boundary(at) { at += 1 }
     }
-    let first = std.text.skip_bytes(text, 0) { c => std.text.is_ascii_space(c) }
-    if first < b.len() && b[first] == '{' { in_braces } else { .None }
+    .None
 }
 
 /// What a value is, for messages.

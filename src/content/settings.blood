@@ -47,7 +47,7 @@ priv fn use_setting(mut c: Configured, f: Field) fails { Fault } {
         "params" => c.settings.params = as_map(f)?,
         _ => {
             let (like, _) = nearest(f.name, SETTING_KEYS)
-            fail Fault { line: f.line, text: "unknown key `${f.name}`; the nearest known key is `$like`. Put keys of your own below `[params]`" }
+            fail Fault { line: f.line, text: "unknown key `${bloodbinder.shown(f.name)}`; the nearest known key is `$like`. Put keys of your own below `[params]`" }
         },
     }
 }

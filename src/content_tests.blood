@@ -109,7 +109,7 @@ test "unknown key in front matter, and broken front matter" {
         assert r.site is .None && r.messages.len() == 3
         assert r.messages[0].file == "b/c.md" && r.messages[0].line == 2
         assert r.messages[1].file == "d.md" && r.messages[1].line == 2
-        assert r.messages[2].file == "z.md" && r.messages[2].line >= 3
+        assert r.messages[2].file == "z.md" && r.messages[2].line == 4
     }
 }
 
@@ -213,6 +213,11 @@ test "the output folder is never content" {
         let r = site_of([("index.md", "# H"), ("bloodbinder.toml", "\noutput = '.'")], Options { })?
         assert lines(r.messages) == "bloodbinder.toml:2: error: the output folder is the source folder itself; expected another folder\n"
     }
+    provide { std.sys.MemFs } {
+        // A mistake in the settings hides no mistake in a page.
+        let r = site_of([("a.md", "---\ndraft: 1\n---\n"), ("bloodbinder.toml", "output = '.'\ntheme = 'no'")], Options { })?
+        assert r.messages.len() == 3 && r.messages[0].file == "a.md"
+    }
 }
 
 test "two sources with one address" {
@@ -246,11 +251,15 @@ test "slug and url" {
         let r = site_of([("a/_index.md", "---\nslug: Új Név\n---\n"), ("a/b.md", ""), ("a/c.md", "---\nurl: /old/C.html\n---\n"), ("a/f.txt", ""), ("t/index.md", "---\nurl: /trips/one\n---\n"), ("t/p.png", "")], Options { })?
         assert outline(r) == "home / \"S\" /\n  page /trips/one/ \"T\" t/index.md\n    + t/p.png -> /trips/one/p.png\n  section /új-név/ \"A\" a/_index.md\n    page /új-név/b/ \"B\" a/b.md\n    page /old/C.html \"C\" a/c.md\n+ a/f.txt -> /a/f.txt\n"
     }
-    for bad in ["slug: a/b", "slug: ''", "slug: ..", "url: about", "url: /../x/", "url: /a//b/", "url: /a?b", "url: /", "url: /%41/"] {
+    for bad in ["slug: a/b", "slug: ''", "slug: ..", "slug: \"x\\0y\"", "url: about", "url: /../x/", "url: /a//b/", "url: /a?b", "url: /", "url: /%41/"] {
         provide { std.sys.MemFs } {
             let r = site_of([("a.md", "---\ntitle: A\n$bad\n---\n")], Options { })?
             assert r.messages.len() == 1 && r.messages[0].file == "a.md" && r.messages[0].line == 3 && r.site is .None
         }
+    }
+    provide { std.sys.MemFs } {
+        let r = site_of([("a/_index.md", "---\nurl: /sec.html\n---\n"), ("a/b.md", "")], Options { })?
+        assert r.messages.len() == 1 && r.messages[0].line == 2 && r.messages[0].text.contains("below a section")
     }
     provide { std.sys.MemFs } {
         let r = site_of([("index.md", "---\nslug: x\n---\n"), ("b.md", "---\nslug: x\nurl: /y/\n---\n")], Options { })?
@@ -333,6 +342,48 @@ test "a link to the outside is an error, wherever it stands" {
         std.sys.Fs.symlink("/outside/x", "/s/.hop")?
         std.sys.Fs.symlink(".hop", "/s/l")?
         assert lines(read("/s", Options { }).messages).starts_with("l: error: this link leads outside the source folder, to /outside/x")
+    }
+}
+
+test "links and the output folder" {
+    provide { std.sys.MemFs } {
+        // The settings can be a link that stays inside.
+        put("/s/a.md", "")?
+        put("/s/config/site.toml", "title = 'Linked'")?
+        std.sys.Fs.symlink("config/site.toml", "/s/bloodbinder.toml")?
+        let r = read("/s", Options { })
+        assert lines(r.messages) == "" && r.site is .Some(site) && site.settings.title == "Linked"
+    }
+    provide { std.sys.MemFs } {
+        // An output folder above the source folder takes nothing away from it.
+        put("/r/s/a.md", "")?
+        put("/r/s/data/x", "")?
+        std.sys.Fs.symlink("data", "/r/s/more")?
+        for options in [Options { output: "/r" }, Options { output: "/r/s/../" }] {
+            assert outline(read("/r/s", options)).ends_with("+ data/x -> /data/x\n+ more/x -> /more/x\n")
+        }
+    }
+    provide { std.sys.MemFs } {
+        // The output folder can be a link to the outside. What is there is not read.
+        put("/s/a.md", "# A")?
+        put("/www/old.md", "")?
+        std.sys.Fs.symlink("/www", "/s/public")?
+        assert outline(read("/s", Options { })) == "home / \"S\" /\n  page /a/ \"A\" a.md\n"
+    }
+    provide { std.sys.MemFs } { assert about_link("l", "public")?.contains("into the output folder") }
+    provide { std.sys.MemFs } {
+        let r = site_of([("a.md", ""), ("public", "")], Options { })?
+        assert lines(r.messages).starts_with("public: error: the output folder has this name")
+    }
+}
+
+test "folders that are too deep are an error and not a crash" {
+    provide { std.sys.MemFs } {
+        put("/s/${std.text.repeat("a/", 100)}x.md", "")?
+        assert lines(read("/s", Options { }).messages) == ""
+        put("/s/${std.text.repeat("a/", 101)}x.md", "")?
+        let r = read("/s", Options { })
+        assert r.messages.len() == 1 && r.messages[0].file.len() == 201 && r.messages[0].text.contains("more than 100 folders deep")
     }
 }
 

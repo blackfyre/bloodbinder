@@ -40,7 +40,7 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
         std.sys.IoError { kind, .. } => { work.messages.push(error("", 0, "the source folder ${bloodbinder.shown(folder)} cannot be read: ${reason(kind)}")); return .None },
     }
     if !is_folder { work.messages.push(error("", 0, "${bloodbinder.shown(folder)} is not a folder; expected the folder with your content")); return .None }
-    let source = Source { path: folder.clone(), real, output_real: "" }
+    let source = Source { path: folder.clone(), real, output_real: "", output_entry: "" }
     let c = configured(source, mut work.messages)
     if !options.base_url.is_empty() {
         if base_url_of(options.base_url) is .Some(url) { c.settings.base_url = url.clone() } else {
@@ -52,11 +52,13 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
         c.settings.output = std.path.join(folder, if c.settings.output.is_empty() { "public" } else { c.settings.output.clone() })
     }
     // An output folder that does not exist yet has nothing in it that could be read as content.
-    source.output_real = std.sys.Fs.resolve(c.settings.output) ?? ""
-    if source.output_real == source.real {
+    let output = std.path.normalize(c.settings.output)
+    let output_real = std.sys.Fs.resolve(output) ?? ""
+    if is_inside(output_real, source.real) && output_real != source.real { source.output_real = output_real.clone() }
+    source.output_entry = std.path.join(std.sys.Fs.resolve(std.path.parent(output) ?? ".") ?? "", std.path.file_name(output) ?? "")
+    if output_real == source.real {
         let (file, line) = if options.output.is_empty() { (SETTINGS_FILE, c.output_line) } else { ("", 0u64) }
         work.messages.push(error(file, line, "the output folder is the source folder itself; expected another folder"))
-        return .None
     }
 
     let open: Vec<str> = []
@@ -188,6 +190,9 @@ priv fn folder_node(source: Source, folder: Folder, place: Place, theme: str, mu
     let front = Front { }
     if own is .Some(path) { front = front_of(source, path, mut work) }
     let address = address_of(place.base, folder.name, front, own ?? "${folder.path}/", mut work.messages)
+    if is_section && address.ends_with(".html") {
+        work.messages.push(error(own ?? "", front.url_line, "`url` is ${std.text.fmt_quoted(address)}, but other pages are below a section; expected an address that does not end with .html"))
+    }
     let hidden = place.hidden || (front.draft && !work.drafts)
     // A page in a folder of its own is below that folder; the files beside it are below its address.
     let base = address[0..(std.text.rfind(address, "/") ?? 0) + 1].clone()
@@ -234,7 +239,8 @@ priv fn address_of(base: str, name: str, front: Front, file: str, mut messages: 
     }
     if front.slug is .Some(slug) {
         let part = segment(slug)
-        if part.is_empty() || part == "." || part == ".." || part.contains("/") {
+        let odd = std.text.find_byte_from(slug, 0) { b => b < 32 || b == 127 }
+        if odd is .Some(_) || part.is_empty() || part == "." || part == ".." || part.contains("/") {
             messages.push(error(file, front.slug_line, "`slug` is ${std.text.fmt_quoted(slug)}; expected one part of an address, such as first-steps. `url` sets the whole address"))
         } else { return "$base$part/" }
     }

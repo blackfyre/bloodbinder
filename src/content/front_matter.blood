@@ -93,14 +93,14 @@ priv fn use_field(mut front: Front, file: str, f: Field, mut messages: Vec<blood
             add_param(mut front, pages.Entry { name: f.name.clone(), value: f.value.clone() }, f.line)?
             let (like, distance) = nearest(f.name, PAGE_KEYS)
             let hint = if distance <= 2 { "Did you mean `$like`? If it is a key of your own, put it below `params`" } else { "Put keys of your own below `params`" }
-            messages.push(bloodbinder.Message { level: .Warning, file: file.clone(), line: f.line, text: "unknown key `${f.name}`. $hint. Templates find it in the page's parameters" })
+            messages.push(bloodbinder.Message { level: .Warning, file: file.clone(), line: f.line, text: "unknown key `${bloodbinder.shown(f.name)}`. $hint. Templates find it in the page's parameters" })
         },
     }
 }
 
 priv fn add_param(mut front: Front, entry: pages.Entry, line: u64) fails { Fault } {
     if pages.find_entry(front.params, entry.name) is .Some(_) {
-        fail Fault { line, text: "`${entry.name}` is there twice, once below `params` and once beside it; expected it below `params` only" }
+        fail Fault { line, text: "`${bloodbinder.shown(entry.name)}` is there twice, once below `params` and once beside it; expected it below `params` only" }
     }
     front.params.push(entry.clone())
 }

@@ -64,9 +64,9 @@ draft = true
 - **Any other file** is copied to the same path, byte for byte. Its name keeps its capitals and spaces.
 - **Not published:** names that start with a dot, the output folder, and in the source folder itself `bloodbinder.toml` and the folders
   `templates`, `grammars` and `extensions`. The theme file that the settings name is not published either.
-- **Links in the file system** are followed when they lead to a file or folder inside the source folder. Any other link is an error.
+- **Links in the file system** are followed when they lead to a file or folder inside the source folder. Any other link is an error. Folders can be 100 levels deep.
 - **Two sources with one address are an error.** This includes `guide.md` beside a folder `guide` with pages: move the text into
-  `guide/_index.md`. Names that differ only in capitals, or in how the system stores accents, also give one address.
+  `guide/_index.md`. Markdown files whose names differ only in capitals, or in how the system stores accents, also give one address.
 
 If you build into another folder than before, an old output folder inside the source folder is no longer special: remove it, or its files are
 copied like any others.
@@ -92,7 +92,8 @@ A page can start with settings of its own: YAML between two lines `---`, or TOML
 - **A date** is `2026-12-31`, `2026-12-31T18:30` or `2026-12-31T18:30:00+01:00`. Without an offset it is UTC on every machine. Parts of a second are
   left out.
 - **Dates among your own keys** are dates in TOML and text in YAML, because YAML has no dates.
-- **`slug` and `url` of a section** also change the addresses of the pages in it. Its other files stay at their paths.
+- **`slug` and `url` of a section** also change the addresses of the pages in it. Its other files stay at their paths. The `url` of a
+  section cannot end with `.html`.
 - **A draft section** leaves out everything in its folder. The home page cannot be a draft.
 - **Lists** order pages by `weight`, then by `date`, then by title. Capitals and accents do not count in that order; the alphabet of a single
   language is not followed.

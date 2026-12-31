@@ -54,7 +54,13 @@ test "an unknown key is a warning with its line, and a parameter" {
     assert said("+++\n\n[titel]\nx = 1\n+++\n").starts_with("a.md:3: warning: unknown key `titel`. Did you mean `title`?")
     assert said("---\ntext: |\n  a\n\n  color: red\n\"color\" : red\n---\n").contains("a.md:6: warning: unknown key `color`")
     assert said("---\n{title: x,\n size: 3}\n---\n").contains("a.md:3: warning: unknown key `size`")
-    assert said("---\ntitle: A\n? size\n: 3\n---\n").contains("a.md:1: warning: unknown key `size`")
+    assert said("---\ntitle: A\n? size\n: 3\n---\n").contains("a.md:3: warning: unknown key `size`")
+    assert said("---\ntitle: A\n\"dr\\u0061ft\": 3\n---\n").starts_with("a.md:3: error: `draft`")
+    assert said("---\n!!str draft: 3\n---\n").starts_with("a.md:2: error: `draft`")
+    assert said("---\n&k titel: x\n---\n").starts_with("a.md:2: warning: unknown key `titel`")
+    assert said("---\n# c\n  title: A\n  params:\n  - 1\n  size: 3\n---\n") == said("---\n\n  title: A\n  params:\n  - 1\n  size: 3\n---\n")
+    assert said("---\n  title: A\n  description: |\n    size: 1\n  size: 3\n---\n").starts_with("a.md:5: warning: unknown key `size`")
+    assert said("---\n\"a\\nb\": 1\n---\n").split("\n").len() == 2
     assert said("---\nsize: 1\nparams: {size: 2}\n---\n").contains("a.md:3: error: `size` is there twice")
 }
 
@@ -65,6 +71,7 @@ test "front matter that cannot be read names its line" {
     assert said("---\ntitle: A\ntitle: B\n---\n").starts_with("a.md:3: error: ")
     assert said("+++\ntitle = 'A'\ntitle = 'B'\n+++\n").starts_with("a.md:3: error: ")
     assert said("---\n- a\n---\n").starts_with("a.md:2: error: the front matter cannot be read: expected keys")
+    assert said("---\n\n\n- a\n---\n").starts_with("a.md:4: error: ")
     assert said("---\ntitle: A\n").starts_with("a.md:1: error: the front matter starts with `---` and does not end")
 }
 
