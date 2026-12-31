@@ -24,6 +24,7 @@ languages, a preview server. The [roadmap](docs/roadmap.md) has the order.
 | [openspec/changes/folder-to-site](openspec/changes/folder-to-site) | Proposal, design, specifications and tasks of the first release |
 | [docs/hugo-inventory.md](docs/hugo-inventory.md) | Hugo's features, and which of them we take, change or leave out |
 | [docs/existing-work.md](docs/existing-work.md) | Site generators and libraries that already exist in Blood |
+| [packages/highlight](packages/highlight/README.md) | The highlighter as a package for other Blood programs, with an example |
 | [packages/grammars](packages/grammars/README.md) | Which languages can be highlighted, with the measured table |
 | [docs/blood-releases.md](docs/blood-releases.md) | How a new Blood release is tried, and what follows from the result |
 | [spikes/README.md](spikes/README.md) | Feasibility trials with their measured results |

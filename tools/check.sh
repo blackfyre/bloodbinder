@@ -7,7 +7,7 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 root=${BLOODBINDER_ROOT:-$here}
 export BLOODBINDER_ROOT="$root"
-parts='pins imports grammars check test lint chroma random openspec spikes'
+parts='pins imports grammars check test lint chroma random example openspec spikes'
 
 # The Blood version has to be the same in the workspace, the container and the trials that the checks build.
 part_pins() {
@@ -31,6 +31,7 @@ part_test() { "$here/dev" blood test; }
 part_lint() { "$here/dev" blood pkg fetch && "$here/dev" blood lint; }
 part_chroma() { "$here/dev" sh tools/chroma.sh --check; }
 part_random() { "$here/dev" sh tools/chroma.sh --random; }
+part_example() { "$here/dev" sh tools/example.sh; }
 part_openspec() { (cd "$root" && OPENSPEC_TELEMETRY=0 openspec validate --all --strict); }
 part_spikes() { "$here/dev" sh spikes/run.sh; }
 
@@ -53,9 +54,9 @@ lane() {
   done
 }
 # The image is built once, before the lanes ask for it together. If that fails, the parts that need it fail and say why.
-case "$chosen" in *" check "*|*" test "*|*" lint "*|*" chroma "*|*" random "*|*" spikes "*) "$here/dev" true || : ;; esac
+case "$chosen" in *" check "*|*" test "*|*" lint "*|*" chroma "*|*" random "*|*" example "*|*" spikes "*) "$here/dev" true || : ;; esac
 lane pins imports grammars &
-lane check test lint chroma random &
+lane check test lint chroma random example &
 lane openspec &
 lane spikes &
 wait

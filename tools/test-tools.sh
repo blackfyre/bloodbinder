@@ -66,6 +66,8 @@ expect() {
   # A rule that takes text and gives no token for it, and an engine that ends lines in other places.
   mistake random 'does not keep the text' "perl -0pi -e 's/(<rule pattern=\"\\\\n\">)\\s*<token type=\"Text\"\\/>/\\1/g' packages/grammars/own/http.xml"
   mistake random 'lines, got' "sed -i \"s/ || (bytes\\[i\\] == '.r' \&\& !half)//\" packages/highlight/src/highlight.blood"
+  mistake example 'expected that its example prints' "sed -i 's/^Keyword /Text /' packages/highlight/README.md"
+  mistake example 'expected that its example builds' "sed -i 's/pub fn Theme.css/priv fn Theme.css/' packages/highlight/src/theme.blood"
   mistake random 'the HTML has another text' "sed -i 's/.replace(\"<\", \"&lt;\")//' packages/highlight/src/html.blood"
 } > "$work/6.out" &
 {
@@ -133,6 +135,6 @@ wait
 cat "$work"/[1-7].out
 count=$(cat "$work"/[1-7].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=52
+expected=54
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]

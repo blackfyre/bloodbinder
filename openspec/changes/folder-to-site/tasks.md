@@ -20,9 +20,9 @@ depends on highlighting because it decides whether the plan holds (design, decis
 - [x] 2.3 Decide with that table: list the languages to ship and those that need an own grammar, in `packages/grammars/README.md`; verify that all 25 minimum languages have a way, or stop and surface it
 - [x] 2.4 Write the missing minimum grammars, starting from `spikes/highlight/grammars`; verify that each has its own test file and that the outer language continues after a nested part
 - [x] 2.5 Add property tests for "text is never lost" and "one element per line" over random text in all shipped languages; verify that a deliberately broken grammar is caught
-- [ ] 2.6 Read themes, write CSS for both schemes, refuse contrast below 4.5 to 1; verify with the cases of `spikes/theme`
+- [x] 2.6 Read themes, write CSS for both schemes, refuse contrast below 4.5 to 1; verify with the cases of `spikes/theme`
 - [x] 2.7 Record origin and licence of each grammar and add the notices; verify that every file in `packages/grammars` is on the list
-- [ ] 2.8 Write the package's README with a complete example; verify by building that example as a separate package that takes the highlighter through Git
+- [x] 2.8 Write the package's README with a complete example; verify by building that example as a separate package that takes the highlighter through Git
 
 ## 3. Content
 
