@@ -22,8 +22,8 @@ priv const LOWEST_CONTRAST: f64 = 4.5
 pub fn Theme.read(source: Source) -> Theme fails { BadTheme } {
     let faults: Vec<ThemeFault> = []
     let rows: Vec<Row> = []
-    // The classes that have a line, also one with a fault.
-    let named: Vec<str> = []
+    // The classes that have a line, also one with a fault, and the first such line.
+    let named: Map<str, u64> = Map.new()
     let number: u64 = 0
     let mark = if source.text.starts_with("\u{feff}") { 3 } else { 0 }
     for line in source.text[mark..].clone().replace("\r\n", "\n").replace("\r", "\n").split("\n") {
@@ -31,7 +31,8 @@ pub fn Theme.read(source: Source) -> Theme fails { BadTheme } {
         let words: Vec<str> = []
         for w in line.replace("\t", " ").split(" ") { if !w.is_empty() { words.push(w.clone()) } }
         if words.is_empty() || words[0].starts_with("#") { continue }
-        named.push(words[0].clone())
+        let first = named.lookup(words[0])
+        if first is .None { named.insert(words[0].clone(), number) }
         if words.len() != 3 {
             faults.push(ThemeFault { line: number, why: "expected a class, a light and a dark colour, got ${words.len()} words" })
             continue
@@ -42,7 +43,7 @@ pub fn Theme.read(source: Source) -> Theme fails { BadTheme } {
             faults.push(ThemeFault { line: number, why: "there is no class '$class'; expected one of ${std.text.join(known, ", ")}" })
             continue
         }
-        for r in rows { if r.class == class { faults.push(ThemeFault { line: number, why: "the class '$class' already has colours in line ${r.line}" }) } }
+        if first is .Some(l) { faults.push(ThemeFault { line: number, why: "the class '$class' is in line ${l} already" }) }
         let good = true
         for i in 1..3 {
             if is_colour(words[i]) { continue }

@@ -56,8 +56,15 @@ test "a fault does not hide another one" {
     assert bad.contains("theme.txt:2: there is no class 'coment'")
     assert bad.contains("theme.txt:3: 'keyword' has a contrast of 1.16 to 1 in the light scheme")
     assert bad.contains("theme.txt:3: 'keyword' has a contrast of 1.06 to 1 in the dark scheme")
-    assert bad.contains("theme.txt:5: the class 'text' already has colours in line 4")
+    assert bad.contains("theme.txt:5: the class 'text' is in line 4 already")
     assert bad.contains("theme.txt:5: 'text' has a contrast of 2.16 to 1 in the light scheme")
+    // One fault for each repeated line, also when the first one is faulty.
+    assert faults_of("${SMALL}text #00000 #ffffff\ntype #0000 #ffffff\ntype #000000 #ffffff\ntype #000000 #ffffff") == "theme.txt:5: the class 'text' is in line 3 already
+theme.txt:5: expected a colour like #1f2328 for 'text', got '#00000'
+theme.txt:6: expected a colour like #1f2328 for 'type', got '#0000'
+theme.txt:7: the class 'type' is in line 6 already
+theme.txt:8: the class 'type' is in line 6 already
+"
     assert faults_of("text #fff #ffffff").contains("theme.txt:0: expected a line for 'background'")
 }
 
@@ -72,6 +79,6 @@ test "every other fault names its line and what was expected" {
     assert bad.contains("theme.txt:1: expected a colour like #1f2328 for 'text', got '#zzzzzz'\n")
     assert bad.contains("theme.txt:2: expected a class, a light and a dark colour, got 2 words\n")
     assert bad.contains("theme.txt:3: there is no class 'coment'; expected one of background, text, ")
-    assert bad.contains("theme.txt:5: the class 'comment' already has colours in line 4\n")
+    assert bad.contains("theme.txt:5: the class 'comment' is in line 4 already\n")
     assert faults_of("") == "theme.txt:0: expected a line for 'background'\ntheme.txt:0: expected a line for 'text'\n"
 }
