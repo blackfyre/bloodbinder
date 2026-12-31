@@ -7,16 +7,60 @@ namespace bloodbinder
 @derive(Eq, Show)
 pub struct Message { pub level: Level, pub file: str, pub line: u64, pub text: str }
 
-/// `guide/start.md:3: error: ...`
+/// `guide/start.md:3: error: ...`, always one line.
 pub fn Message.line_of_text(m: Message) -> str {
     let place = if m.file.is_empty() { "" } else if m.line == 0 { "${shown(m.file)}: " } else { "${shown(m.file)}:${m.line}: " }
-    "$place${if m.level is .Error { "error" } else { "warning" }}: ${m.text}"
+    one_line("$place${if m.level is .Error { "error" } else { "warning" }}: ${m.text}")
 }
 
-/// A file name as a message shows it: a name with a line break or another control character is quoted, so that one message stays one line.
+/// A file name as a message shows it: a name with a sign that `one_line` replaces is quoted, so that its beginning and end can be seen.
 pub fn shown(path: str) -> str {
-    for b in std.bytes.of_str(path) { if b < 32 || b == 127 { return std.text.fmt_quoted(path) } }
-    path.clone()
+    let clean = one_line(path)
+    if clean == path { clean } else { one_line(std.text.fmt_quoted(path)) }
+}
+
+/// The text with each sign that could change the terminal, or make one line look like two or like another, as a code such as `\x1b` or `\u{202e}`: the control
+/// characters of ASCII and those from U+0080 to U+009F, the characters that change the direction of text, and the line and paragraph separators.
+pub fn one_line(text: str) -> str {
+    let s = std.bytes.of_str(text)
+    let out = std.bytes.Bytes.new()
+    let (from, i): (u64, u64) = (0, 0)
+    while i < s.len() {
+        let (code, len) = unsafe_sign(s, i)
+        if len == 0 { i += 1; continue }
+        out.push_bytes(s[from..i])
+        out.push_bytes(std.bytes.of_str(match code { 9 => "\\t", 10 => "\\n", 13 => "\\r", _ => if code < 16 { "\\x0${hex(code)}" } else if code < 128 { "\\x${hex(code)}" } else { "\\u{${hex(code)}}" } }))
+        i += len
+        from = i
+    }
+    out.push_bytes(s[from..])
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// The sign at `i` when it has to be replaced, with its length in bytes, or the length 0. The first bytes compared here never stand inside another
+/// sign of UTF-8.
+priv fn unsafe_sign(s: [u8], i: u64) -> (u64, u64) {
+    let a = s[i].to_u64()
+    if a < 32 || a == 127 { return (a, 1) }
+    if a < 128 || i + 1 >= s.len() { return (0, 0) }
+    let b = s[i + 1].to_u64()
+    if a == 0xC2 && b < 0xA0 { return (b, 2) }
+    if a == 0xD8 && b == 0x9C { return (0x61C, 2) }
+    if a != 0xE2 || i + 2 >= s.len() { return (0, 0) }
+    let code = 0x2000 + (b - 0x80) * 64 + (s[i + 2].to_u64() - 0x80)
+    let is_unsafe = code == 0x200E || code == 0x200F || (code >= 0x2028 && code <= 0x202E) || (code >= 0x2066 && code <= 0x2069)
+    if is_unsafe { (code, 3) } else { (0, 0) }
+}
+
+priv fn hex(code: u64) -> str {
+    let out = ""
+    let rest = code
+    loop {
+        let digit = rest % 16
+        out = "${"0123456789abcdef"[digit..digit + 1]}$out"
+        rest = rest / 16
+        if rest == 0 { return out }
+    }
 }
 
 pub fn has_errors(messages: [Message]) -> bool {

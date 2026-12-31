@@ -511,7 +511,7 @@ templates/page.html:2: error: this value is inside `<script>`, where escaping fo
 **Attributes that a library runs as code are not recognised.** Some libraries in the browser read attributes such as `x-on:click`, `@click`, `:class`,
 `v-html` or `hx-on` and run what is in them. The program does not know these names. It escapes a value there as in any other attribute, and
 **that does not protect**: text from a page could run as a script. Do not put values into such attributes. Put them into an attribute that
-starts with `data-` and read them from there.
+your libraries do not read, such as `data-title`, and read them from there.
 
 A template is trusted: what you write in it is not checked for scripts. The filter `raw` turns the protection off for one value.
 

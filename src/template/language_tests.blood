@@ -207,6 +207,17 @@ test "a misspelt name is an error with its line and the nearest known name" {
     assert listed(t.render("pages.html", plain(sample())).messages) == "pages.html: error: there is no template \"pages.html\"; the nearest known name is `page.html`\n"
 }
 
+/// A search through the other map for each entry took 16 seconds here.
+@timeout(ms: 6000)
+test "maps are the same when they have the same entries in any order, also very many" {
+    for (left, right, same) in [("{a: 1, b: {c: 2}}", "{b: {c: 2}, a: 1}", true), ("{a: 1, b: 2}", "{a: 2, b: 1}", false), ("{a: 1, b: 2}", "{a: 1, c: 2}", false), ("{a: 1}", "{a: 1, b: 2}", false), ("{}", "{}", true)] {
+        assert one("{% if $left == $right %}yes{% else %}no{% endif %}") == (if same { "yes" } else { "no" })
+    }
+    let n: i64 = 60000
+    let data: Vec<Entry> = [Entry { name: "a", value: .Map([Entry { name: "k$i", value: whole(i) } for i in 0..n]) }, Entry { name: "b", value: .Map([Entry { name: "k${n - 1 - i}", value: whole(n - 1 - i) } for i in 0..n]) }]
+    assert shown_page([("page.html", "{% if a == b %}yes{% endif %}")], data) == "yes"
+}
+
 test "every mistake names its line and what was expected" {
     // The mistake is in line 3 of each.
     for (written, part) in [

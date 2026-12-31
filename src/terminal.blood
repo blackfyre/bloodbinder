@@ -1,0 +1,14 @@
+/// The only place that writes to the terminal, so that no text from a page, a name or an option gets there as it is. `tools/check-imports.pl` looks after that.
+namespace bloodbinder
+
+/// Writes each of `lines` as one line of the output.
+pub fn say(lines: [str]) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out(std.bytes.of_str(in_lines(lines)))? }
+
+/// Writes each of `lines` as one line of the error output.
+pub fn complain(lines: [str]) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_err_bytes(std.bytes.of_str(in_lines(lines)))? }
+
+priv fn in_lines(lines: [str]) -> str {
+    let out = ""
+    for l in lines { out.push("${one_line(l)}\n") }
+    out
+}

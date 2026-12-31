@@ -7,7 +7,7 @@ priv fn explained(files: [(str, str)], file: str) -> str needs { std.sys.Fs } fa
         std.sys.Fs.write("/s/$name", std.bytes.of_str(text))?
     }
     let e = explain("/s", file)
-    "${e.text}${e.errors}"
+    "${in_lines(e.lines)}${in_lines(e.errors)}"
 }
 
 test "the reason for a template is visible" {
