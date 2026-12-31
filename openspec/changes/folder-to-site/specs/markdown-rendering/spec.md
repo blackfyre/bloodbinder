@@ -50,6 +50,10 @@ A relative link or image that points to a source file SHALL be written as that f
 - **WHEN** a page contains `[start](../guide/start.md#install)`
 - **THEN** the output links to the address of that page with `#install`
 
+#### Scenario: Link from the source folder
+- **WHEN** the site has the base address `https://example.org/docs/` and a page contains `[about](/about.md)` or `[about](/about/)`
+- **THEN** both lead to `/docs/about/`
+
 #### Scenario: Broken link
 - **WHEN** the target does not exist
 - **THEN** the build fails and names the file, the line and the target

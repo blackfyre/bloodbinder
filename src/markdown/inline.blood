@@ -9,7 +9,19 @@ priv fn write_inline(mut s: State, text: [u8], line: u64, cell: bool, mut inline
     s.html_line = 0
     let bytes: [u8] = ready
     let can_skip = s.raw_html || skips_end(ready, cell, mut inlines)
-    parse(bytes, cell, mut inlines) { ev => write_event(mut s, ev, can_skip) }
+    let (images, others): (u64, u64) = (0, s.references.len())
+    parse(bytes, cell, mut inlines) { ev =>
+        if s.in_image == 0 {
+            if ev is .Image { .. } { images += 1 } else if !(ev is .Text { text: t } && is_image_mark(s, t)) { others += 1 }
+        }
+        write_event(mut s, ev, can_skip)
+    }
+    s.alone = if images == 1 && others == s.references.len() { s.image } else { .None }
+}
+
+/// Whether `text` is nothing but the attributes of the image before it.
+priv fn is_image_mark(s: State, text: [u8]) -> bool {
+    if find_mark(s.p.prefix, text, 0) is .Some(m) { m.kind == 'i' && m.start == 0 && m.end == text.len() } else { false }
 }
 
 priv fn parse(text: [u8], cell: bool, mut inlines: md.Inlines, emit: md.Inline -> ()) {
@@ -245,25 +257,33 @@ priv fn write_event(mut s: State, ev: md.Inline, can_skip: bool) {
             let address = restored(s.p, dest)
             let refused = !quiet && !s.raw_html && !is_safe_address(address, false)
             let is_shown = !quiet && !refused
-            if is_shown { put(mut s, "<a href=\"${escaped(encoded_address(address))}\"${title_of(s, title)}>") }
+            let link: Option<u64> = .None
+            if is_shown {
+                put(mut s, "<a href=\"")
+                link = put_address(mut s, address, false)
+                put(mut s, "\"${title_of(s, title)}>")
+            }
             s.in_link += 1
-            s.targets.push(Target { written: string(dest), address, title: title_text(s, title), refused, end: if is_shown { "</a>" } else { "" }, slot: .None })
+            s.targets.push(Target { written: string(dest), address, title: title_text(s, title), refused, end: if is_shown { "</a>" } else { "" }, slot: .None, link })
         },
         .Image { dest, title, .. } => {
             let address = restored(s.p, dest)
             let refused = !quiet && !s.raw_html && !is_safe_address(address, true)
             s.in_image += 1
             let slot: Option<u64> = .None
+            let link: Option<u64> = .None
             let end = ""
             // The description takes the place of a picture that is left out.
             if !quiet && !refused {
                 let k = new_slot(mut s, .Image, s.cursor.line)
                 slot = .Some(k)
                 if title is .Some(_) { s.slots[k].others.push(pages.Attribute { name: "title", value: title_text(s, title) }) }
-                put(mut s, "<img src=\"${escaped(encoded_address(address))}\" alt=\"")
+                put(mut s, "<img src=\"")
+                link = put_address(mut s, address, true)
+                put(mut s, "\" alt=\"")
                 end = "\""
             }
-            s.targets.push(Target { written: string(dest), address, title: title_text(s, title), refused, end, slot })
+            s.targets.push(Target { written: string(dest), address, title: title_text(s, title), refused, end, slot, link })
         },
         .EndLink => {
             s.in_link -= 1
@@ -285,10 +305,19 @@ priv fn end_target(mut s: State) {
     let t = s.targets.pop() ?? return
     let line = line_of_target(mut s, t.written)
     if t.refused { warn_address(mut s, t.address, t.title, line) }
+    if t.link is .Some(k) { s.links[k].line = line }
     put(mut s, t.end)
     if t.slot is .Some(slot) { put_place(mut s, "A", slot); put(mut s, ">") }
     s.image = t.slot
     write_waiting(mut s)
+}
+
+/// Writes an address, or leaves its place open when it could lead to something in the site. Gives the number of that place.
+priv fn put_address(mut s: State, address: str, is_image: bool) -> Option<u64> {
+    if !is_local(address) { put(mut s, escaped(encoded_address(address))); return .None }
+    s.links.push(Link { address: address.clone(), is_image, line: s.cursor.line })
+    put_place(mut s, "L", s.links.len() - 1)
+    .Some(s.links.len() - 1)
 }
 
 priv fn title_text(s: State, title: Option<[u8]>) -> str { if title is .Some(t) { restored(s.p, t) } else { "" } }
@@ -375,7 +404,7 @@ priv fn write_tag(mut s: State, tag: [u8], can_skip: bool) {
     pass_text(mut s, tag, false)
     // Attributes in a place where they end no block.
     if is_ours || s.in_image > 0 { write_plain(mut s, text); return }
-    if s.raw_html { put(mut s, text.replace("\u{0}", "\u{FFFD}")); return }
+    if s.raw_html { remember_ids(mut s, tag); put(mut s, text.replace("\u{0}", "\u{FFFD}")); return }
     let name = tag_name(tag)
     if can_skip && is_hidden(name) { s.skipping = name.clone(); s.html_line = 0 }
     // Words on both sides of a line break must not become one.

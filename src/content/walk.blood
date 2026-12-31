@@ -109,6 +109,30 @@ priv fn walk(source: Source, path: str, name: str, real: str, mut open: Vec<str>
     folder
 }
 
+/// The output folder is never read. A Markdown file in it was not written by us, so its author has to know that it is no page.
+priv fn warn_of_hidden_pages(source: Source, mut messages: Vec<bloodbinder.Message>) needs { std.sys.Fs } {
+    if source.output_real.is_empty() { return }
+    let start = if source.real == "/" { 1 } else { source.real.len() + 1 }
+    let folder = source.output_real[start..].clone()
+    if first_markdown(source.output_real, 0) is .Some(file) {
+        messages.push(bloodbinder.Message { level: .Warning, file: folder, line: 0,
+            text: "this is the output folder, so nothing in it is read as content, but it holds Markdown files such as ${bloodbinder.shown(file[start..].clone())}; expected your pages outside the output folder. Move them, or choose another folder with `output`" })
+    }
+}
+
+/// The first Markdown file in a folder, by name, without following links to folders. What cannot be read is passed over.
+priv fn first_markdown(folder: str, depth: u64) -> Option<str> needs { std.sys.Fs } {
+    if depth > MAX_FOLDERS { return .None }
+    let entries = (std.sys.Fs.list_lossless(folder) catch { std.sys.IoError { .. } => return .None }).entries
+    entries.sort_by { (a: std.sys.DirEntry, b: std.sys.DirEntry) -> Ordering => a.name.cmp(b.name) }
+    for entry in entries { if !entry.name.starts_with(".") && !(entry.kind is .Dir) && is_markdown(entry.name) { return .Some(std.path.join(folder, entry.name)) } }
+    for entry in entries {
+        if entry.name.starts_with(".") || !(entry.kind is .Dir) { continue }
+        if first_markdown(std.path.join(folder, entry.name), depth + 1) is .Some(found) { return .Some(found.clone()) }
+    }
+    .None
+}
+
 priv fn is_markdown(name: str) -> bool {
     let small = std.text.ascii_lower_str(name)
     small.ends_with(".md") || small.ends_with(".markdown")

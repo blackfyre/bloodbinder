@@ -85,7 +85,7 @@ test "addresses that a browser would run" {
     for good in ["https://a.b/c:d", "a/b:c", "./a:b", "?a:b", "#a:b", "//a.b", "mailto:a@b.c", "TEL:123", "a%3Ab"] {
         assert page("[a](<$good>)\n") == "<p><a href=\"$good\">a</a></p>\n"
     }
-    assert page("![a](data:image/png;base64,AA==)\n") == "<p><img src=\"data:image/png;base64,AA==\" alt=\"a\"></p>\n"
+    assert page("![a](data:image/png;base64,AA==)\n") == "<img src=\"data:image/png;base64,AA==\" alt=\"a\">\n"
     assert page("[a](data:image/png;base64,AA==)\n").starts_with("<p>a</p>\n!")
 }
 
@@ -113,7 +113,7 @@ priv fn next_number(mut seed: u64, below_: u64) -> u64 {
 
 test "random pages stay safe, keep their words and always end" {
     let pieces: Vec<str> = [
-        "\n", "\n\n", "    ", "  ", "> ", "- ", "+   ", "1. ", "# ", "[", "]", "(", ")", "](", "![", "[^1]", "[^1]: ", "[^2]", "\n[^2]: ", "{", "}", "{.c}", "\n{.c #d}\n", "{onclick=x}",
+        "\n", "\n\n", "    ", "  ", "> ", "- ", "+   ", "1. ", "# ", "[", "]", "(", ")", "](", "![", "[^1]", "[^1]: ", "[^2]", "\n[^2]: ", "{", "}", "{.c}", "\n{.c #d}\n", "{onclick=x}", "> [!NOTE]\n", "[!TIP]", "![x](y)\n",
         "{title=\"", "\"", "'", "<", ">", "<b>", "</b>", "<script>", "</script>", "<style>", "<!--", "-->", "<img src=x onerror=y>", "`", "```\n", "\n~~~ x {", "*", "**", "_", "~~", "|", "\n|-|-|\n",
         "| a | b |", "\\", "&lt;", "&#0;", "&quot;", "javascript:", "http://a.b", "www.a.b", "a@b.c", "\u{203D}", "\u{203D}q", "n0\u{203D}", "\u{203D}qb0\u{203D}", "\u{0}", "\t", "\r", "\r\n", "\u{E9}", "\u{1F600}", "---\n", "===\n", "]: ", "<a href=\"", "/>", "!", ":",
         "[^1]:", "{=", "data:", "[r]", "\n[r]: x\n", "&#x203D;", "&#8253;q", "&#x203d;qn0&#8253;", "&#113;", "+ a\n", "1) ", "#", "\n\t", "{id=\"x y\"}", "](y \"t\")", "<x", "{#", "{.",
@@ -172,7 +172,7 @@ test "words are never lost" {
     let pieces: Vec<str> = [
         "W\n", "W\n\n", "# W\n", "# W {#a}\n", "W\n---\n", "> W\n", "> W\nW\n", "- W\n", "- W\n\n  W\n", "1. W\n", "\n[^n]: W\n", "\n[^n]: W\n\n    W\n", "[^m]: W\n", "W[^n]\n", "[W[^m]](x)\n",
         "`W`\n", "```\nW\n```\n", "\n    W\n", "|W|W|\n|-|-|\n|W|W|\n", "|W|\n", "{.c}\n", "![W](x){.c}\n", "**W** _W_ ~~W~~\n", "<b>W</b>\n", "<div>\nW\n</div>\n\n", "[W](javascript:x)\n", "\\[^W]\n", "[^W]\n",
-        "***\n", "\n", "{W}\n", "W {.c}\n", "- [ ] W\n", "<!-- x -->\n", "  [^n]: W\n", "W\n\t[^m]: W\n", "- W\n          [^n]: W\n", "> W\n>         [^m]: W\n", "+ W\n+ W\n", "1) W\n", "100. W\n", "- [ ] [^n]: W\n", "> > W\n", ">      [^n]: W\n", "    [^m]: W\n", "        [^n]: W\n", "> > > W\n>          {.c}\n", "W\n{.c}\n", "W\n\t{.c}\n", "*W <script>x</script>*\n", "> [^m]: W\n", "- [^n]: W\n",
+        "***\n", "\n", "{W}\n", "W {.c}\n", "- [ ] W\n", "<!-- x -->\n", "  [^n]: W\n", "W\n\t[^m]: W\n", "- W\n          [^n]: W\n", "> W\n>         [^m]: W\n", "+ W\n+ W\n", "1) W\n", "100. W\n", "- [ ] [^n]: W\n", "> > W\n", ">      [^n]: W\n", "    [^m]: W\n", "        [^n]: W\n", "> > > W\n>          {.c}\n", "W\n{.c}\n", "W\n\t{.c}\n", "*W <script>x</script>*\n", "> [^m]: W\n", "- [^n]: W\n", "> [!NOTE]\n> W\n", "> [!TIP]\nW\n\n", "> [!CAUTION] W\n", "![W](x)\n\n", "- > [!WARNING]\n",
     ]
     let seed: u64 = 5
     let lost = ""

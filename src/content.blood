@@ -72,6 +72,7 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
     let open: Vec<str> = []
     let name = std.path.file_name(source.real) ?? ""
     let root = walk(source, "", name, source.real, mut open, mut work.messages)
+    warn_of_hidden_pages(source, mut work.messages)
     let parts: Vec<str> = []
     let kept: Vec<Folder> = []
     for f in root.folders {

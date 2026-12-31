@@ -68,6 +68,8 @@ draft = true
 - **Two sources with one address are an error.** This includes `guide.md` beside a folder `guide` with pages: move the text into
   `guide/_index.md`. Markdown files whose names differ only in capitals, or in how the system stores accents, also give one address.
 
+The output folder is never read, even when it holds pages of yours. A warning names the folder when there are Markdown files in it.
+
 If you build into another folder than before, an old output folder inside the source folder is no longer special: remove it, or its files are
 copied like any others.
 
@@ -115,4 +117,4 @@ A page whose first line is `---` needs a second such line. For a horizontal line
 | `theme` | path of a theme file in the source folder | the built-in colours |
 | `params` | table with your own keys | empty |
 
-`raw_html` and `theme` are read and checked, but nothing uses them yet.
+What `raw_html` allows is described in [Markdown](markdown.md#html). `theme` is read and checked, but nothing uses it yet.

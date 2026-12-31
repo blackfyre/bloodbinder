@@ -1,0 +1,246 @@
+/// Links and images between the files of a site.
+namespace markdown
+
+@derive(Copy)
+priv enum Goal { Page { at: u64 }, File { at: u64 } }
+
+/// Where links can lead. Names are kept as they are and in composed form, because systems store accents in different ways.
+priv struct Index {
+    /// By path in the source folder, without a slash at the end.
+    priv files: Map<str, Goal>,
+    /// Folders that have a page, or a file `index.html`.
+    priv folders: Map<str, Goal>,
+    /// By address, with and without a slash at the end.
+    priv addresses: Map<str, Goal>,
+    /// The addresses of the files that are no pages, as links write them.
+    priv urls: Vec<str>,
+    /// The Markdown file of a path that an author could have meant: in small letters, with and without its extension.
+    priv similar: Map<str, str>,
+}
+
+/// Whether an address is one that the site itself has to answer: no scheme and no other host.
+priv fn is_local(address: str) -> bool {
+    !address.is_empty() && !address.starts_with("//") && scheme_of(address) is .None
+}
+
+priv fn insert(mut map: Map<str, Goal>, name: str, goal: Goal) {
+    if map.lookup(name) is .None { map.insert(name.clone(), goal) }
+}
+
+priv fn index_of(site: pages.Site) -> Index {
+    let index = Index { files: Map.new<str, Goal>(), folders: Map.new<str, Goal>(), addresses: Map.new<str, Goal>(), urls: [], similar: Map.new<str, str>() }
+    // Exact names come first, so that they win over names that only become equal.
+    for is_exact in [true, false] {
+        for i in 0..site.pages.len() {
+            let p = site.pages[i]
+            let goal = Goal.Page { at: i }
+            if p.has_file { insert(mut index.files, form(p.file, is_exact), goal) }
+            if folder_of_page(p) is .Some(folder) { insert(mut index.folders, form(folder, is_exact), goal) }
+            insert(mut index.addresses, form(p.address, is_exact), goal)
+            if p.address.len() > 1 && p.address.ends_with("/") { insert(mut index.addresses, form(p.address[0..p.address.len() - 1].clone(), is_exact), goal) }
+            for f in p.files { add_file(mut index, f, is_exact) }
+        }
+        for f in site.files { add_file(mut index, f, is_exact) }
+    }
+    for p in site.pages {
+        if !p.has_file { continue }
+        let small = small_name(p.file)
+        for name in [small.clone(), small[0..std.text.rfind(small, ".") ?? small.len()].clone()] { if index.similar.lookup(name) is .None { index.similar.insert(name.clone(), p.file.clone()) } }
+    }
+    index
+}
+
+priv fn add_file(mut index: Index, f: pages.File, is_exact: bool) {
+    let goal = Goal.File { at: index.urls.len() }
+    index.urls.push(f.url.clone())
+    insert(mut index.files, form(f.file, is_exact), goal)
+    insert(mut index.addresses, form(f.address, is_exact), goal)
+    // A server answers the address of a folder with this file.
+    if !f.address.ends_with("/index.html") || !f.url.ends_with("/index.html") { return }
+    let whole = Goal.File { at: index.urls.len() }
+    index.urls.push(f.url[0..f.url.len() - 10].clone())
+    insert(mut index.folders, form(folder_of(f.file), is_exact), whole)
+    let address = f.address[0..f.address.len() - 10].clone()
+    insert(mut index.addresses, form(address, is_exact), whole)
+    insert(mut index.addresses, form(address[0..address.len() - 1].clone(), is_exact), whole)
+}
+
+priv fn small_name(path: str) -> str { bloodbinder.composed(std.text.lower(path)) }
+
+priv fn form(name: str, is_exact: bool) -> str { if is_exact { name.clone() } else { bloodbinder.composed(name) } }
+
+/// The folder whose page this is, if it is one.
+priv fn folder_of_page(p: pages.Page) -> Option<str> {
+    if !p.has_file { return .Some(p.file[0..p.file.len() - 1].clone()) }
+    let folder = folder_of(p.file)
+    let name = std.text.ascii_lower_str(if folder.is_empty() { p.file.clone() } else { p.file[folder.len() + 1..].clone() })
+    if name.starts_with("index.") || name.starts_with("_index.") { .Some(folder) } else { .None }
+}
+
+priv fn folder_of(file: str) -> str { file[0..std.text.rfind(file, "/") ?? 0].clone() }
+
+priv fn find(map: Map<str, Goal>, name: str) -> Option<Goal> {
+    if map.lookup(name) is .Some(goal) { return .Some(goal) }
+    map.lookup(bloodbinder.composed(name))
+}
+
+/// `text` without percent-encoding. A percent sign that starts no code stays.
+priv fn decoded_address(text: str) -> str {
+    let from: [u8] = text
+    let out = std.bytes.Bytes.with_capacity(from.len())
+    let i: u64 = 0
+    while i < from.len() {
+        if from[i] == '%' && i + 2 < from.len() && std.text.is_ascii_hexdigit(from[i + 1]) && std.text.is_ascii_hexdigit(from[i + 2]) {
+            out.push_byte(hex_value(from[i + 1]) * 16 + hex_value(from[i + 2]))
+            i += 3
+        } else { out.push_byte(from[i]); i += 1 }
+    }
+    string(out.view_of())
+}
+
+priv fn hex_value(b: u8) -> u8 { if b <= '9' { b - '0' } else { std.text.ascii_lower(b) - 'a' + 10 } }
+
+/// `path` as seen from `folder`, or nothing when it leads out of the source folder.
+priv fn joined(folder: str, path: str) -> Option<str> {
+    let parts: Vec<str> = []
+    if !path.starts_with("/") { for part in folder.split("/") { if !part.is_empty() { parts.push(part.clone()) } } }
+    for part in path.split("/") {
+        if part.is_empty() || part == "." { continue }
+        if part != ".." { parts.push(part.clone()); continue }
+        if parts.is_empty() { return .None }
+        let _ = parts.pop() ?? ""
+    }
+    .Some(std.text.join(parts, "/"))
+}
+
+/// What `path` leads to from a file in `folder`.
+priv fn goal_of(index: Index, folder: str, path: str) -> Option<Goal> {
+    let is_folder = path.is_empty() || path.ends_with("/") || path.ends_with("/.") || path.ends_with("/..") || path == "." || path == ".."
+    let found: Option<Goal> = .None
+    if joined(folder, path) is .Some(name) {
+        if !is_folder { found = find(index.files, name) }
+        if found is .None { found = find(index.folders, name) }
+    }
+    if found is .None && path.starts_with("/") { found = find(index.addresses, path) }
+    found
+}
+
+/// The address to write for a link on the page at `from`. When the link is broken, the message says so and the address stays as it is.
+priv fn url_of(site: pages.Site, index: Index, drafts: [Draft], from: u64, link: Link, mut messages: Vec<bloodbinder.Message>) -> str {
+    let address = link.address
+    let hash = address.find("#") ?? address.len()
+    let mark = address[0..hash].find("?") ?? hash
+    let (path, query, fragment) = (address[0..mark].clone(), address[mark..hash].clone(), address[hash..].clone())
+    let page = site.pages[from]
+    let what = "the ${if link.is_image { "image" } else { "link" }} to ${std.text.fmt_quoted(address)}"
+    let goal: Option<Goal> = .Some(.Page { at: from })
+    if !path.is_empty() {
+        let folder = folder_of(page.file)
+        goal = goal_of(index, folder, decoded_address(path))
+        // A name can hold a percent sign itself.
+        if goal is .None { goal = goal_of(index, folder, path) }
+        if goal is .None {
+            messages.push(broken(page.file, link.line, "$what leads nowhere: ${missing(index, folder, decoded_address(path))}"))
+            return encoded_address(address)
+        }
+    }
+    match goal {
+        .Some(.File { at }) => if link.is_image && index.urls[at].ends_with("/") {
+            messages.push(broken(page.file, link.line, "$what leads to a folder; expected a picture"))
+            encoded_address(address)
+        } else { "${index.urls[at]}${encoded_address("$query$fragment")}" },
+        .Some(.Page { at }) => {
+            if link.is_image {
+                messages.push(broken(page.file, link.line, "$what leads to a page; expected a picture"))
+                return encoded_address(address)
+            }
+            let start = if path.is_empty() { "" } else { site.pages[at].url.clone() }
+            "$start${encoded_address(query)}${fragment_of(site.pages[at], drafts[at].ids, fragment, what, page.file, link.line, mut messages)}"
+        },
+        .None => encoded_address(address),
+    }
+}
+
+priv fn broken(file: str, line: u64, text: str) -> bloodbinder.Message { bloodbinder.Message { level: .Error, file: file.clone(), line, text: text.clone() } }
+
+/// `fragment` as it has to be written so that a browser finds its target among `ids`.
+priv fn fragment_of(goal: pages.Page, ids: [str], fragment: str, what: str, file: str, line: u64, mut messages: Vec<bloodbinder.Message>) -> str {
+    // What follows `:~:` is for the browser alone.
+    let end = fragment.find(":~:") ?? fragment.len()
+    let written = encoded_address(fragment)
+    if end <= 1 { return written }
+    let name = decoded_address(fragment[1..end])
+    // A browser first compares what is written.
+    for id in ids { if id == name || id == fragment[1..end] { return written } }
+    for id in ids {
+        if bloodbinder.composed(id) != bloodbinder.composed(name) { continue }
+        let out = "#"
+        std.url.encode_component(mut out, id)
+        out.push(encoded_address(fragment[end..]))
+        return out
+    }
+    // A browser goes to the top of the page.
+    if std.text.ascii_lower_str(name) == "top" { return written }
+    let some: Vec<str> = []
+    for id in ids { if some.len() < 8 && !id.starts_with("fn") { some.push("#$id") } }
+    let expected = if some.is_empty() { "a link without `#`, because that page has no headings" } else if some.len() < 8 { "one of ${std.text.join(some, ", ")}" } else { "an identifier of that page, such as ${std.text.join(some, ", ")}" }
+    messages.push(broken(file, line, "$what leads to no heading: ${bloodbinder.shown(goal.file)} has no identifier ${std.text.fmt_quoted(name)}; expected $expected"))
+    written
+}
+
+/// What is wrong with a path that leads nowhere, and what was expected.
+priv fn missing(index: Index, folder: str, path: str) -> str {
+    let seen_from = if path.starts_with("/") { "the source folder" } else { "the folder of this page" }
+    let .Some(name) = joined(folder, path) else { return "it leads out of the source folder; expected a target inside it" }
+    let hint = if index.similar.lookup(small_name(name)) is .Some(file) { ". Is it ${bloodbinder.shown(file)}?" } else { "" }
+    "the site publishes nothing from ${bloodbinder.shown(if name.is_empty() { "/" } else { name })}; expected the path of a Markdown file, another file or the folder of a page, seen from $seen_from$hint"
+}
+
+/// Puts the address that `find` gives for each link into its place.
+priv fn fill_links(mut content: pages.Content, find: u64 -> str) {
+    for i in 0..content.parts.len() {
+        if !(content.parts[i] is .Html { .. }) { continue }
+        let out = std.bytes.Bytes.new()
+        if content.parts[i] is .Html { html } {
+            let text: [u8] = html
+            let at: u64 = 0
+            while find_place(text, at) is .Some(place) {
+                out.push_bytes(text[at..place.start])
+                out.push_str(escaped(find(place.number)))
+                at = place.end
+            }
+            out.push_bytes(text[at..])
+        }
+        content.parts[i] = .Html { html: string(out.view_of()) }
+    }
+}
+
+/// Remembers the identifiers in raw HTML, so that links can lead to them. Anything that looks like one counts.
+priv fn remember_ids(mut s: State, html: [u8]) {
+    let small = std.text.ascii_lower_str(string(html))
+    if small.len() != html.len() { return }
+    for name in ["id", "name"] {
+        let at: u64 = 0
+        loop {
+            at = std.bytes.find(small, at, html.len(), name)
+            if at == html.len() { break }
+            let i = at + name.len()
+            let is_start = at > 0 && std.text.is_ascii_space(html[at - 1])
+            at = i
+            while i < html.len() && std.text.is_ascii_space(html[i]) { i += 1 }
+            if !is_start || i >= html.len() || html[i] != '=' { continue }
+            i += 1
+            while i < html.len() && std.text.is_ascii_space(html[i]) { i += 1 }
+            if i >= html.len() { break }
+            let quote = html[i]
+            let from = i
+            if quote == '"' || quote == '\'' { from += 1; i += 1; while i < html.len() && html[i] != quote { i += 1 } } else {
+                while i < html.len() && !std.text.is_ascii_space(html[i]) && html[i] != '>' { i += 1 }
+            }
+            if i == from { continue }
+            let id = string(html[from..i])
+            if id.contains("&") { s.raw_ids.push(id.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")) }
+            s.raw_ids.push(id)
+        }
+    }
+}

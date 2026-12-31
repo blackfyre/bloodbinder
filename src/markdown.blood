@@ -10,12 +10,41 @@ pub struct Options {
 
 pub struct Rendered { pub content: pages.Content, pub messages: Vec<bloodbinder.Message> }
 
-/// Renders the text of a page. `file` and `first_line`, the line of the file at which `body` starts, are for messages.
+/// Renders the text of a page by itself: its links stay as they are written. `file` and `first_line`, the line of the file at which `body` starts, are for messages.
 pub fn render(body: str, file: str, first_line: u64, options: Options) -> Rendered {
+    let d = draft(body, file, first_line, options)
+    let links = std.mem.take(mut d.links)
+    fill_links(mut d.content) { k => encoded_address(links[k].address) }
+    bloodbinder.sort_messages(mut d.messages)
+    let Draft { content, messages, .. } = move d
+    Rendered { content, messages }
+}
+
+priv fn draft(body: str, file: str, first_line: u64, options: Options) -> Draft {
     let p = prepare(body)
     let s = state(p, file, first_line, options)
     md.parse_events(p.text, .Gfm) { batch, mut inlines => write_blocks(mut s, batch, mut inlines) }
     finish(mut s)
+}
+
+/// The text of each page of a site, in the order of `Site.pages`. Nothing may be written when a message is an error.
+pub struct Texts { pub contents: Vec<pages.Content>, pub messages: Vec<bloodbinder.Message> }
+
+/// Renders all pages, and leads each relative link and image to the address of its target. A target that the site does not have is an error.
+pub fn render_site(site: pages.Site) -> Texts {
+    let options = Options { raw_html: site.settings.raw_html }
+    let drafts = [draft(p.body, p.file, p.body_line, options) for p in site.pages]
+    let index = index_of(site)
+    let contents: Vec<pages.Content> = []
+    let messages: Vec<bloodbinder.Message> = []
+    for i in 0..drafts.len() {
+        for m in drafts[i].messages { messages.push(m.clone()) }
+        let content = drafts[i].content.clone()
+        fill_links(mut content) { k => url_of(site, index, drafts, i, drafts[i].links[k], mut messages) }
+        contents.push(move content)
+    }
+    bloodbinder.sort_messages(mut messages)
+    Texts { contents, messages }
 }
 
 /// The text of the first level-one heading that is not in a quote or a list, without its markup, attributes and footnotes.
