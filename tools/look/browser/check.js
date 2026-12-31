@@ -59,6 +59,8 @@ async function main() {
 
   const axe = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
   const seen = {};
+  const links = [];
+  const ids = {};
   const cases = [];
   for (const address of pages) for (const width of WIDTHS) for (const scheme of SCHEMES) cases.push([address, width, scheme]);
   await Promise.all([0, 1, 2, 3].map(async () => {
@@ -69,6 +71,9 @@ async function main() {
         await checkRequests(name, requests);
         expect(await page.locator('script').count() === 0, `${name}: the page holds a script; expected none`);
         expect(requests.some((r) => r.resourceType() === 'stylesheet'), `${name}: expected a style sheet`);
+        const found = await page.evaluate(() => ({ links: [...document.links].map((a) => a.href), ids: [...document.querySelectorAll('[id]')].map((e) => e.id) }));
+        ids[address] = found.ids;
+        for (const link of found.links) links.push([address, link]);
         expect(!await page.evaluate(tooWide), `${name}: the page scrolls sideways; expected that only code and tables do`);
         seen[`${address} ${width} ${scheme}`] = await page.evaluate(colours);
       });
@@ -85,6 +90,17 @@ async function main() {
       });
     }
   }));
+  const lost = new Set();
+  for (const [address, link] of links) {
+    const to = new URL(link);
+    if (to.origin !== origin) continue;
+    const goal = decodeURIComponent(to.pathname);
+    const id = decodeURIComponent(to.hash.slice(1));
+    const there = pages.includes(goal) ? !id || ids[goal].includes(id) : !id && goal.startsWith(base) && fs.statSync(path.join(site, goal.slice(base.length)), { throwIfNoEntry: false })?.isFile();
+    if (!there) lost.add(`${address}: the link to ${goal}${to.hash} leads nowhere`);
+  }
+  for (const what of lost) expect(false, what);
+  expect(links.length > pages.length, 'expected links in the pages');
   for (const address of pages) for (const width of WIDTHS) {
     const [light, dark] = SCHEMES.map((s) => seen[`${address} ${width} ${s}`]);
     light.forEach((c, i) => expect(!c || c !== dark[i], `${address} at ${width} pixels: part ${i} has the same colours in both schemes`));

@@ -20,6 +20,7 @@ priv const LIST: str = r##"{% extends "base.html" %}
 priv const BUILT_IN: [(str, str); 10] = [
     ("404.html", r##"{% extends "base.html" %}
 {% block main %}<h1>{{ page.title }}</h1>
+<p><a href="{{ site.home.url }}">{{ site.title }}</a></p>
 {% endblock %}
 "##),
     ("base.html", r##"<!doctype html>
@@ -45,7 +46,8 @@ priv const BUILT_IN: [(str, str); 10] = [
 <a class="skip" href="#page:text">{{ site.params.words.skip | default("Skip to the text") }}</a>
 <header class="header"><a href="{{ site.home.url }}">{{ site.title }}</a></header>
 <div class="layout">
-{% if site.home.sections or site.home.pages %}<nav class="navigation" aria-label="{{ site.params.words.navigation | default("Navigation") }}"><details>
+{# Without sections, more than 100 pages leave nothing to list here: the home page has them all. #}
+{%- if site.home.sections or (site.home.pages and site.home.pages | length <= 100) %}<nav class="navigation" aria-label="{{ site.params.words.navigation | default("Navigation") }}"><details>
 <summary>{{ site.params.words.navigation | default("Navigation") }}</summary>
 {% include "navigation.html" with {section: site.home} %}
 </details></nav>
@@ -80,11 +82,12 @@ priv const BUILT_IN: [(str, str); 10] = [
     ("footer.html", r##"<footer class="footer">{{ site.title }}</footer>"##),
     ("head.html", r##"<link rel="stylesheet" href="{{ site.style }}">"##),
     ("home.html", LIST),
-    ("navigation.html", r##"{# Of a section with more than 100 pages, only the present page is here: the section lists them all. #}
+    ("navigation.html", r##"{# Of a section with more than 100 pages, only the present page is here: the section lists them all.
+   Below 40 levels nothing is opened, because templates can only be 50 deep inside each other. #}
 {%- set all = section.pages | length <= 100 %}<ul>
 {%- for item in section.sections %}
 <li><a href="{{ item.url }}"{% if item == page %} aria-current="page"{% endif %}>{{ item.title }}</a>
-{%- if (item == page or item in page.ancestors) and (item.sections or item.pages) %}{% include "navigation.html" with {section: item} %}{% endif %}</li>
+{%- if (item == page or item in page.ancestors) and (item.sections or item.pages) and item.ancestors | length < 40 %}{% include "navigation.html" with {section: item} %}{% endif %}</li>
 {%- endfor %}
 {%- for item in section.pages %}{% if all or item == page %}
 <li><a href="{{ item.url }}"{% if item == page %} aria-current="page"{% endif %}>{{ item.title }}</a></li>

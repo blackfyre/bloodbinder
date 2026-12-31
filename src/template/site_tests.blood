@@ -146,11 +146,28 @@ test "a section with very many pages is not listed in the navigation of each" {
     }
 }
 
+test "a site with nothing to list in its navigation has none" {
+    for (count, there) in [(100u64, true), (101u64, false)] {
+        let files: Vec<(str, str)> = [("p$i.md", "x") for i in 0..count]
+        files.push(("index.md", ""))
+        for file in ["index.md", "p7.md"] { assert page_of_site(files, file)?.contains("<nav") == there }
+    }
+}
+
+test "folders as deep as they can be" {
+    let folder = "a"
+    for _ in 1..95 { folder.push("/a") }
+    let page = page_of_site([("$folder/x.md", "# X")], "$folder/x.md")?
+    let end = page.find("</nav>")?
+    expect(page.contains("<h1 id=\"x\">X</h1>") && std.text.count(page[0..end], "<li>") == 40, "the navigation has another number of levels")
+}
+
 test "the page for addresses that do not exist" {
     provide { std.sys.MemFs } {
-        for (name, text, there) in [("x.md", "", true), ("404.html", "Mine", false), ("y.md", "---\nurl: /404.html\n---\n", false)] {
+        for (name, text, there) in [("x.md", "", true), ("404.html", "Mine", false), ("y.md", "---\nurl: /404.html\n---\n", false), ("404.html/a.md", "", false), ("404.html/a.csv", "", false)] {
             std.sys.Fs.make_dir_all("/$name-/guide")?
-            std.sys.Fs.write("/$name-/bloodbinder.toml", std.bytes.of_str("base_url = 'https://x.org/d/'\n[params.words]\nnot_found = 'Nincs'"))?
+            std.sys.Fs.make_dir_all(std.path.parent("/$name-/$name") ?? "/")?
+            std.sys.Fs.write("/$name-/bloodbinder.toml", std.bytes.of_str("title = 'X'\nbase_url = 'https://x.org/d/'\n[params.words]\nnot_found = 'Nincs'"))?
             std.sys.Fs.write("/$name-/guide/a.md", std.bytes.of_str("# A"))?
             std.sys.Fs.write("/$name-/$name", std.bytes.of_str(text))?
             let .Some(site) = content.read("/$name-", content.Options { }).site else { assert false; return }
@@ -158,7 +175,7 @@ test "the page for addresses that do not exist" {
             assert w.messages.is_empty() && !w.not_found.is_empty() == there
             // A base template of the site needs the block `main` only.
             let bare = write_site(site, markdown.render_site(site, highlight.Library.load([])).contents, [own_template("base.html", "{% block main %}{% endblock %}")], "/style.css")
-            assert bare.messages.is_empty() && (bare.not_found.trim() == "<h1>Nincs</h1>") == there
+            assert bare.messages.is_empty() && (bare.not_found.trim() == "<h1>Nincs</h1>\n<p><a href=\"/d/\">X</a></p>") == there
             if there { expect(w.not_found.contains("<h1>Nincs</h1>") && w.not_found.contains("<title>Nincs - ") && w.not_found.contains("href=\"/d/guide/\"") && w.not_found.contains("4/d/404.htmlfalse") && !w.not_found.contains("canonical") && !w.not_found.contains("og:"), w.not_found) }
         }
     }

@@ -52,14 +52,17 @@ pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source], st
     Written { pages: if failed { .None } else { .Some(out) }, not_found, messages }
 }
 
+/// Whether the site has something at the address, or below it, which would need a folder of this name.
 priv fn has_address(site: pages.Site, address: str) -> bool {
     for p in site.pages {
-        if p.address == address { return true }
-        for f in p.files { if f.address == address { return true } }
+        if is_at(p.address, address) { return true }
+        for f in p.files { if is_at(f.address, address) { return true } }
     }
-    for f in site.files { if f.address == address { return true } }
+    for f in site.files { if is_at(f.address, address) { return true } }
     false
 }
+
+priv fn is_at(address: str, wanted: str) -> bool { address == wanted || address.starts_with("$wanted/") }
 
 /// It lies below the home page and is in no list.
 priv fn not_found_page(site: pages.Site) -> pages.Page {

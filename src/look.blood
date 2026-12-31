@@ -79,6 +79,8 @@ main { padding-top: 1.25rem; border-top: 1px solid var(--line) }
   .navigation { grid-area: navigation; width: 17rem; padding-inline-end: 2rem }
   .contents { grid-area: contents }
   main { grid-area: main }
+  /* These parts scroll, so an outline outside the link would be cut off. */
+  .navigation a:focus-visible, .contents a:focus-visible { outline-offset: -.1875rem }
   .navigation { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto }
 }
 @media (min-width: 75rem) {
@@ -165,6 +167,8 @@ main .code-file { margin: 0 }
   .skip, .navigation, .contents { display: none }
   .layout { display: block }
   main { padding: 0; border: 0 }
+  /* A theme can be dark in the light scheme too. Without its background the text would be pale on white. */
+  .code { print-color-adjust: exact }
   .code code { width: auto }
   .line { white-space: pre-wrap; overflow-wrap: anywhere }
   .table, :not(.table) > table { overflow: visible }

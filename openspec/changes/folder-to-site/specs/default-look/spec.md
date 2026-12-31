@@ -15,6 +15,10 @@ Each page SHALL show the site's title, navigation made from the sections, the pa
 - **WHEN** a site has many sections, and one of them has more than 100 pages
 - **THEN** the navigation of a page opens only the sections above it, and of a section with more than 100 pages it shows only the present one
 
+#### Scenario: Nothing to list
+- **WHEN** a site has no sections and more than 100 pages
+- **THEN** its pages have no navigation, and their place in the site leads to the home page, which lists them all
+
 ### Requirement: Text before navigation on small screens
 On a narrow screen, navigation and table of contents SHALL be closed above the text and open without a script. On a wide screen both SHALL be open beside the text, in browsers that can show closed parts by style.
 
@@ -23,7 +27,7 @@ On a narrow screen, navigation and table of contents SHALL be closed above the t
 - **THEN** at 320 pixels its title is on the first screen, and at 1280 pixels navigation and table of contents are visible
 
 ### Requirement: Page for unknown addresses
-The built-in templates SHALL give a page `404.html` with the site's navigation, unless the site publishes something of its own at that address.
+The built-in templates SHALL give a page `404.html` with the site's navigation and a link to the home page, unless the site publishes something of its own at or below that address.
 
 #### Scenario: Unknown address
 - **WHEN** a site has neither a file nor a page at `/404.html`
