@@ -14,9 +14,6 @@ priv struct Plan {
 /// What the output folder holds. A folder in which no build has or wants a file is one entry of `foreign`, with a slash at its end, and is not opened.
 priv struct Found { priv kinds: Map<str, std.sys.FileKind>, priv foreign: Vec<str> }
 
-/// Git keeps a repository here when the output folder is a checkout of the branch that is published. It is no part of a site and is never touched, so it gives no warning.
-priv const REPOSITORY: str = ".git"
-
 /// More errors than this about places that are taken are counted and not listed.
 priv const MAX_TAKEN: u64 = 10
 
@@ -42,7 +39,8 @@ priv fn make_plan(place: Place, files: [File], wanted: [str], list: List, mut re
                 let hash = hash_of(on_disk(place, path)) catch { std.sys.IoError { kind, .. } => fail fault(place, path, "this file cannot be compared", kind) }
                 if list.files[i].hashes.contains(hash) { ours.insert(path.clone(), hash); continue }
             }
-            let _ = changed.insert(path.clone())
+            // Without a hash it is not the file that the list means, see `Entry`.
+            if !list.files[i].hashes.is_empty() { let _ = changed.insert(path.clone()) }
         }
         found.foreign.push(path.clone())
     }
@@ -56,7 +54,7 @@ priv fn make_plan(place: Place, files: [File], wanted: [str], list: List, mut re
             .Bytes(bytes) => hash_of_bytes(bytes),
             .Copy(file) => {
                 let real = source_file(place, file)?
-                hash_of(real) catch { std.sys.IoError { kind, .. } => fail Fault { file: file.clone(), text: "this file cannot be read: ${kind.message()}" } }
+                hash_of(real) catch { std.sys.IoError { kind, .. } => fail Fault { file: file.clone(), text: "this file cannot be read: ${kind.message()}; expected a file that can be copied into the site" } }
             },
         }
         if ours.lookup(path) is .Some(old) {
@@ -90,7 +88,8 @@ priv fn make_plan(place: Place, files: [File], wanted: [str], list: List, mut re
     }
     if blocked { return plan }
     for path in found.foreign {
-        if path == REPOSITORY || path == "$REPOSITORY/" { continue }
+        // No address leads into it, see `paths_of`.
+        if path == bloodbinder.REPOSITORY || path == "${bloodbinder.REPOSITORY}/" { continue }
         let why = if changed.contains(path) { "this file was changed after the build that wrote it" } else if path.ends_with("/") { "no build of this source folder wrote anything in this folder" } else { "no build of this source folder wrote this file" }
         report.messages.push(bloodbinder.Message { level: .Warning, file: shown(place, path), line: 0, text: "$why, so it stays as it is" })
     }

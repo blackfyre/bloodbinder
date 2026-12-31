@@ -17,10 +17,11 @@ pub fn build(folder: str, options: content.Options, strict: bool, shipped: [high
     sort_messages(mut messages)
     if counts {
         if report.written + report.removed == 0 { return stopped(messages, strict) }
-        // What is left over from another build shows only after the files are in their places.
+        // What an earlier build left behind, or a folder that cannot be removed, shows only after the files are in their places.
         return Built { ok: false, summary: "the site was written, but with ${counted(messages.len(), "warning")}, and --strict takes each as an error", messages }
     }
-    // What an error of the output means for the folder is in its message.
+    if stops && !report.is_begun { return stopped(messages, strict) }
+    // What an error in the middle of the work means for the folder is in its message.
     if stops { return Built { ok: false, messages, summary: "" } }
     let drafts = if site.drafts == 0 { "" } else { "; left out ${counted(site.drafts, "draft")}, which --drafts builds too" }
     // The whole path, so that it can be found from anywhere.
@@ -58,7 +59,7 @@ priv fn make(folder: str, options: content.Options, shipped: [highlight.Listed],
 
     let files: Vec<output.File> = []
     for i in 0..site.pages.len() {
-        files.push(output.File { address: site.pages[i].address.clone(), body: .Bytes(std.bytes.of_str(pages[i])) })
+        files.push(output.File { address: site.pages[i].address.clone(), body: .Bytes(std.bytes.of_str(pages[i])), source: site.pages[i].file.clone() })
         for f in site.pages[i].files { files.push(copy_of(f)) }
     }
     for f in site.files { files.push(copy_of(f)) }
@@ -67,7 +68,7 @@ priv fn make(folder: str, options: content.Options, shipped: [highlight.Listed],
     .Some(Made { to: site.settings.output.clone(), files, pages: site.pages.len(), drafts: site.drafts_left_out })
 }
 
-priv fn copy_of(f: pages.File) -> output.File { output.File { address: f.address.clone(), body: .Copy { file: f.file.clone() } } }
+priv fn copy_of(f: pages.File) -> output.File { output.File { address: f.address.clone(), body: .Copy { file: f.file.clone() }, source: f.file.clone() } }
 
 priv fn stopped(messages: [Message], strict: bool) -> Built {
     let errors: u64 = 0

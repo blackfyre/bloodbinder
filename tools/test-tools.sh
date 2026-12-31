@@ -87,6 +87,7 @@ expect() {
   mistake built_in 'src/built_in/look.blood: is not what' "mkdir -p built-in/templates && echo x > built-in/templates/new.html"
   mistake built_in 'src/built_in/licences.blood: is not what' "echo x >> licences/musl.txt"
   mistake licences 'licences/musl.txt: is not the file' "echo x >> licences/musl.txt"
+  mistake licences 'UNICODE-LICENSE.txt, which is not on the list' "sed -i '/unicode/d' licences/list.tsv"
   mistake command 'FAIL  a wrong command' "sed -i 's/; 2 },\$/; 1 },/' src/main.blood"
   mistake built_in 'src/built_in/look.blood: is not what' "echo '// more' >> src/built_in/look.blood"
   mistake built_in 'does not make this file' "echo 'fn f() { md.parse() }' > src/built_in/more.blood"
@@ -144,6 +145,15 @@ expect() {
 {
   mistake spikes 'FAIL  theme does not build' "echo 'nonsense' >> spikes/theme/main.blood"
   mistake spikes 'FAIL  a table goes through its hook' "sed -i 's/scroll/other/' spikes/markdown/hooks/table.html"
+  # As a Blood release that is tried could leave the copy.
+  copy="$work/links"; fresh "$copy"
+  mkdir "$work/elsewhere-look"; echo x > "$work/elsewhere-look/mine"
+  mv "$copy/tools/look" "$copy/tools/look-before"; ln -s "$work/elsewhere-look" "$copy/tools/look"
+  expect 'the example site is not made through a link' 1 'expected folders and files, without links' env BLOODBINDER_ROOT="$copy" "$root/tools/look.sh" --site
+  rm "$copy/tools/look"; mv "$copy/tools/look-before" "$copy/tools/look"
+  mkdir -p "$copy/tools/look/out"; ln -s "$work/elsewhere-look" "$copy/tools/look/out/site"
+  expect 'the browser is not given a folder through a link' 1 'expected folders and files, without links' env BLOODBINDER_ROOT="$copy" "$root/tools/look.sh" --site
+  rm "$copy/tools/look/out/site"
   mistake look 'color-contrast: ' "sed -i 's/--quiet: #59636e/--quiet: #9aa4b2/' built-in/style/style.css && tools/built-in.pl"
   mistake look 'the page scrolls sideways' "sed -i 's/^pre { overflow-x: auto }/pre { overflow: visible }/' built-in/style/style.css && tools/built-in.pl"
   mistake look '#page:text leads nowhere' "sed -i 's/<main id=\"page:text\">/<main>/' built-in/templates/base.html && tools/built-in.pl"
@@ -217,6 +227,6 @@ wait
 cat "$work"/[1-9].out
 count=$(cat "$work"/[1-9].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=104
+expected=107
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]

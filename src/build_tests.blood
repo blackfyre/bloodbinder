@@ -143,6 +143,27 @@ test "a warning is printed, and stops a strict build before it changes anything"
     }
 }
 
+test "no address leads into the repository in the output folder" {
+    for front in ["url: /.git/refs/heads/x.html", "slug: .git", "url: /.GIT/x"] {
+        provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+            put([("/s/a.md", "---\ntitle: A\n$front\n---\n"), ("/s/public/.git/config", "x")])?
+            let r = ran(["build", "/s"])?
+            assert r.code == 1 && r.errors.starts_with("a.md:3: error: the address ") && r.errors.contains("where Git keeps its own files") && paths("/s/public") == [".git/config"]
+        }
+    }
+}
+
+test "a file with the address of the style sheet is named, and the last line says that nothing was written" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", "# A")])?
+        assert ran(["build", "/s"])?.code == 0
+        let style = paths("/s/public").find({ p => p.starts_with("style-") }) ?? ""
+        put([("/s/$style", "mine")])?
+        let r = ran(["build", "/s"])?
+        assert r.code == 1 && r.errors == "$style: error: this file and a file that the build makes itself have the same address /$style; expected one address for each\nnothing was written: 1 error\n"
+    }
+}
+
 test "a warning that shows only after the files are written does not say that nothing was written" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
         put([("/s/a.md", "# A")])?

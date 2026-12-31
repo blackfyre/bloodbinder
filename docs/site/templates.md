@@ -25,7 +25,7 @@ address: /docs/guide/install/
 template: page.html
 looked for page.html:
   1. templates/page.html: not there
-  2. built-in/page.html: found
+  2. built-in/templates/page.html: found
 ```
 
 `--source FOLDER` names the folder of the site when you are somewhere else. The path of the page is always seen from that folder. A folder

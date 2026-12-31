@@ -14,7 +14,8 @@ priv const EMPTY: str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991
 @derive(std.Json)
 priv struct List { priv format: u64, priv output: str, priv stage: str, priv placing: bool, priv files: Vec<Entry> }
 
-/// `path` is in the output folder. After an interrupted build the file can have one of several contents.
+/// `path` is in the output folder. After an interrupted build the file can have one of several contents. Without a hash the file is
+/// gone, but a folder that held it could not be removed yet.
 @derive(std.Json)
 priv struct Entry { priv path: str, priv hashes: Vec<str> }
 

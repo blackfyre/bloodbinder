@@ -7,8 +7,9 @@
 /// files is saved before each of these steps with every content that a file may have after an interruption, so the next build recognises what it finds.
 namespace output
 
-/// `address` is an address of the site, such as `/guide/` or `/map.png`.
-pub struct File { pub address: str, pub body: Body }
+/// `address` is an address of the site, such as `/guide/` or `/map.png`. `source` is the file that it comes from, for messages, and empty for a file of the
+/// program's own.
+pub struct File { pub address: str, pub body: Body, pub source: str = "" }
 
 pub enum Body {
     Bytes { bytes: Vec<u8> },
@@ -16,8 +17,9 @@ pub enum Body {
     Copy { file: str },
 }
 
-/// What was done. When a message is an error, the output is not the result of this build, and the message says what that means for the folder.
-pub struct Report { pub written: u64 = 0, pub removed: u64 = 0, pub unchanged: u64 = 0, pub messages: Vec<bloodbinder.Message> = [] }
+/// What was done. When a message is an error, the output is not the result of this build, and the message says what that means for the folder,
+/// unless `is_begun` is false: then nothing in the folder was changed.
+pub struct Report { pub is_begun: bool = false, pub written: u64 = 0, pub removed: u64 = 0, pub unchanged: u64 = 0, pub messages: Vec<bloodbinder.Message> = [] }
 
 /// Why the work stops. `file` is as a message shows it.
 priv struct Fault { priv file: str, priv text: str }
@@ -44,24 +46,34 @@ priv fn write_all(folder: str, to: str, files: [File], strict: bool, mut report:
     let list = read_list(place)?
     let plan = make_plan(place, files, wanted, list, mut report)?
     if bloodbinder.has_errors(report.messages) || (strict && !report.messages.is_empty()) { return }
+    report.is_begun = true
     carry_out(place, files, plan, list, mut report)?
 }
 
 /// The path in the output folder of each file, in the same order.
 priv fn paths_of(files: [File]) -> Vec<str> fails { Fault } {
     let paths: Vec<str> = []
-    let taken: Set<str> = Set.new<str>()
+    let taken: Map<str, str> = Map.new<str, str>()
     for f in files {
         let path = if f.address.starts_with("/") { pages.output_path(f.address) } else { "" }
         if !is_safe(path) || path.starts_with(STAGE) {
-            fail Fault { file: "", text: "the address ${bloodbinder.shown(f.address)} cannot be a file in the output folder; expected names of at most $MAX_NAME bytes between slashes" }
+            fail Fault { file: f.source.clone(), text: "the address ${bloodbinder.shown(f.address)} cannot be a file in the output folder; expected names of at most $MAX_NAME bytes between slashes" }
         }
-        if !taken.insert(path.clone()) { fail Fault { file: "", text: "two files have the address ${bloodbinder.shown(f.address)}; expected one" } }
+        if bloodbinder.is_in_repository(f.address) {
+            fail Fault { file: f.source.clone(), text: "the address ${bloodbinder.shown(f.address)} is in ${bloodbinder.REPOSITORY}, where Git keeps its own files; expected another address" }
+        }
+        if taken.lookup(path) is .Some(other) {
+            let (file, second) = if f.source.is_empty() { (other.clone(), "") } else { (f.source.clone(), other.clone()) }
+            let whose = if second.is_empty() { "a file that the build makes itself" } else { bloodbinder.shown(second) }
+            fail Fault { file, text: "this file and $whose have the same address ${bloodbinder.shown(f.address)}; expected one address for each" }
+        }
+        taken.insert(path.clone(), f.source.clone())
         paths.push(path)
     }
-    for path in paths {
+    for i in 0..paths.len() {
+        let path = paths[i]
         for holder in holders(path) {
-            if taken.contains(holder) { fail Fault { file: "", text: "${bloodbinder.shown(holder)} is a file, and ${bloodbinder.shown(path)} needs a folder of that name; expected different names" } }
+            if taken.contains(holder) { fail Fault { file: files[i].source.clone(), text: "${bloodbinder.shown(holder)} is a file, and ${bloodbinder.shown(path)} needs a folder of that name; expected different names" } }
         }
     }
     paths
