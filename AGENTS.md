@@ -20,6 +20,7 @@ tools/check.sh          # all of these, and the tests with address checks, pins,
 tools/look.sh           # the example site in a browser, with an accessibility checker; --pictures FOLDER for pictures
 tools/release.sh        # makes the files of a release in out/release; tools/check-release.sh checks them, see docs/releases.md
 tools/test-tools.sh     # shows that the checks can fail; run it after an edit in tools/; GROUP... for some
+tools/measure.pl        # time and memory of the program that tools/release.sh made; docs/measurements.md has the numbers
 tools/try-blood.sh      # tries the newest Blood release on a copy
 ```
 

@@ -61,6 +61,8 @@ jobs:
       sha256: ${{ steps.trial.outputs.sha256 }}
       step: ${{ steps.trial.outputs.step }}
       error: ${{ steps.trial.outputs.error }}
+      count: ${{ steps.trial.outputs.count }}
+      files: ${{ steps.trial.outputs.files }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,8 +82,8 @@ jobs:
           code=0
           tools/try-blood.sh "$VERSION" || code=$?
           echo "::$token::"
-          # 1 is a result: the release does not work for us. Anything above means that the trial could not be made.
-          if [ "$code" -gt 1 ]; then exit "$code"; fi
+          # 1 and 3 are results: the release does not work for us, or the documentation site differs. Anything else means that the trial could not be made.
+          case "$code" in 0|1|3) ;; *) exit "$code" ;; esac
           cat "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder/try-$VERSION/result" >> "$GITHUB_OUTPUT"
 
   report:
@@ -105,6 +107,8 @@ jobs:
           SHA256: ${{ needs.trial.outputs.sha256 }}
           STEP: ${{ needs.trial.outputs.step }}
           ERROR: ${{ needs.trial.outputs.error }}
+          COUNT: ${{ needs.trial.outputs.count }}
+          FILES: ${{ needs.trial.outputs.files }}
         run: |
-          printf 'version=%s\nstatus=%s\nsha256=%s\nstep=%s\nerror=%s\n' "$VERSION" "$STATUS" "$SHA256" "$STEP" "$ERROR" |
+          printf 'version=%s\nstatus=%s\nsha256=%s\nstep=%s\nerror=%s\ncount=%s\nfiles=%s\n' "$VERSION" "$STATUS" "$SHA256" "$STEP" "$ERROR" "$COUNT" "$FILES" |
             tools/blood-issue.sh --post
