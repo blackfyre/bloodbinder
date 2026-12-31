@@ -74,6 +74,8 @@ difference, it fails.
 ## Before the first release
 
 - `package.blood` and `src/main.blood` need the version.
+- `README.md` and, in `docs/site`, `index.md`, `quick-start.md` and `status.md` say that the first release is not out yet. Change them in the commit that is
+  released: the workflow `pages` publishes the pages of that commit. No check finds these sentences.
 
 ## The documentation on the web
 

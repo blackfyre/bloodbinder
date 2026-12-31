@@ -18,6 +18,7 @@ mkdir "$work/release" "$work/bin" "$work/pages" "$work/site" "$work/ann" "$work/
 # Nothing is read or written through a link that a container left in the copy, or that the program leaves in its output: it could lead to any file of the user.
 links() { [ -L "$root/docs" ] || [ -n "$(find "$@" -type l)" ]; }
 if links "$root/docs/site"; then echo "error: docs/site: expected folders and files, without links"; exit 1; fi
+without_links() { ! links "$@" || { echo "expected folders and files, without links"; return 1; }; }
 for file in "$name" SHA256SUMS; do
   if [ -L "$root/out" ] || [ -L "$root/out/release" ] || [ -L "$root/out/release/$file" ] || [ ! -f "$root/out/release/$file" ]; then
     echo "error: out/release/$file: expected a file and not a link; run tools/release.sh first"; exit 1
@@ -63,7 +64,8 @@ quick() {
   in_image "$debian" "$work/ann" sh /docs/run.sh /pages/quick 1 2 3
 }
 if check 'the quick start up to the finished site, in a bare Debian 13' quick; then
-  same() { in_image "$alpine" "$work/ann" bloodbinder build notes --out site-alpine && diff -r "$work/ann/site" "$work/ann/site-alpine"; }
+  same() { in_image "$alpine" "$work/ann" bloodbinder build notes --out site-alpine && without_links "$work/ann/site" "$work/ann/site-alpine" &&
+    diff -r "$work/ann/site" "$work/ann/site-alpine"; }
   check 'its site is the same from a bare Alpine' same || :
   browser=$("$here/tools/look.sh" --image)
   address=$(sed -n 's/^Open <\(http:[^>]*\)> in your browser.*/\1/p' "$root/docs/site/quick-start.md")
@@ -74,9 +76,9 @@ fi
 publish() {
   page publish.md build '^(Build|Below|Look)' && page publish.md git '^Into a branch' && blocks build 3 && blocks git 4 || return 1
   tools=$("$here/dev" --image)
-  in_image "$debian" "$work/ann" sh /docs/run.sh /pages/build 1 &&
+  in_image "$debian" "$work/ann" sh /docs/run.sh /pages/build 1 && without_links "$work/ann/site" &&
     grep -q '<link rel="canonical" href="https://example.org/">' "$work/ann/site/index.html" &&
-    in_image "$debian" "$work/ann" sh /docs/run.sh /pages/build 2 3 &&
+    in_image "$debian" "$work/ann" sh /docs/run.sh /pages/build 2 3 && without_links "$work/ann/site" "$work/ann/preview" "$work/ann/notes" &&
     grep -q 'href="/docs/workshop/saw/"' "$work/ann/site/index.html" && grep -q 'href="/workshop/saw/"' "$work/ann/preview/index.html" || return 1
   # With the site of the quick start beside the source folder, as a reader has it.
   cp -r "$work/ann/notes" "$work/ann/site" "$work/git"
