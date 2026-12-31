@@ -194,7 +194,7 @@ priv fn yaml_fields(text: str, first_line: u64) -> Vec<Field> fails { Fault } {
     let out: Vec<Field> = []
     let .Some(root) = doc.root_id() else { return out }
     if doc.is_null(root) { return out }
-    if !(doc.kind(root) is .Map) { fail Fault { line: first_line + breaks_before(text, first_content(text)), text: "expected keys with values, such as `title: First steps`" } }
+    if !(doc.kind(root) is .Map) { fail Fault { line: first_line + breaks_before(text, first_content(text)), text: "expected keys with values, such as `title: First steps`. For a horizontal line at the start of a page, write `***`" } }
     let left = MAX_VALUES
     let places = key_places(text)
     let at = Reader { at: 0, line: first_line }

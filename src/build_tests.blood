@@ -488,3 +488,19 @@ test "a theme that cannot be used says why" {
         }
     }
 }
+
+test "a draft behind an empty line, or in a form that is not read, is not published" {
+    for (text, is_read) in [
+        ("\n---\ndraft: true\n---\nsecret\n", true), ("\u{FEFF}\n +++\ndraft = true\n+++\nsecret\n", true), ("---\rdraft: true\r---\rsecret\r", true),
+        ("{\n\"draft\": true\n}\nsecret\n", false), ("----\ndraft: true\n----\nsecret\n", false), ("draft: true\n---\nsecret\n", false),
+    ] {
+        for file in ["a.md", "s/_index.md", "t/index.md"] {
+            provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+                put([("/s/index.md", "# H"), ("/s/$file", text.clone())])?
+                let r = ran(["build", "/s", "--strict"])?
+                if is_read { assert r.code == 0 && r.out.contains("left out 1 draft") && !all_of("/s/public")?.contains("secret") }
+                else { assert r.code == 1 && r.errors.starts_with("$file:") && r.errors.contains(": error: ") && !std.sys.Fs.exists("/s/public")? }
+            }
+        }
+    }
+}
