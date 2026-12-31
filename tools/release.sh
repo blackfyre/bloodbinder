@@ -19,7 +19,8 @@ case "${1:-}" in
   --again)
     [ -f "$out/$name" ] || { echo "error: out/release/$name: expected the released program; run tools/release.sh first" >&2; exit 2; }
     export BLOODBINDER_CACHE_VOLUME="bloodbinder-again-$$"
-    trap 'podman volume rm "$BLOODBINDER_CACHE_VOLUME" > /dev/null 2>&1 || :; rm -rf "$root/out/again"' EXIT
+    trap 'podman volume rm "$BLOODBINDER_CACHE_VOLUME" > /dev/null 2>&1 || :; [ -L "$root/out" ] || rm -rf "$root/out/again"' EXIT
+    [ ! -L "$root/out" ] || { echo "error: out: expected a folder, not a link" >&2; exit 1; }
     mkdir -p "$root/out/again"
     for turn in 1 2; do
       build "out/again/$turn"

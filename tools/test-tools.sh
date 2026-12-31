@@ -111,10 +111,15 @@ expect() {
   expect 'release notices a part that is not on the list' 1 "contains 'musl', which is not on the list" tried
   files; sed -i '/"versionInfo"/s/0\.0\.28/0.0.27/' "$program.spdx.json"
   expect 'release notices a part with another version' 1 'is not what tools/parts.pl makes' tried
-  files; mkdir "$copy/image"; tar -xf "$program-image.tar" -C "$copy/image"; chmod u+w "$copy/image"/*.tar
-  for layer in "$copy/image"/*.tar; do tar -rf "$layer" -C "$copy" README.md; done
-  tar -cf "$program-image.tar" -C "$copy/image" .
+  image="$work/image"; mkdir "$image"
+  files; tar -xf "$program-image.tar" -C "$image"; chmod u+w "$image"/*.tar
+  for layer in "$image"/*.tar; do tar -rf "$layer" -C "$copy" README.md; done
+  (cd "$image" && tar -cf "$program-image.tar" -- *)
   expect 'release notices another file in the image' 1 'FAIL  container image: expected the released program and nothing else' tried
+  files; sed -i 's,"localhost/bloodbinder:[^"]*",&\,"localhost/other:1",' "$image/manifest.json"; (cd "$image" && tar -cf "$program-image.tar" -- *)
+  expect 'release does not load an image with another name' 1 'FAIL  container image: expected one image with the name' tried
+  files; mv "$program" "$work/program"; ln -s "$work/program" "$program"
+  expect 'release does not read through a link' 1 'expected a file and not a link' env BLOODBINDER_ROOT="$copy" "$root/tools/check-release.sh" "$copy/changed"
   files; sed -i.before 's/^\( *version: *\)"[^"]*"/\1"9.9.9"/' "$copy/package.blood"
   expect 'release notices a program with another version' 1 "expected 'bloodbinder 9.9.9' as in package.blood" tried
   mv "$copy/package.blood.before" "$copy/package.blood"
@@ -187,6 +192,6 @@ wait
 cat "$work"/[1-8].out
 count=$(cat "$work"/[1-8].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=84
+expected=86
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]

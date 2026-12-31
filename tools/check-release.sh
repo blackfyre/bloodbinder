@@ -1,12 +1,11 @@
 #!/bin/sh
 # Checks the finished files of a release, and builds none of them: tools/check-release.sh [FOLDER], by default out/release.
 # The program runs in Debian 13 and Alpine images to which nothing was added, and in its own image, without a network. The list of parts is compared
-# with the program. Needs Podman; if Docker is there too, the image is also tried with Docker.
+# with the program. `--images` only fetches the images that are needed. Needs Podman; if Docker is there too, the image is also tried with Docker.
 # shellcheck disable=SC2329 # some functions are called by name
 set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 root=${BLOODBINDER_ROOT:-$here}
-files=$(CDPATH='' cd -- "${1:-$root/out/release}" && pwd)
 name=bloodbinder-linux-x86_64
 
 # The commands that are tried. `build` is prepared below and comes with task 6.4: add it here, and nothing else has to change.
@@ -16,6 +15,11 @@ debian=$(sed -n 's/^FROM \(docker.io[^ ]*debian:trixie-slim@[^ ]*\).*/\1/p' "$he
 alpine=docker.io/library/alpine:3.25.1@sha256:4982316723c1242097cdb63f1362899011d8f95168da8a619a774453b7d9e1c1
 [ -n "$debian" ] || { echo "error: container/Containerfile: expected FROM with debian:trixie-slim and its digest"; exit 1; }
 
+# Otherwise Podman's messages about the download would be among those of the program.
+for image in "$debian" "$alpine"; do podman image exists "$image" || podman pull --quiet "$image" > /dev/null; done
+[ "${1:-}" != --images ] || exit 0
+
+given=$(CDPATH='' cd -- "${1:-$root/out/release}" && pwd)
 mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder"
 # Two checks at the same time would load and remove the same image; tools/release.sh takes this lock too.
 exec 9> "${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder/release.lock"
@@ -38,8 +42,13 @@ failed=0
 ok() { echo "ok    $1"; }
 bad() { echo "FAIL  $1"; [ ! -f "$work/log" ] || sed 's/^/      /' "$work/log"; failed=1; }
 
-# Otherwise Podman's messages about the download would be among those of the program.
-for image in "$debian" "$alpine"; do podman image exists "$image" || podman pull --quiet "$image" > /dev/null; done
+# From here on only these copies are used: a container that runs in the project's folder can change the files there. For the same reason no link is
+# followed: it could lead to any file of the user.
+files="$work/files" && mkdir "$files"
+for file in "$name" "$name-image.tar" "$name.spdx.json" SHA256SUMS; do
+  if [ -L "$given/$file" ] || [ ! -f "$given/$file" ]; then echo "error: $given/$file: expected a file and not a link"; exit 1; fi
+  cp "$given/$file" "$files"
+done
 
 version=$(sed -n 's/^ *version: *"\([^"]*\)".*/\1/p' "$root/package.blood")
 
@@ -108,21 +117,34 @@ rm -rf "$inside"
 try 'Debian 13' in_image "$debian"
 try 'Alpine' in_image "$alpine"
 
-# The image holds the released program, and at most the empty folder for the site: some versions of Podman make it already here.
-mkdir "$work/image" "$work/inside"
-tar -xf "$files/$name-image.tar" -C "$work/image"
-reference=$(sed -n 's/.*"RepoTags":\["\([^"]*\)"\].*/\1/p' "$work/image/manifest.json")
-number=$(sed -n 's/.*"Config":"\([0-9a-f]*\)\.json".*/\1/p' "$work/image/manifest.json")
-for layer in $(sed -n 's/.*"Layers":\[\([^]]*\)\].*/\1/p' "$work/image/manifest.json" | tr -d '"' | tr ',' ' '); do
-  tar -tf "$work/image/$layer"
-  tar -xf "$work/image/$layer" -C "$work/inside"
-done > "$work/list"
+# The image holds the released program, and at most the empty folder for the site: some versions of Podman make it already here. Nothing is unpacked
+# here, and only an archive of one image with our name is loaded: another one could replace images of the user.
+archive="$files/$name-image.tar"
+tar -xOf "$archive" manifest.json > "$work/manifest" 2> "$work/log" || :
+layer='"[0-9a-f]{64}\.tar"'
+if [ "$(wc -l < "$work/manifest")" -le 1 ] && grep -qxE "\[\{\"Config\":\"[0-9a-f]{64}\.json\",\"RepoTags\":\[\"[A-Za-z0-9./:_-]+\"\],\"Layers\":\[$layer(,$layer)*\]\}\]" "$work/manifest"; then
+  reference=$(sed -n 's/.*"RepoTags":\["\([^"]*\)"\].*/\1/p' "$work/manifest")
+  number=$(sed -n 's/.*"Config":"\([0-9a-f]*\)\.json".*/\1/p' "$work/manifest")
+fi
+tools='podman docker'
+if [ "${reference:-}" != "localhost/bloodbinder:$version" ] || tar -tf "$archive" | grep -qE '^(\./)?(index\.json|oci-layout)$'; then
+  cat "$work/manifest" >> "$work/log"
+  bad "container image: expected one image with the name localhost/bloodbinder:$version"
+  tools=''
+fi
+: > "$work/list"; : > "$work/inside"
+# shellcheck disable=SC2013 # one word per layer
+for layer in $(grep -oE '[0-9a-f]{64}\.tar' "$work/manifest"); do
+  tar -xOf "$archive" "$layer" > "$work/layer"
+  tar -tf "$work/layer" >> "$work/list"
+  tar -xOf "$work/layer" bloodbinder >> "$work/inside" 2> /dev/null || :
+done
 cp "$work/list" "$work/log"
-if [ "$(grep -vx 'site/' "$work/list")" = bloodbinder ] && cmp "$files/$name" "$work/inside/bloodbinder" >> "$work/log" 2>&1; then
+if [ "$(grep -vx 'site/' "$work/list")" = bloodbinder ] && cmp "$files/$name" "$work/inside" >> "$work/log" 2>&1; then
   ok 'container image: the released program and nothing else'
 else bad 'container image: expected the released program and nothing else'; fi
 
-for tool in podman docker; do
+for tool in $tools; do
   if [ "$tool" = docker ] && { ! command -v docker > /dev/null || ! docker info > /dev/null 2>&1 || docker --version | grep -qi podman; }; then
     echo '--    container image with docker: not tried, Docker is not here'
     continue
