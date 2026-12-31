@@ -142,6 +142,8 @@ expression. It does not know attributes that a library in the browser runs as co
 
 **Pages are references.** Pages lead to their parents, children and the site, so they cannot be values inside values. The data of the site and of
 each page is there once, and a value says which one it means. Nothing that belongs to the whole site is copied for a page.
+A question about a value, such as the length of a list, looks at it in its place. Only what a template keeps is copied: a value for `set` or `with`,
+and the turns of a loop.
 
 **The content comes in two steps.** Every code block is written by `code.html` first; then each page gets its finished content, and the page
 templates run. A template for code therefore cannot use the content of a page.
