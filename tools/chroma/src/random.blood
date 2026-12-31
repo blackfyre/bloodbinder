@@ -94,14 +94,24 @@ fn wrong(result: highlight.Highlighted, text: str) -> Option<str> {
 struct Batch { language: str, own: Vec<str>, seed: u64, rounds: u64 }
 struct Tried { bad: str, warned: Vec<str> }
 
+/// A language that shows more than one text in 20 as plain text has a faulty grammar, or a limit is too low. Plain text would pass every other test.
+const PLAIN_ONE_IN: u64 = 20
+
 fn try_batch(lib: highlight.Library, b: Batch) -> Tried {
     let warned: Vec<str> = []
+    let plain: u64 = 0
     for i in 0..b.rounds {
         let r = std.rand.seeded(std.rand.splitmix_word(b.seed, i))
         let text = random_text(mut r, b.own)
         let result = lib.highlight(b.language, text)
         if wrong(result, text) is .Some(why) { return Tried { bad: "${b.language}, text ${i + 1}: $why\n  the text: ${std.json.encode(text)}", warned } }
-        if result.warning is .Some(w) { warned.push("${w.message()}") }
+        if result.warning is .Some(w) {
+            warned.push(w.message())
+            if w.trouble != .Idle && w.trouble != .Language { plain += 1 }
+        }
+    }
+    if plain > 5 && plain * PLAIN_ONE_IN > b.rounds {
+        return Tried { bad: "${b.language}: $plain of ${b.rounds} texts are plain text, expected at most one in $PLAIN_ONE_IN; the last warning: ${warned[warned.len() - 1]}", warned }
     }
     Tried { bad: "", warned }
 }

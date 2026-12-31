@@ -59,12 +59,14 @@ expect() {
   mistake chroma 'expected the table above' "sed -i 's/ n -= 1/ n = 0/' packages/highlight/src/engine.blood"
   mistake chroma 'expected this line with the languages to ship' "sed -i 's/^1C Enterprise, //' packages/grammars/README.md"
   mistake chroma 'http.short:1: Chroma has NameTag' "sed -i 's/NameFunction/NameTag/' packages/grammars/tests/http.short.expected"
-  mistake chroma 'HTTPX: expected at least one test file' "sed -i 's/alias>http</alias>httpx</; s/>HTTP</>HTTPX</' packages/grammars/own/http.xml && sed -i 's/\tHTTP\t/\tHTTPX\t/' packages/grammars/origins.tsv"
+  mistake chroma 'XML: expected at least one test file' "rm packages/grammars/tests/xml.*"
+  mistake chroma 'tests/htlm.page: expected a name' "for f in actual expected; do mv packages/grammars/tests/html.page.\$f packages/grammars/tests/htlm.page.\$f; done"
   mistake chroma 'expected the unchanged file' "sed -i 's/Keyword/Name/' packages/grammars/chroma/go.xml"
 } > "$work/3.out" &
 {
   # A rule that takes text and gives no token for it, and an engine that ends lines in other places.
   mistake random 'does not keep the text' "perl -0pi -e 's/(<rule pattern=\"\\\\n\">)\\s*<token type=\"Text\"\\/>/\\1/g' packages/grammars/own/http.xml"
+  mistake random 'texts are plain text' "sed -i 's/STEPS_PER_BLOCK: u64 = [0-9_]*/STEPS_PER_BLOCK: u64 = 5/; s/STEPS_PER_BYTE: u64 = [0-9_]*/STEPS_PER_BYTE: u64 = 0/' packages/highlight/src/*.blood"
   mistake random 'lines, got' "sed -i \"s/ || (bytes\\[i\\] == '.r' \&\& !half)//\" packages/highlight/src/highlight.blood"
   mistake example 'expected that its example prints' "sed -i 's/^Keyword /Text /' packages/highlight/README.md"
   mistake example 'expected that its example builds' "sed -i 's/pub fn Theme.css/priv fn Theme.css/' packages/highlight/src/theme.blood"

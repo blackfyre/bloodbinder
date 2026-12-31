@@ -26,6 +26,7 @@ pub fn Kind.class(k: Kind) -> str {
 
 /// The lines as HTML, for the inside of `<pre class="code"><code>`. Each line is a `<span class="line">` that holds its line break. In it, each
 /// token with a class is a `<span class="tok-CLASS">`. With tags removed and entities decoded, the result is the text.
+/// HTML has no way to write the character U+0000: it stays in the result, and a browser leaves it out.
 pub fn Highlighted.html(h: Highlighted) -> str {
     let out = ""
     for line in h.lines {
