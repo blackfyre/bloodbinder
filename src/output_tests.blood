@@ -1,0 +1,305 @@
+/// The scenarios of the specification `site-build` about the output folder: failed builds, foreign files and removed pages.
+namespace output
+
+priv fn put_file(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+/// The files of a site: address and text.
+priv fn site(files: [(str, str)]) -> Vec<File> {
+    let out: Vec<File> = []
+    for f in files { out.push(File { address: f.0.clone(), body: .Bytes(std.bytes.of_str(f.1)) }) }
+    out
+}
+
+/// Builds the source folder `/s` into `/s/public`.
+priv fn build(files: [(str, str)]) -> Report needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/s")?
+    write("/s", "/s/public", site(files), false)
+}
+
+/// Everything below `folder`, one line for each file, link and empty folder.
+priv fn tree(folder: str) -> str needs { std.sys.Fs } {
+    let out = ""
+    push_tree(folder, "", mut out)
+    out
+}
+
+priv fn push_tree(folder: str, path: str, mut out: str) needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list("$folder/$path") catch { std.sys.IoError { .. } => return }
+    entries.sort_by { (a: std.sys.DirEntry, b: std.sys.DirEntry) -> Ordering => a.name.cmp(b.name) }
+    if entries.is_empty() && !path.is_empty() { out.push("$path/\n") }
+    for e in entries {
+        let at = if path.is_empty() { e.name.clone() } else { "$path/${e.name}" }
+        match e.kind {
+            .Dir => push_tree(folder, at, mut out),
+            .Symlink => out.push("$at -> ${std.sys.Fs.read_link("$folder/$at") ?? "?"}\n"),
+            _ => out.push("$at: ${std.sys.Fs.read_text("$folder/$at") catch { std.sys.IoError { .. } | std.Malformed { .. } => "?" }}\n"),
+        }
+    }
+}
+
+priv fn told(report: Report) -> str {
+    let out = ""
+    for m in report.messages { out.push("${m.line_of_text()}\n") }
+    out
+}
+
+/// The list of own files of `/s/public`.
+priv const LIST: str = "/s/.bloodbinder/output-efa1f375d76194fa.json"
+
+priv const HOME: str = "/home/me"
+
+test "a site is written, changed and shortened" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        let r = build([("/", "home"), ("/guide/", "guide"), ("/guide/start/", "start"), ("/404.html", "no")])?
+        assert told(r) == "" && r.written == 4 && r.removed == 0 && r.unchanged == 0
+        assert tree("/s/public") == "404.html: no\nguide/index.html: guide\nguide/start/index.html: start\nindex.html: home\n"
+        let again = build([("/", "home"), ("/guide/", "guide"), ("/guide/start/", "start"), ("/404.html", "no")])?
+        assert told(again) == "" && again.written == 0 && again.unchanged == 4
+        // The page is deleted from the source, and its folder goes with it.
+        let less = build([("/", "home 2"), ("/guide/", "guide"), ("/404.html", "no")])?
+        assert told(less) == "" && less.written == 1 && less.removed == 1 && less.unchanged == 2
+        assert tree("/s/public") == "404.html: no\nguide/index.html: guide\nindex.html: home 2\n"
+        assert std.sys.Fs.list("/s/.bloodbinder")?.len() == 2
+        assert std.sys.Fs.exists(LIST)?
+    }
+}
+
+test "foreign files stay as they are and are named" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put_file("/s/public/CNAME", "example.org")?
+        put_file("/s/public/guide/notes.txt", "mine")?
+        put_file("/s/public/uploads/a/1.png", "1")?
+        put_file("/s/public/uploads/b/2.png", "2")?
+        std.sys.Fs.make_dir_all("/s/public/empty")?
+        let r = build([("/", "home"), ("/guide/", "guide")])?
+        let warnings = "public/CNAME: warning: no build of this source folder wrote this file, so it stays as it is\npublic/empty/: warning: no build of this source folder wrote anything in this folder, so it stays as it is\npublic/guide/notes.txt: warning: no build of this source folder wrote this file, so it stays as it is\npublic/uploads/: warning: no build of this source folder wrote anything in this folder, so it stays as it is\n"
+        assert told(r) == warnings && r.written == 2
+        // The page that shares a folder with a foreign file is removed, and the folder stays.
+        let less = build([("/", "home")])?
+        assert less.removed == 1 && less.messages.len() == 4
+        assert tree("/s/public") == "CNAME: example.org\nempty/\nguide/notes.txt: mine\nindex.html: home\nuploads/a/1.png: 1\nuploads/b/2.png: 2\n"
+    }
+}
+
+test "a foreign file at the place of a page stops the build before it changes anything" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        let _ = build([("/", "home"), ("/old/", "old")])?
+        put_file("/s/public/guide/index.html", "by hand")?
+        let r = build([("/", "home 2"), ("/guide/", "guide")])?
+        assert told(r) == "public/guide/index.html: error: no build of this source folder wrote this, and this build needs its place, so nothing was written. Move or delete it, or choose another output folder\n"
+        assert tree("/s/public") == "guide/index.html: by hand\nindex.html: home\nold/index.html: old\n"
+        // With the content that the page would get, the file does no harm. It is still not ours: when the page goes, it stays.
+        let same = build([("/", "home 2"), ("/guide/", "by hand")])?
+        assert same.messages.len() == 1 && same.messages[0].level is .Warning && same.unchanged == 1
+        let _ = build([("/", "home 2")])?
+        assert tree("/s/public") == "guide/index.html: by hand\nindex.html: home 2\n"
+    }
+}
+
+test "a foreign folder at the place of a page" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        let _ = build([("/", "home")])?
+        put_file("/s/public/map.png/thesis.txt", "thesis")?
+        let r = build([("/", "home 2"), ("/map.png", "map")])?
+        assert r.messages.len() == 1 && r.messages[0].level is .Error && r.messages[0].file == "public/map.png/"
+        assert tree("/s/public") == "index.html: home\nmap.png/thesis.txt: thesis\n"
+    }
+}
+
+test "in strict mode, a foreign file stops the build" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        let _ = build([("/", "home")])?
+        put_file("/s/public/CNAME", "x")?
+        let r = write("/s", "/s/public", site([("/", "home 2")]), true)
+        assert r.messages.len() == 1 && r.written == 0
+        assert tree("/s/public") == "CNAME: x\nindex.html: home\n"
+    }
+}
+
+test "our file that somebody changed is theirs" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        let _ = build([("/", "home"), ("/a/", "a"), ("/b/", "b")])?
+        put_file("/s/public/a/index.html", "a, by hand")?
+        put_file("/s/public/b/index.html", "b, by hand")?
+        // A page that did not change is compared too.
+        let r = build([("/", "home 2"), ("/a/", "a"), ("/b/", "b")])?
+        assert r.messages.len() == 2 && r.messages[0].text.starts_with("this was changed after the build that wrote it, and this build needs its place")
+        assert std.sys.Fs.read_text("/s/public/index.html")? == "home"
+        std.sys.Fs.remove("/s/public/a/index.html")?
+        // `a` was deleted by its author, `b` is no page any more.
+        let next = build([("/", "home 2"), ("/a/", "a")])?
+        assert told(next) == "public/b/index.html: warning: this file was changed after the build that wrote it, so it stays as it is\n"
+        assert tree("/s/public") == "a/index.html: a\nb/index.html: b, by hand\nindex.html: home 2\n"
+    }
+}
+
+test "a page takes the place of a folder of pages, and the other way round" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        let _ = build([("/", "home"), ("/a/b/c.txt", "c"), ("/a/d.txt", "d")])?
+        assert told(build([("/", "home"), ("/a", "file")])?) == ""
+        assert tree("/s/public") == "a: file\nindex.html: home\n"
+        assert told(build([("/", "home"), ("/a/b/c.txt", "c")])?) == ""
+        assert tree("/s/public") == "a/b/c.txt: c\nindex.html: home\n"
+        // Not when a foreign file is in the folder, or the foreign file is where a folder has to be.
+        put_file("/s/public/a/b/mine.txt", "mine")?
+        let r = build([("/", "home"), ("/a", "file")])?
+        assert r.messages[0].file == "public/a/b/mine.txt" && r.messages[0].text.contains("needs its place for public/a,")
+        put_file("/s/public/x", "mine")?
+        let q = build([("/", "home"), ("/a/b/c.txt", "c"), ("/x/", "page")])?
+        assert q.messages[0].file == "public/x" && q.messages[0].text.contains("needs its place for public/x/index.html,")
+        assert tree("/s/public") == "a/b/c.txt: c\na/b/mine.txt: mine\nindex.html: home\nx: mine\n"
+    }
+}
+
+test "folders that are refused as output" {
+    let cases = [("/", "is the root of the file system"), ("/s", "is the source folder itself"), ("/s/", "is the source folder itself"), ("/s/public/..", "is the source folder itself"),
+        ("/data", "holds the source folder"), ("/s/.bloodbinder", "is where Bloodbinder keeps its notes"), ("/s/.bloodbinder/x", "is where Bloodbinder keeps its notes"),
+        ("/home/me", "is your home folder or holds it"), ("/home", "is your home folder or holds it"), ("/to-home", "is your home folder or holds it"), ("/s/file.txt", "is not a folder"),
+        ("", "no output folder is named"), ("/none/../x", "cannot be used")]
+    for case in cases {
+        provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+            std.sys.Env.TestControl.set("HOME", HOME)
+            put_file("/s/file.txt", "x")?
+            put_file("/s/public/x", "x")?
+            put_file("/data/s/a.md", "")?
+            put_file("/home/me/thesis.txt", "x")?
+            std.sys.Fs.symlink("/home/me", "/to-home")?
+            let before = "${tree("/s")}${tree("/home")}${tree("/data")}"
+            let r = write(if case.0 == "/data" { "/data/s" } else { "/s" }, case.0, site([("/", "home")]), false)
+            assert r.messages.len() == 1 && r.messages[0].level is .Error && r.messages[0].text.contains(case.1)
+            assert "${tree("/s")}${tree("/home")}${tree("/data")}" == before
+        }
+    }
+}
+
+test "no files, and addresses that lead out of the output folder" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        let _ = build([("/", "home")])?
+        assert build([])?.messages[0].text.starts_with("there is no file to write")
+        let long = "/${std.text.repeat("x", 256)}/"
+        for address in ["/../x", "/a/../../x", "x", "", "//x/", "/a//b", "/./a", "/.bloodbinder-1-2/x", "/a\0", long] {
+            let r = build([("/", "home 2"), (address.clone(), "x")])?
+            assert r.messages.len() == 1 && r.messages[0].text.contains("cannot be a file in the output folder")
+        }
+        assert build([("/a", "1"), ("/a", "2")])?.messages[0].text.starts_with("two files have the address /a")
+        assert build([("/a/b", "1"), ("/a", "2")])?.messages[0].text.starts_with("a is a file, and a/b needs a folder")
+        assert tree("/s/public") == "index.html: home\n"
+    }
+}
+
+test "links in the output folder are never followed" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put_file("/docs/index.html", "a")?
+        put_file("/docs/thesis.txt", "thesis")?
+        let _ = build([("/", "home"), ("/a/", "a"), ("/b/", "b")])?
+        // The folder of a page becomes a link to a folder that holds a file with the same name and even the same content.
+        std.sys.Fs.remove_tree("/s/public/a")?
+        std.sys.Fs.symlink("/docs", "/s/public/a")?
+        let r = build([("/", "home"), ("/a/", "a 2"), ("/b/", "b")])?
+        assert r.messages[0].level is .Error && r.messages[0].file == "public/a"
+        let less = build([("/", "home"), ("/b/", "b")])?
+        assert told(less) == "public/a: warning: no build of this source folder wrote this file, so it stays as it is\n"
+        // The page itself becomes a link.
+        std.sys.Fs.remove("/s/public/b/index.html")?
+        std.sys.Fs.symlink("/docs/thesis.txt", "/s/public/b/index.html")?
+        let q = build([("/", "home"), ("/b/", "b 2")])?
+        assert q.messages[0].level is .Error && q.messages[0].file == "public/b/index.html"
+        let _ = build([("/", "home")])?
+        assert tree("/s/public") == "a -> /docs\nb/index.html -> /docs/thesis.txt\nindex.html: home\n"
+        assert tree("/docs") == "index.html: a\nthesis.txt: thesis\n"
+    }
+}
+
+test "the output folder is a link" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        std.sys.Fs.make_dir_all("/srv/site")?
+        std.sys.Fs.make_dir_all("/s")?
+        std.sys.Fs.symlink("/srv/site", "/s/public")?
+        put_file("/srv/site/old.txt", "x")?
+        assert told(build([("/", "home")])?) == "/srv/site/old.txt: warning: no build of this source folder wrote this file, so it stays as it is\n"
+        assert tree("/srv/site") == "index.html: home\nold.txt: x\n" && tree("/s/public/").contains("home")
+        // The link is changed to lead to another folder, whose files are not ours.
+        put_file("/other/index.html", "other")?
+        std.sys.Fs.remove("/s/public")?
+        std.sys.Fs.symlink("/other", "/s/public")?
+        assert build([("/", "home 2")])?.messages[0].level is .Error
+        assert tree("/other") == "index.html: other\n"
+    }
+}
+
+test "without a list nothing is ours, and a list that cannot be trusted stops the build" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        let _ = build([("/", "home"), ("/a/", "a")])?
+        put_file("/s/thesis.txt", "a")?
+        let good = std.sys.Fs.read_text(LIST)?
+        std.sys.Fs.remove(LIST)?
+        let r = build([("/", "home 2")])?
+        assert r.messages.len() == 1 && r.messages[0].file == "public/index.html" && r.messages[0].level is .Error
+        for bad in ["", "{", "[]", good[0..good.len() / 2].clone(), good.replace("\"a/index.html\"", "\"../thesis.txt\""), good.replace("\"a/index.html\"", "\"/s/thesis.txt\""),
+            good.replace("\"a/index.html\"", "\"a/../../thesis.txt\""), good.replace("\"a/index.html\"", "\"\""), good.replace("\"stage\":\"\"", "\"stage\":\"a\""),
+            good.replace("\"stage\":\"\"", "\"stage\":\".bloodbinder-1/../a\""), good.replace("\"format\":1", "\"format\":2"), good.replace("\"output\":\"public\"", "\"output\":\"www\""),
+            good.replace("\"hashes\":[\"", "\"hashes\":[\"X")] {
+            assert bad != good
+            put_file(LIST, bad)?
+            let q = build([("/", "home 2")])?
+            assert q.messages.len() == 1 && q.messages[0].level is .Error && q.messages[0].file == LIST[3..].clone() && q.messages[0].text.contains("Nothing was changed")
+            assert tree("/s/public") == "a/index.html: a\nindex.html: home\n" && std.sys.Fs.read_text("/s/thesis.txt")? == "a"
+        }
+        // The list as a link to somebody's file.
+        std.sys.Fs.remove(LIST)?
+        std.sys.Fs.symlink("/s/thesis.txt", LIST)?
+        assert build([("/", "home 2")])?.messages[0].text.starts_with("this list of written files cannot be read")
+        std.sys.Fs.remove(LIST)?
+        put_file(LIST, good)?
+        assert told(build([("/", "home 2")])?) == ""
+        assert tree("/s/public") == "index.html: home 2\n" && std.sys.Fs.read_text("/s/thesis.txt")? == "a"
+    }
+}
+
+test "the source folder is moved with its output, and has a second output" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        let _ = build([("/", "home"), ("/a/", "a")])?
+        assert told(write("/s", "/www", site([("/", "home"), ("/a/", "a")]), false)) == ""
+        std.sys.Fs.rename("/s", "/t")?
+        let r = write("/t", "/t/public", site([("/", "home")]), true)
+        assert told(r) == "" && r.removed == 1 && r.unchanged == 1
+        assert tree("/www") == "a/index.html: a\nindex.html: home\n"
+        // Another source folder does not touch what the first one wrote.
+        std.sys.Fs.make_dir_all("/u")?
+        let other = write("/u", "/www", site([("/", "other")]), false)
+        assert other.messages.len() == 1 && other.messages[0].level is .Error
+        assert tree("/www") == "a/index.html: a\nindex.html: home\n"
+    }
+}
+
+test "files are copied, and only from the source folder" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put_file("/s/trip/Map.png", "\0map")?
+        put_file("/secret", "key")?
+        let copy = [File { address: "/trip/Map.png", body: .Copy("trip/Map.png") }]
+        assert write("/s", "/s/public", copy, false).written == 1
+        assert std.sys.Fs.read_text("/s/public/trip/Map.png")? == "\0map"
+        assert write("/s", "/s/public", copy, false).unchanged == 1
+        std.sys.Fs.remove("/s/trip/Map.png")?
+        std.sys.Fs.symlink("/secret", "/s/trip/Map.png")?
+        let r = write("/s", "/s/public", copy, false)
+        assert r.messages.len() == 1 && r.messages[0].file == "trip/Map.png" && r.messages[0].text.contains("leads outside the source folder")
+        assert std.sys.Fs.read_text("/s/public/trip/Map.png")? == "\0map"
+    }
+}
+
+test "two builds at the same time" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        let _ = build([("/", "home")])?
+        let fd = std.sys.Fs.open("/s/.bloodbinder/lock", .ReadWrite)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.lock(fd, .Exclusive)?
+        assert told(build([("/", "home 2")])?) == "error: another build of this source folder is running, so this one changed nothing; expected one build at a time\n"
+        assert tree("/s/public") == "index.html: home\n"
+        std.sys.Fs.lock(fd, .Unlock)?
+        assert build([("/", "home 2")])?.written == 1
+    }
+}

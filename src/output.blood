@@ -1,0 +1,89 @@
+/// Writes a finished site into the output folder. The rules are in the specification `site-build`.
+///
+/// A file in the output folder counts as ours only when an earlier build recorded its path and the hash of its content. Everything else belongs to
+/// somebody else: it is never overwritten, moved or removed.
+///
+/// A build prepares all new files in a folder of its own inside the output folder, the stage, and moves each into its place afterwards. The list of own
+/// files is saved before each of these steps with every content that a file may have after an interruption, so the next build recognises what it finds.
+namespace output
+
+/// `address` is an address of the site, such as `/guide/` or `/map.png`.
+pub struct File { pub address: str, pub body: Body }
+
+pub enum Body {
+    Bytes { bytes: Vec<u8> },
+    /// A copy of this file, whose path is relative to the source folder.
+    Copy { file: str },
+}
+
+/// What was done. When a message is an error, the output is not the result of this build, and the message says what that means for the folder.
+pub struct Report { pub written: u64 = 0, pub removed: u64 = 0, pub unchanged: u64 = 0, pub messages: Vec<bloodbinder.Message> = [] }
+
+/// Why the work stops. `file` is as a message shows it.
+priv struct Fault { priv file: str, priv text: str }
+
+/// Makes the folder `to` hold `files`, which are all files of the site. `folder` is the source folder. With `strict`, a warning about the output folder
+/// stops the build before it changes anything, as an error does.
+pub fn write(folder: str, to: str, files: [File], strict: bool) -> Report needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+    let report = Report { }
+    try { write_all(folder, to, files, strict, mut report)? } catch {
+        Fault { file, text } => report.messages.push(bloodbinder.Message { level: .Error, file, line: 0, text }),
+    }
+    bloodbinder.sort_messages(mut report.messages)
+    report
+}
+
+priv fn write_all(folder: str, to: str, files: [File], strict: bool, mut report: Report) needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } fails { Fault } {
+    // Without this, a mistake of the caller would remove a whole site.
+    if files.is_empty() { fail Fault { file: "", text: "there is no file to write; expected at least one page" } }
+    let place = find_place(folder, to)?
+    let wanted = paths_of(files)?
+    let lock = lock_list(place)?
+    // Closing the file gives the lock back, also when the program ends in another way.
+    defer std.sys.Fs.close_quiet(move lock)
+    let list = read_list(place)?
+    let plan = make_plan(place, files, wanted, list, mut report)?
+    if bloodbinder.has_errors(report.messages) || (strict && !report.messages.is_empty()) { return }
+    carry_out(place, files, plan, list, mut report)?
+}
+
+/// The path in the output folder of each file, in the same order.
+priv fn paths_of(files: [File]) -> Vec<str> fails { Fault } {
+    let paths: Vec<str> = []
+    let taken: Set<str> = Set.new<str>()
+    for f in files {
+        let path = if f.address.starts_with("/") { pages.output_path(f.address) } else { "" }
+        if !is_safe(path) || path.starts_with(STAGE) {
+            fail Fault { file: "", text: "the address ${bloodbinder.shown(f.address)} cannot be a file in the output folder; expected names of at most $MAX_NAME bytes between slashes" }
+        }
+        if !taken.insert(path.clone()) { fail Fault { file: "", text: "two files have the address ${bloodbinder.shown(f.address)}; expected one" } }
+        paths.push(path)
+    }
+    for path in paths {
+        for holder in holders(path) {
+            if taken.contains(holder) { fail Fault { file: "", text: "${bloodbinder.shown(holder)} is a file, and ${bloodbinder.shown(path)} needs a folder of that name; expected different names" } }
+        }
+    }
+    paths
+}
+
+/// What most systems accept as the name of a file.
+priv const MAX_NAME: u64 = 255
+
+/// Whether `path` leads to a place below the folder that it is relative to.
+priv fn is_safe(path: str) -> bool {
+    for part in path.split("/") {
+        if part.is_empty() || part == "." || part == ".." || part.len() > MAX_NAME { return false }
+        for b in std.bytes.of_str(part) { if b == 0 { return false } }
+    }
+    true
+}
+
+/// The folders that hold `path`, from the outermost: `a` and `a/b` for `a/b/c`.
+priv fn holders(path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..path.len() { if path.byte(i) == '/' { out.push(path[0..i].clone()) } }
+    out
+}
+
+priv fn holder_of(path: str) -> str { std.path.parent(path) ?? "" }

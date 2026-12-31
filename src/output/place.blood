@@ -1,0 +1,95 @@
+/// Where a site is written, and the folders that are refused.
+namespace output
+
+/// Holds the lists of own files, in the source folder.
+priv const NOTES: str = ".bloodbinder"
+
+/// `source` and `root` are the source folder and the output folder, absolute and without links. `key` names the output folder in the list: relative to the
+/// source folder when it is inside, so that both can be moved together. `guarded` are the source folder and the home folder.
+priv struct Place { priv source: str, priv root: str, priv key: str, priv is_inside: bool, priv guarded: Vec<str> }
+
+priv fn find_place(folder: str, to: str) -> Place needs { std.sys.Fs, std.sys.Env } fails { Fault } {
+    let source = std.sys.Fs.resolve(folder) catch { std.sys.IoError { kind, .. } => fail refused(folder, "the source folder", kind) }
+    if to.is_empty() { fail Fault { file: "", text: "no output folder is named; expected its path" } }
+    let root = std.sys.Fs.resolve(to) catch { std.sys.IoError { kind, .. } => fail refused(to, "the output folder", kind) }
+    let name = "the output folder ${bloodbinder.shown(root)}"
+    let there = kind_at(root) catch { std.sys.IoError { kind, .. } => fail refused(root, "the output folder", kind) }
+    if there is .Some(kind) {
+        if !(kind is .Dir) { fail Fault { file: "", text: "$name is not a folder; expected a folder or a name that is not taken" } }
+    }
+    if root == "/" { fail Fault { file: "", text: "$name is the root of the file system; expected a folder for the site alone" } }
+    if is_same(root, source) { fail Fault { file: "", text: "$name is the source folder itself; expected another folder" } }
+    if is_held(source, root) { fail Fault { file: "", text: "$name holds the source folder; expected a folder for the site alone" } }
+    if is_held(root, "$source/$NOTES") { fail Fault { file: "", text: "$name is where Bloodbinder keeps its notes; expected another folder" } }
+    let guarded: Vec<str> = [source.clone()]
+    let home = std.sys.home_dir() ?? ""
+    if !home.is_empty() {
+        let real = std.sys.Fs.resolve(home) ?? home.clone()
+        if is_held(real, root) { fail Fault { file: "", text: "$name is your home folder or holds it; expected a folder for the site alone" } }
+        guarded.push(real)
+    }
+    let is_inside = is_below(root, source)
+    let key = if is_inside { std.path.relative(source, root) } else { root.clone() }
+    Place { source, root, key, is_inside, guarded }
+}
+
+priv fn refused(path: str, what: str, kind: std.sys.IoKind) -> Fault { Fault { file: "", text: "$what ${bloodbinder.shown(path)} cannot be used: ${kind.message()}" } }
+
+priv fn is_below(path: str, folder: str) -> bool { path == folder || folder == "/" || path.starts_with("$folder/") }
+
+/// Whether both paths lead to one folder, which two names can do: on a disk that does not tell capitals apart, or through a bind mount.
+priv fn is_same(a: str, b: str) -> bool needs { std.sys.Fs } {
+    if a == b { return true }
+    let one = std.sys.Fs.stat(a) catch { std.sys.IoError { .. } => return false }
+    let other = std.sys.Fs.stat(b) catch { std.sys.IoError { .. } => return false }
+    one.file_id() is .Some(x) && other.file_id() is .Some(y) && x == y
+}
+
+/// Whether `path` is `folder` or lies in it, also when the folder has a second name.
+priv fn is_held(path: str, folder: str) -> bool needs { std.sys.Fs } {
+    if is_below(path, folder) || is_same(path, folder) { return true }
+    for h in holders(path) { if is_same(if h.is_empty() { "/" } else { h.clone() }, folder) { return true } }
+    false
+}
+
+/// What stands at `path`, without following a link. Nothing when the place is free.
+priv fn kind_at(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } fails { std.sys.IoError } {
+    .Some((std.sys.Fs.stat(path) catch {
+        std.sys.IoError { kind: .NotFound, .. } | std.sys.IoError { kind: .NotDir, .. } => return .None,
+        e => fail e,
+    }).kind)
+}
+
+priv fn on_disk(p: Place, path: str) -> str { if path.is_empty() { p.root.clone() } else { "${p.root}/$path" } }
+
+/// A path in the output folder as a message shows it: relative to the source folder when it is inside.
+priv fn shown(p: Place, path: str) -> str { if p.is_inside { "${p.key}/$path" } else { on_disk(p, path) } }
+
+priv fn fault(p: Place, path: str, what: str, kind: std.sys.IoKind) -> Fault { Fault { file: shown(p, path), text: "$what: ${kind.message()}" } }
+
+/// The SHA-256 of a regular file, in hexadecimal digits. A link is not followed.
+priv fn hash_of(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { read_through(path, .None)? }
+
+/// Reads a regular file, writes what it reads to `copy` if there is one, and returns the hash.
+priv fn read_through(path: str, copy: Option<view std.os.Fd>) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let from = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close_quiet(move from)
+    if !(std.sys.Fs.stat_fd(from)?.kind is .File) { fail std.sys.io(.Invalid, path) }
+    let sum = std.crypto.Sha256.new()
+    let buffer = std.bytes.Bytes.new()
+    while std.sys.Fs.read_some(from, mut buffer)? > 0 {
+        sum.update(buffer.view_of())
+        if copy is .Some(to) { std.sys.Fs.write_all(to, buffer.view_of())? }
+        buffer.clear()
+    }
+    std.enc.hex_32(sum.finish())
+}
+
+/// The real path of a file of the source folder. Looked up each time, because a link can be changed while the build runs.
+priv fn source_file(place: Place, file: str) -> str needs { std.sys.Fs } fails { Fault } {
+    let real = std.sys.Fs.resolve(std.path.join(place.source, file)) catch {
+        std.sys.IoError { kind, .. } => fail Fault { file: file.clone(), text: "this file cannot be read: ${kind.message()}" },
+    }
+    if !is_below(real, place.source) { fail Fault { file: file.clone(), text: "this link leads outside the source folder, to ${bloodbinder.shown(real)}; expected a target inside it" } }
+    real
+}
