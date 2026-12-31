@@ -1,0 +1,262 @@
+# Design
+
+## Context
+
+See `proposal.md` for the reasons. Facts that shape the design, all measured or read on 30 and 31 December 2026:
+
+- **Blood is pre-alpha.** Its README promises no compatibility before 1.0 and names known gaps in the ownership checker. Ten
+  releases appeared between 22 and 30 December. A site generator written for 0.0.25 is refused by 0.0.28, three days later
+  (`docs/existing-work.md`).
+- **The trials in `spikes/` work** with Blood 0.0.28, with one exception that this change does not need: lossy WebP.
+- **Blood's `syntax` package** has a fixed set of languages. **Its `md` package** has no footnotes and no attributes.
+- **Chroma's grammars** are data: 320 XML files, 729 test files with expected tokens. 10,177 of 10,219 patterns compile with
+  Blood's `regex`. Whether they give the same tokens is not known.
+- **Blood documents no way to embed a file.** A test compiled all 320 grammars as text constants: 2.3 MB of data, 0.8 s to
+  build, 2.4 MB of program.
+- **A static program works.** The highlighting trial, linked with musl for generic x86-64, ran in a bare Debian image. Linked
+  normally in our container, the program needs glibc 2.34 or newer.
+
+Words used below: a *grammar* describes a language for highlighting; a *token* is a piece of text with a class; a *theme* gives
+classes their colours; a *template* turns data into HTML; an *extension* is code by somebody else that runs during a build.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- A data model for sites, pages and code blocks that phase 2 can offer to extensions without changing it.
+- Few places that know Blood's packages, so that a new Blood release touches few files.
+- Every promise about code blocks is a test that runs on each change.
+
+**Non-Goals:**
+
+- Running Hugo's templates or reading Hugo's configuration.
+- Speed records. A build is measured, and a slow build is a bug, but no target is set before there is a real site to measure.
+- macOS and Windows programs. Blood supports macOS on Apple Silicon; we have not tried it.
+
+## Structure
+
+```mermaid
+flowchart LR
+  folder[(Source folder)] --> content[content: files, front matter, addresses]
+  content --> markdown[markdown: parse, attributes, footnotes, links]
+  markdown --> pages[pages: site, page and code block as data]
+  markdown --> hl[[packages/highlight]]
+  hl --> pages
+  pages --> template[template: interpreter]
+  look[(built-in templates, grammars, theme)] --> template
+  look --> hl
+  template --> output[output: compare, write, remove]
+  output --> public[(Output folder)]
+```
+
+- `content` reads the source folder and hands pages to `markdown`.
+- `markdown` sends each code block to `packages/highlight`; both give their results to `pages`.
+- `template` turns `pages` into HTML, with the built-in templates or the site's own.
+- The built-in files supply templates to `template`, and grammars and the theme to `packages/highlight`.
+- `output` alone writes files. A missing arrow means that the part does not use the other one: the highlighter knows nothing of
+  sites, and templates cannot read files.
+
+`content`, `markdown`, `pages`, `template` and `output` are modules in `src/`. Each Blood package is imported in one module only:
+`md` in `markdown`, `yaml` and `toml` in `content`, `regex` and `xml` in `packages/highlight`. A check enforces this list.
+
+## Decisions
+
+### 1. Highlighting: our own engine that reads Chroma's grammar format
+
+The engine is a state machine: in each state it tries rules in order; a rule has a regular expression, token classes, and may
+enter or leave a state or hand text to another grammar. The trial used such an engine with a small format of its own.
+
+We read **Chroma's XML format** in place of the trial's format. There are 320 examples of it, most of them with
+expected results, and authors get one format for many languages. We support the parts that the shipped grammars use: rules with patterns or word
+lists, groups, include, push and pop, combined states, and use of the same or another grammar.
+
+- *Blood's `syntax` package:* its languages are fixed in code, and eleven that the first site needs are missing.
+- *Tree-sitter:* Blood's package needs grammars converted into tables of its own, and it ships no converter. Languages that need extra C code are mostly unsupported.
+- *The trial's own format:* smaller, but every language would have to be written and tested by us. It is the way back if the first task fails.
+
+**This is the change's largest unknown, so it comes first.** Task group 2 runs Chroma's test files before anything else is built.
+A language that does not give the expected tokens is not shipped, or is written by us. If fewer than the 25 minimum languages can
+be reached by both ways together, the order of the roadmap no longer holds and the plan is discussed again.
+
+About 70 of the 320 grammars have no test file of their own, HTML among them; for those we ship, we write one. Some of Chroma's
+languages are partly Go code (HTTP, for example). The trial has own grammars for HTTP and Markdown to start from.
+
+Licence: Chroma is MIT, and its README says that many lexers were translated from Pygments (BSD). The program and the package
+carry both notices. Which grammars come from Pygments is recorded when they are taken over.
+
+### 2. The structure of a code block does not depend on the language
+
+The engine returns lines of tokens. The line structure is made from the source text before any grammar runs, so a missing or
+faulty grammar can change colours only. The renderer checks for each block that the joined tokens equal the source, and falls back
+to plain text with a warning if they do not. That check stays in release builds.
+
+Limits: 16 nested states of other grammars, a number of steps in proportion to the length of the block, and the budget that Blood's `regex`
+puts on each search. All give plain text and a warning. The simple search functions of `regex` answer "no match" when the budget is used
+up; only the `try_` variants report it. The engine must use those. The trial does not.
+
+### 3. The highlighter is a separate package in the same repository
+
+`packages/highlight` is a workspace member with its own `package.blood`, version, README and tests. Its interface is small: load
+a grammar from text, highlight a text into lines of tokens, read a theme from text, write CSS, write HTML.
+
+What it costs, tried with a small package on 31 December 2026:
+
+- **Works today:** a workspace member is used by the program beside it, and by another package through Git with
+  `Dep { name, source: .Git { url, tag, path } }`. There is no central registry, so a Git tag is the release.
+- **A rule for the interface:** a function that lets a dependency's error type through forces every user to declare that dependency.
+  The package therefore has only its own types in its interface.
+- **No access:** `caps: []`. It takes text, not file names; the caller reads files.
+- **Data:** grammars are a second member, `packages/grammars`, so that a program can use the engine without 2.3 MB of data.
+- **Lasting cost:** Blood's own packages are always taken at the version of the user's compiler. The package can therefore
+  support exactly one Blood version per tag, and each change of the pin needs a new tag. This is the real price, and it is
+  the same work as for the program.
+
+The Markdown additions, the template interpreter and the link checker stay modules. They become packages when somebody outside needs
+them; the import rule above keeps that possible.
+
+### 4. Templates: a language of our own
+
+The interpreter follows the trial: `{{ value | filter }}`, `{% if %}`, `{% for %}`, `{% include %}`, extended by `{% extends %}`,
+`{% block %}`, `{% set %}` and filters with arguments. Anybody who knows Jinja or Twig can read it.
+
+- *Running Hugo's templates unchanged* needs Go's template language with its variables, scopes and context-dependent escaping, plus
+  284 documented functions and 256 methods with Hugo's meaning. That is a second project of the size of this one, and each Hugo
+  release changes it.
+- *Templates compiled as Blood code* would make every site author install a compiler.
+
+**Escaping is weaker than Go's.** Go's `html/template` escapes by the place in the page (text, attribute, address, script). We escape
+for HTML always, provide the filters `url` and `json` for addresses and script data, and refuse values in unquoted attributes and
+inside `<script>` without `json`. Template authors are trusted; page content is not.
+
+### 5. Markdown through `md`, with our own renderer
+
+As in the trial: `md` gives events, `markdown` adds attributes and footnotes and writes HTML. Limits of the trial that this change
+removes: footnotes with several paragraphs, attributes on lists, tables, quotes and images, and images without a paragraph around.
+
+### 6. Files written in one step
+
+`output` builds everything in memory, compares it with the output folder and then writes only what differs, each file through a
+temporary name. Errors in content are therefore found before the first file is written. A list of written files is kept in `.bloodbinder/` in the source folder; only files on it are ever
+removed. A full disk or a power failure in the middle can leave a mix of old and new files; the
+command says so when it can, and the next build repairs it.
+
+### 7. Built-in files become Blood source
+
+A script turns the built-in templates, theme and grammars into a Blood file of text constants, and a check fails when that file is
+out of date. When Blood can embed files, the script goes.
+
+### 8. What people download
+
+A static program for `x86_64-unknown-linux-musl`, built with `BLOOD_CPU=generic`, and a container image that holds only this program.
+The image is the way for Podman and Docker users on Linux; on macOS and Windows it runs in their Linux machine, which we have not
+tried. Building from source stays possible with `./dev`.
+
+### 9. How Blood's releases are followed
+
+- **One pin** in `workspace.blood`, and in the container file with a checksum. Every check, release and developer uses it.
+- **Daily trial:** `tools/try-blood.sh [VERSION]` copies the repository, builds the container with the newest release, runs
+  `blood rewrite --to`, then all checks, then builds the documentation site and compares it with the pinned version's result.
+  A workflow runs it once a day and on demand. The checksum for a trial comes from the release itself, so a trial proves
+  compatibility, not origin, and nothing it builds is published.
+- **When it fails:** one issue per Blood version, with the failed step and the first error. Main stays green because it uses the pin.
+  Whoever directs the project then decides: migrate in the next change; wait for the release after it; or, for an error in Blood,
+  report it there. Blood accepts issues and no pull requests from outside.
+- **When it succeeds:** version and checksum are recorded as ready. The pin moves in a reviewed commit, at the latest before each
+  release of ours. If a release has to use an older Blood version, its notes say why.
+- **Never** a second supported version at the same time, and no compatibility layer inside our code.
+
+## Extensibility
+
+This section covers the whole project. This change delivers the first two rows of the table; phase 2 delivers the interface.
+
+### Where Hugo can and cannot be extended
+
+Hugo v0.173.2 lets a site replace much through templates: shortcodes, seven kinds of render hooks, output formats with their own
+templates, content adapters that create pages, and themes and modules that bring all of these. Outside templates it is closed:
+
+| Area | State in v0.173.2 | Source |
+|---|---|---|
+| Languages for highlighting | Looked up in the registry compiled into the program; no setting for others | `markup/highlight/chromalexers/chromalexers.go`; requests [#10421](https://github.com/gohugoio/hugo/issues/10421) and [#11496](https://github.com/gohugoio/hugo/issues/11496), closed |
+| Template functions | Compiled in; a partial can return a value | requests [#2148](https://github.com/gohugoio/hugo/issues/2148) (closed) and [#12285](https://github.com/gohugoio/hugo/issues/12285) (closed as not planned) |
+| Plugins in general | None; proposal open since 2018 | [#5510](https://github.com/gohugoio/hugo/issues/5510) |
+| Outside programs | A fixed set with fixed uses; no general way to run a command | [security model](https://gohugo.io/about/security/), `config/security/securityConfig.go` |
+| Markdown syntax | Goldmark's built-in extensions, switched on or off | `markup/goldmark/goldmark_config/config.go` |
+| Image formats and filters | Built in. Some codecs are WebAssembly modules inside the program; we found no setting for a site's own | `internal/warpc/` |
+| Steps in the build | One build hook, for search data, written as a template | [build hooks](https://gohugo.io/build-hooks/introduction/) |
+
+These limits are choices that keep Hugo one fast, predictable program. We make another choice and accept its cost: an interface that
+must be kept stable, and extensions that can be slow or fail.
+
+### Our extension points
+
+| Point | Receives | Returns | Forms | Phase |
+|---|---|---|---|---|
+| Highlighting | a block's text and language | lines of tokens | **grammar file**; program | 1; 2 |
+| Look | site and page data | HTML | **template file** | 1 |
+| Markdown elements | the element as data | HTML | template file; Lua; program | 2 |
+| Template functions | arguments | a value | Lua; program | 2 |
+| Shortcodes | arguments and inner content | HTML | template file; Lua; program | 2 |
+| Content sources | settings, last state | pages and files | program; Lua for local data | 2 |
+| Checks | pages, links, output paths | messages with file and line | Lua; program | 2 |
+| Build steps | list of output files | new or changed files | program | 2 |
+| Output formats | site and page data | a file | template file; Lua; program | 3 |
+| Image handling | a file and the wanted size and format | a file | program | 4 |
+
+### How an extension is loaded
+
+A folder `extensions/NAME/` in the site holds `extension.toml` with the name, the interface version, the extension points it uses,
+its form, and the access it asks for. The site's `bloodbinder.toml` must name the extension and grant that access; a folder that is
+merely present does nothing. An extension that asks for more than was granted stops the build.
+
+- **Lua**, run inside the program by Blood's `lua` package. For small functions that are called often. In the trial 1,000 calls took
+  about 0.6 ms.
+- **A separate program** in any language, started once per build. It reads one JSON message per line and answers the same way. For
+  work with other tools or libraries. In the trial 1,000 calls took 10 to 13 ms.
+- **WebAssembly** would join both advantages, a sandbox and any language. The packages of Blood 0.0.28 include no runtime for it,
+  and we did not try to link an existing one. The interface does not exclude it.
+
+### What an extension may access
+
+| | Lua | Separate program |
+|---|---|---|
+| Files, network, environment | Nothing. The four functions that lead outside do not exist (tested) | **Whatever the user's account can do.** We pass an empty environment and only the messages, but this is not a sandbox |
+| Time and memory | Limit of steps (tested) and of memory (offered by the package, not tested) | Time limit for each answer (tested), then the program is ended |
+| Failure | An error with the extension's name; the build stops | The same, also when the program crashes or hangs (tested) |
+
+A site author must therefore trust a separate program as much as any program they start. The configuration says so in words
+(`run = true`), and the documentation does not call it safe. Limiting it with the system's own means is examined in phase 2.
+
+### How the interface stays stable while Blood changes
+
+- **No Blood type crosses the interface.** Both forms exchange the same JSON-like values: text, numbers, lists, maps. The
+  highlighter's interface for Blood programs is separate and does change with Blood.
+- **It has its own version number**, sent in the first message. We add fields and points within a version; removing or changing one
+  needs a new version, and the previous version is served for at least one more release of ours.
+- **It is described by schemas and example conversations** in the repository. These run as tests against the program and are the test
+  kit for authors of extensions.
+- **It is marked experimental** until our own parts use it: the external image encoder in phase 4 is the planned proof.
+
+Phase 2 has its own OpenSpec change. It may correct this section; it must not break what phase 1 released.
+
+## Risks / Trade-offs
+
+- **[Chroma's grammars give other tokens in Blood's regular expressions]** → Test first, language by language; own grammars for the rest.
+- **[A Blood release breaks the source or a package we use]** → Pin, daily trial, few importing modules. A break can still cost days,
+  and there is no older release line that receives corrections.
+- **[Safe Blood code corrupts memory because of the known gaps]** → The program runs on the author's own files, not as a server.
+  Two builds must give the same bytes, tests also run with Blood's address checks, and foreign input is kept out of this change.
+  A wrong page remains possible; the text check protects code blocks only.
+- **[An expression takes very long on certain text]** → Blood's `regex` limits the work of each search. The engine must notice
+  when that limit is reached (decision 2); task 2.1 tests it.
+- **[Weaker escaping than Go's]** → Strict refusal in scripts and unquoted attributes; stated in the documentation.
+- **[The built-in look takes over the project]** → It has six requirements and no options except title, language and theme colours.
+- **[One author's taste in formats]** → YAML and TOML front matter, one configuration format, one template language. Fewer choices are deliberate.
+
+## Migration Plan
+
+Nothing exists to migrate. A release is a tag; going back means downloading the previous one.
+
+## Open Questions
+
+- Where the documentation site is hosted. Until that is decided it is built and checked but not published.
+- Whether a macOS program is offered. Blood supports it; nobody has tried ours there.

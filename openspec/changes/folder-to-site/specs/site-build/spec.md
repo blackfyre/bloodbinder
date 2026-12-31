@@ -1,0 +1,98 @@
+## Purpose
+
+Turn a folder of content into a folder of finished files with one command, so that the result is complete, repeatable and never silently wrong.
+
+## ADDED Requirements
+
+### Requirement: One command builds a site
+`bloodbinder build FOLDER` SHALL write a complete site from a folder that holds at least one Markdown file, without a configuration file, templates or any other tool.
+
+#### Scenario: Folder with only Markdown
+- **WHEN** a folder holds `index.md` and `guide/start.md` and nothing else, and the user runs `bloodbinder build FOLDER`
+- **THEN** the output folder contains `index.html`, `guide/start/index.html`, `guide/index.html`, `404.html` and every style sheet they refer to, and the exit code is 0
+
+#### Scenario: Nothing to build
+- **WHEN** the folder has no Markdown file
+- **THEN** the command writes no output, says that it found no content and where it looked, and the exit code is 1
+
+### Requirement: Output folder
+The output SHALL go to `public` inside the source folder unless `--out` or the configuration names another folder.
+
+#### Scenario: Another folder
+- **WHEN** the user passes `--out /srv/site`
+- **THEN** all files are written there and none to `public`
+
+#### Scenario: Output is not input
+- **WHEN** the output folder lies inside the source folder
+- **THEN** its files are never read as content or copied into the output
+
+### Requirement: Only own files are removed
+The command SHALL remove an output file only when an earlier build of the same source folder wrote it and the present build does not.
+
+#### Scenario: Page removed
+- **WHEN** a page is deleted from the source and the site is built again
+- **THEN** the page's output file is gone
+
+#### Scenario: Foreign file
+- **WHEN** the output folder holds a file that no build wrote
+- **THEN** the file is unchanged and a warning names it
+
+### Requirement: A failed build leaves the old output
+When a build fails because of its content, templates, grammars or settings, the output folder SHALL keep the content it had before the build. When writing itself fails, the command SHALL say that the output is incomplete.
+
+#### Scenario: Error in the last page
+- **WHEN** one of many pages has an error
+- **THEN** no file in the output folder has changed and the exit code is 1
+
+#### Scenario: Disk is full
+- **WHEN** a file cannot be written
+- **THEN** the command names the file and the reason, says that the output is incomplete, and the exit code is 1
+
+### Requirement: Messages name the place
+Every error and warning about a source file SHALL name the file, the line where a line is known, what was found and what was expected.
+
+#### Scenario: Several errors
+- **WHEN** three pages each have an error
+- **THEN** all three are reported in one run, in the order of their paths
+
+### Requirement: Strict mode
+With `--strict` every warning SHALL count as an error.
+
+#### Scenario: Warning in strict mode
+- **WHEN** a build that gives one warning runs with `--strict`
+- **THEN** the output folder is not changed and the exit code is 1
+
+### Requirement: Configuration is optional and checked
+The command SHALL read `bloodbinder.toml` from the source folder when it exists, and SHALL refuse a key that it does not know.
+
+#### Scenario: Misspelt key
+- **WHEN** the file contains `titel = "Notes"`
+- **THEN** the build fails with the file, the line, the unknown key and the nearest known key
+
+### Requirement: Settings
+The configuration SHALL accept `title`, `description`, `language`, `base_url`, `output`, `raw_html`, `theme` and `params`. `theme` names a theme file inside the source folder. `--out` and `--base-url` SHALL take precedence over the file.
+
+#### Scenario: Own theme
+- **WHEN** the file has `theme = "colours.toml"` and that file defines both schemes
+- **THEN** all pages use its colours
+
+### Requirement: Base address
+With a base address that contains a path, every address that the build writes SHALL begin with that path. Without one, addresses SHALL begin at `/`.
+
+#### Scenario: Site below a folder
+- **WHEN** a site is built with `--base-url https://example.org/docs/`
+- **THEN** links, pictures and style sheets begin with `/docs/`, and the site works when the output is served below `/docs/`
+
+### Requirement: Repeatable output
+Two builds of the same source with the same program, settings and `--clock` value SHALL give identical files.
+
+#### Scenario: Built twice
+- **WHEN** a site is built twice into two folders with the same `--clock`
+- **THEN** both folders hold the same paths with the same bytes
+
+### Requirement: One address, one file
+The build SHALL fail when two sources lead to the same output path.
+
+#### Scenario: Collision
+- **WHEN** `about.md` and `about/index.md` both exist
+- **THEN** the build fails and names both files and the address

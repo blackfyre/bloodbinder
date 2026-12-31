@@ -1,0 +1,135 @@
+# Roadmap
+
+Bloodbinder is delivered in phases. Each ends with something that anybody can observe. There are no dates; the size says how much
+work a phase is compared with the others. What each phase contains in detail is in [hugo-inventory.md](hugo-inventory.md); each phase
+gets its own OpenSpec change when it begins.
+
+## Where the project stands
+
+| | |
+|---|---|
+| Done | Inventory, five feasibility trials, build environment, specification of phase 1 |
+| Next | Task 1.1 in [`openspec/changes/folder-to-site/tasks.md`](../openspec/changes/folder-to-site/tasks.md) |
+| Not yet built | The generator |
+| Not yet published | The repository. Checks and the daily trial of Blood releases are planned as workflows (tasks 1.3 and 1.4) and can run only after publication |
+
+Somebody who takes over reads `README.md`, this page, then `proposal.md` and `design.md` of the change. Four choices in the design
+are recommendations that the maintainer has not confirmed yet: a template language of our own, Lua and separate programs for
+extensions, the way Blood's releases are followed, and an outside encoder for lossy WebP. Only the first and the third affect phase 1.
+
+## Order
+
+1. **Small but complete first.** The first release does one thing fully: a folder of Markdown becomes a good-looking site. Breadth follows.
+2. **Highlighting and extensions come before breadth.**
+3. **Our own documentation site is built with Bloodbinder** from the first release on, and every check builds it.
+4. **Parts that are useful alone are packages.** The highlighter is the first.
+5. **It is announced when people can try it**, see [below](#when-people-can-try-it).
+6. **Every new Blood release is tried**: by hand with one command from the first task group on, automatically once the repository is published.
+
+The trials support this order. The highlighting trial kept text and lines in 71 of 71 blocks of real content, in light and dark, without a
+script. One part is unproven: reading Chroma's grammars, of which only the regular expressions were tested. It is therefore the first
+work after the set-up. If the minimum languages cannot be reached with these grammars and our own, highlighting cannot lead, and the
+proposal would be to begin with extensions (phase 2) on a smaller language list. The trials give no sign of that today.
+
+```mermaid
+flowchart LR
+  p1[1 First release]:::focus --> p2[2 Extensions]
+  p1 --> p3[3 Blog]
+  p2 --> p3
+  p2 --> p4[4 Assets and images]
+  p3 --> p5[5 Languages]
+  p1 --> p6[6 Authoring]
+  p4 --> p7[7 First user moves]
+  p5 --> p7
+  p6 --> p7
+  classDef focus fill:#ffe8a3,stroke:#9a6700,color:#1a1a1a,stroke-width:3px
+```
+
+An arrow means "is needed by". Phase 1 is needed by 2, 3 and 6; 2 by 3 and 4; 3 by 5; and 4, 5 and 6 by 7. Phases without an arrow between them can change
+places. Phase 6 can move forward if people ask for a preview server first.
+
+## Phases
+
+### 1. First release
+
+- **Result:** a person downloads one file, runs `bloodbinder build notes`, and opens a site with navigation, light and dark look and
+  highlighted code. The documentation site is made this way.
+- **Depends on:** nothing
+- **Main risk:** Chroma's grammars may give other results with Blood's regular expressions
+- **Size:** large
+- **Change:** `folder-to-site`
+
+### 2. Extensions
+
+- **Result:** a site adds a template function in Lua and a content source in another language, and both work with the released program.
+  A template file changes how one Markdown element looks. An example of each is in the documentation.
+- **Contains:** the interface and its schemas, granted access, both forms, templates per Markdown element, shortcodes, checks and build steps
+- **Depends on:** phase 1, because the interface publishes its data model
+- **Main risk:** an interface that is fixed too early. It stays marked as experimental until phase 4 uses it for a real task
+- **Size:** medium
+
+Extensions are not in the first release for the same reason: the shape of pages and code blocks should have survived one real site first.
+Grammar files and templates already load without a rebuild in phase 1.
+
+### 3. Blog
+
+- **Result:** a blog with tags, pages of posts, a full-text feed, a sitemap and related posts passes a feed validator and a link check.
+- **Contains:** taxonomies, pagination, feeds, further output formats, data files, menus, summaries, aliases, address patterns, publication dates
+- **Depends on:** phase 1, and phase 2 for shortcodes in feeds and for output formats made by extensions
+- **Main risk:** many small rules that existing sites rely on, such as addresses and feed identifiers
+- **Size:** large
+
+### 4. Assets and images
+
+- **Result:** a page with large photographs is published with smaller copies in several widths, and style sheets have hashes in their names.
+- **Contains:** hashes, joining and minifying, resizing and cropping, WebP, a cache, calls to outside bundlers
+- **Depends on:** phase 2 for outside programs
+- **Main risk:** Blood writes no lossy WebP. In the trial, lossless files were 9.0 times as large. An outside encoder is needed, or JPEG
+- **Size:** large
+
+### 5. Languages
+
+- **Result:** one site in three languages, with links between translations, translated texts of the look and a feed for each language.
+- **Depends on:** phase 3
+- **Main risk:** dates and numbers for each language. Whether Blood has the data was not checked
+- **Size:** medium
+
+### 6. Authoring
+
+- **Result:** `bloodbinder serve` shows a saved change in the browser without a manual step, and shows errors with file and line in the page.
+- **Contains:** preview server, templates for new pages, lists of drafts, a report of build times
+- **Depends on:** phase 1
+- **Main risk:** following file changes reliably on different systems. Blood's `watch` package was not tried
+- **Size:** medium
+
+### 7. The first user moves
+
+- **Result:** a multilingual personal site that is now built with Hugo is built with Bloodbinder, and a comparison of both outputs passes.
+- **The comparison**, with the present Hugo output as the reference: the same addresses, including files and redirects; the same feeds, entry by entry
+  with the same identifiers; the same languages and links between them; the same visible text, headings, links, images and code on each
+  page; pictures of both versions side by side for the page types. Every accepted difference is listed with its reason.
+- **Depends on:** phases 2 to 6
+- **Main risk:** many templates have to be ported once, and small differences only show on real pages
+- **Size:** large
+- **The site stays on Hugo until the comparison passes**, and going back stays possible afterwards.
+
+### Not scheduled
+
+Themes as packages with a lock file, client-side search, mathematics, mermaid diagrams at build time, AVIF, more input formats, programs for
+macOS and ARM. The inventory marks these as *later*. Extensions may make some of them unnecessary here.
+
+## When people can try it
+
+The project is announced when all of these are true, not before:
+
+1. **Install:** one program file for Linux x86-64 and a container image, both with checksums, on the repository's release page. That a static
+   program of this kind runs in a bare Debian image is tested; the generator itself does not exist yet.
+2. **Platforms are stated honestly:** Linux x86-64 at first. macOS and Windows users can use the container; this must be tried on both before
+   we say so. Building from source needs Podman.
+3. **Quick start from nothing:** no more than five commands from an empty system to a site in the browser. A check runs exactly these
+   commands in a bare image, and one person who does not know the project has followed them without help.
+4. **Documentation site online**, built by the released program, with a page on what does not work yet.
+5. **Blood's state is named:** pre-alpha, no promise of compatibility, known gaps in its ownership checker.
+6. **The daily trial of Blood releases has run** in the published repository at least once with success.
+
+Publishing, hosting and announcing need the maintainer's word. Points 1, 3 and 4 are tasks of the first change.
