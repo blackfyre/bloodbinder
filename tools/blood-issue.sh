@@ -30,7 +30,6 @@ LC_ALL=C tr -cd '\12\40-\176' > "$tmp/result"
 field() { sed -n "s/^$1=//p" "$tmp/result" | head -n 1 | cut -c 1-300; }
 version=$(field version) status=$(field status) sha256=$(field sha256) step=$(field step) error=$(field error)
 check version "$version" "$version_form"
-check checksum "$sha256" '[0-9a-f]{64}'
 pin=$(sed -n 's/^ARG BLOOD_VERSION=//p' "$root/container/Containerfile")
 guide="${GITHUB_SERVER_URL:-https://github.com}/${GH_REPO:-blackfyre/bloodbinder}/blob/main/docs/blood-releases.md"
 log=${RUN_URL:-'(a trial on a developer'\''s machine)'}
@@ -38,6 +37,8 @@ log=${RUN_URL:-'(a trial on a developer'\''s machine)'}
 case "$status" in
   failed)
     check step "$step" '[a-z]{1,20}'
+    # A release that lists none for us can only fail.
+    check checksum "$sha256" '([0-9a-f]{64})?'
     title="Blood $version: the trial failed at \"$step\""
     # Four spaces make the line a code block, in which nothing is a link, a mention or a command.
     cat > "$tmp/body" <<END
@@ -53,6 +54,7 @@ First error of the step "$step":
 END
     ;;
   passed)
+    check checksum "$sha256" '[0-9a-f]{64}'
     title="Blood $version: ready"
     cat > "$tmp/body" <<END
 All checks pass with Blood $version. The pin stays at $pin until somebody commits the change.
@@ -77,6 +79,7 @@ fi
 number=$(find_issue "$version")
 if [ -n "$number" ]; then
   gh issue edit "$number" --repo "$GH_REPO" --title "$title" --body-file "$tmp/body"
+  gh issue reopen "$number" --repo "$GH_REPO" # does nothing to an open one
 else
   gh label create "$label" --repo "$GH_REPO" --force --color 9a6700 --description "Result of the daily trial of a Blood release"
   gh issue create --repo "$GH_REPO" --title "$title" --label "$label" --body-file "$tmp/body"

@@ -17,8 +17,8 @@ as it is. Building the documentation site with both versions and comparing them 
 | Exit code | Meaning |
 |---|---|
 | 0 | All steps passed, or no release is newer than the pin |
-| 1 | The release does not work for us. The output names the step and the first error |
-| 2 | The trial could not be made, for example without a network. This says nothing about the release |
+| 1 | The release does not work for us. The output names the step and the first error. A step that takes longer than ten minutes, and a release without our archive or its checksum, count as this |
+| 2 | The trial could not be made, for example because the network or the download failed. This says nothing about the release |
 
 Everything is kept in `~/.cache/bloodbinder/try-VERSION/` until the next trial of the same version: `result`, a log for each step,
 `migration.patch` with the new pins and what Blood's tool changed, and the copy in `b/`.
@@ -33,7 +33,7 @@ gh workflow run blood-newest.yml                      # the newest release
 gh workflow run blood-newest.yml -f version=0.0.28    # a given one, also if it was tried before
 ```
 
-Each version has one issue with the label `blood-release`. A repeated trial updates it. Do not remove the label: the workflow finds the
+Each version has one issue with the label `blood-release`. A repeated trial updates it, and opens it again if it was closed. Do not remove the label: the workflow finds the
 issue by label and title. If the workflow itself fails, nothing was learnt about the release, and the next day tries again. GitHub stops
 scheduled workflows in a repository without activity for 60 days; they have to be switched on again on the page "Actions".
 
@@ -42,7 +42,7 @@ scheduled workflows in a repository without activity for 60 days; they have to b
 The issue is called `Blood VERSION: the trial failed at "STEP"`. Main uses the pin and is not affected.
 
 1. Make sure that the release is the cause. Run `tools/check.sh` on main: if it fails too, repair main first.
-2. Run `tools/try-blood.sh VERSION`. If it passes, the cause was temporary, such as a download. Start the workflow by hand
+2. Run `tools/try-blood.sh VERSION`. If it passes, the cause was temporary, such as a package that could not be fetched. Start the workflow by hand
    for this version, which updates the issue.
 3. Read the log of the step in `~/.cache/bloodbinder/try-VERSION/STEP.log`, and the release's `UPGRADE.md`.
 4. Whoever directs the project decides, and writes the decision in the issue:

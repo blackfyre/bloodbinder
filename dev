@@ -6,7 +6,8 @@ set -eu
 root=${BLOODBINDER_ROOT:-$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)}
 version=$(sed -n 's/^ARG BLOOD_VERSION=//p' "$root/container/Containerfile")
 # The tag carries the Containerfile's hash, so an edit to it always builds a new image.
-image="localhost/bloodbinder-dev:$version-$(sha256sum "$root/container/Containerfile" | cut -c1-12)"
+# BLOODBINDER_IMAGE names another image, and BLOODBINDER_TIMEOUT ends the command after so many seconds; the trial of a release uses both.
+image=${BLOODBINDER_IMAGE:-"localhost/bloodbinder-dev:$version-$(sha256sum "$root/container/Containerfile" | cut -c1-12)"}
 [ "${1:-}" != --image ] || { echo "$image"; exit 0; }
 podman image exists "$image" ||
   podman build --memory 6g --cpu-period 100000 --cpu-quota 600000 -t "$image" "$root/container" >&2
@@ -17,5 +18,5 @@ tty=''
 # two checkouts can be used at the same time.
 cache="/cache/$(printf %s "$root" | sha256sum | cut -c1-12)"
 # Label separation is off so that Podman does not relabel the checkout on SELinux hosts.
-exec podman run --rm --name "bloodbinder-dev-$$" -i $tty --memory 6g --cpus 6 --userns keep-id --security-opt label=disable \
+exec podman run --rm --name "bloodbinder-dev-$$" -i $tty --memory 6g --cpus 6 --timeout "${BLOODBINDER_TIMEOUT:-0}" --userns keep-id --security-opt label=disable \
   -v "$root:/work" -v "${BLOODBINDER_CACHE_VOLUME:-bloodbinder-dev-cache}:/cache:U" -e "XDG_CACHE_HOME=$cache" -w "/work/${BLOODBINDER_DIR:-}" "$image" "$@"

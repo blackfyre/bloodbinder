@@ -1,6 +1,7 @@
 #!/bin/sh
 # Shows that the checks can fail: makes one deliberate mistake at a time in a copy of the project and expects the right part of
 # tools/check.sh to refuse it with the right message. Then does the same for the scripts that follow Blood's releases.
+# shellcheck disable=SC2059,SC2329 # the text to print holds the line breaks; functions are called by name
 set -eu
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 base="${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder"
@@ -38,6 +39,11 @@ expect() {
   mistake pins 'spikes/theme/package.blood pins' "sed -i '/toolchain/d' spikes/theme/package.blood"
   mistake imports "package 'md' may not be used" "echo 'fn f() { md.parse() }' >> src/main.blood"
   mistake imports "package 'regex' may not be used" "echo 'fn f() { regex.compile() }' > src/content.blood"
+  mistake imports "package 'md' may not be used" "printf '%s\n' 'fn f() { g(\"\${md.parse(\"x\")}\") }' >> src/main.blood"
+  mistake imports "package 'md' may not be used" "printf '%s\n' '\"#, md.parse(\"x\"))' >> src/main.blood"
+  fresh "$work/text"
+  printf '%s\n' 'const A: str = "https://yaml.org" // like md.parse' "const B: str = r#\"a \"md.x\" b\"#" >> "$work/text/src/main.blood"
+  expect 'imports accepts the names of packages in text and comments' 0 'source files' perl "$root/tools/check-imports.pl" "$work/text"
   mistake imports "package 'http' is not on the list" "sed -i 's/deps: \[/&Dep { name: \"http\", source: .Blood }, /' package.blood"
   mistake imports 'could not read the name' "sed -i 's/deps: \[/&Dep { source: .Git { url: \"x\" }, name: \"http\" }, /' package.blood"
 } > "$work/1.out" &
@@ -59,7 +65,6 @@ expect() {
   sum=$(printf '%064d' 0)
   passed="version=9.9.9\nstatus=passed\nsha256=$sum\nstep=\nerror=\n"
   failed="version=9.9.9\nstatus=failed\nsha256=$sum\nstep=lint\nerror=@all \`x\` \$(touch $work/ran) </a>\n"
-  # shellcheck disable=SC2059,SC2329 # the text holds the line breaks
   issue() { printf "$1" | "$root/tools/blood-issue.sh"; }
   expect 'a passed trial is recorded with its checksum' 0 "\`$sum\`" issue "$passed"
   expect 'a failed trial names its step' 0 'Title: Blood 9.9.9: the trial failed at "lint"' issue "$failed"
@@ -71,13 +76,46 @@ expect() {
   expect 'a status that is none is refused' 2 'no valid status' issue "version=9.9.9\nstatus=\nsha256=$sum\n"
   expect 'the trial refuses a version that is none' 2 'expected a version' "$root/tools/try-blood.sh" '0.0.1;id'
   expect 'the trial refuses to go back' 2 'is older than' "$root/tools/try-blood.sh" 0.0.1
-  fresh "$work/newest"
-  sed -i 's/^ARG BLOOD_VERSION=.*/ARG BLOOD_VERSION=999.0.0/' "$work/newest/container/Containerfile"
-  expect 'the trial ends early without a newer release' 0 'no Blood release is newer' "$work/newest/tools/try-blood.sh"
-  sed -i 's/^ARG BLOOD_VERSION=.*/ARG BLOOD_VERSION=0.0.1/' "$work/newest/container/Containerfile"
-  expect 'the trial finds a newer release' 0 '0.' "$work/newest/tools/try-blood.sh" --newest
+  expect 'a failed release needs no checksum' 0 'step "release"' issue "version=9.9.9\nstatus=failed\nsha256=\nstep=release\nerror=x\n"
+  expect 'a passed one does' 2 'no valid checksum' issue "version=9.9.9\nstatus=passed\nsha256=\n"
+
+  # A curl and a gh of our own: these checks must not depend on GitHub or on what Blood released.
+  mkdir "$work/bin"
+  cat > "$work/bin/curl" <<'END'
+#!/bin/sh
+for last; do :; done
+case "$last" in
+  */releases/latest) [ -n "$LATEST" ] || exit 6; printf '%s' "https://github.com/anomalyco/blood/releases/tag/$LATEST" ;;
+  */SHA256SUMS.txt) while [ "$1" != -o ]; do shift; done; echo "$SUMS" > "$2"; printf '%s' "$ANSWER" ;;
+  */tag/*) [ -z "$NO_RELEASE" ] || exit 22 ;;
+esac
+END
+  cat > "$work/bin/gh" <<'END'
+#!/bin/sh
+case "$1" in api) [ -z "$ISSUES" ] || printf '%s\n' $ISSUES ;; *) echo "gh $1 $2 $3" ;; esac
+END
+  chmod +x "$work/bin/curl" "$work/bin/gh"
+  faked() { env PATH="$work/bin:$PATH" XDG_CACHE_HOME="$work/cache" "$@"; }
+  try="$root/tools/try-blood.sh"
+  pin=$(sed -n 's/^ARG BLOOD_VERSION=//p' "$root/container/Containerfile")
+  expect 'the trial ends early without a newer release' 0 'no Blood release is newer' faked LATEST="v$pin" "$try"
+  expect 'the trial finds a newer release' 0 '999.1.1' faked LATEST=v999.1.1 "$try" --newest
+  expect 'an unknown form of version is not a result' 2 'no version number' faked LATEST=v999.0.0-beta.1 "$try"
+  expect 'no network is not a result' 2 'cannot reach' faked LATEST= "$try"
+  expect 'a version that was never released is not a result' 2 'cannot find a release' faked ANSWER=404 NO_RELEASE=1 "$try" 999.1.1
+  expect 'a server error is not a result' 2 'answered 503' faked ANSWER=503 "$try" 999.1.1
+  expect 'a release without checksums fails' 1 'step=release' faked ANSWER=404 "$try" 999.1.1
+  expect 'a release without our archive fails' 1 'lists no checksum for' faked ANSWER=200 SUMS='0 other.tar.gz' "$try" 999.1.1
+
+  post() { printf "$1" | faked GH_REPO=o/r ISSUES="$2" "$root/tools/blood-issue.sh" --post; }
+  expect 'a new version gets an issue' 0 'gh issue create' post "$passed" ''
+  expect 'a known version keeps its first issue' 0 'gh issue edit 7' post "$passed" '12 7'
+  expect 'a closed issue is opened again' 0 'gh issue reopen 7' post "$failed" 7
 } > "$work/5.out" &
 wait
 cat "$work"/[1-5].out
 count=$(cat "$work"/[1-5].out | grep -c '^ok ')
-if [ -f "$work/failed" ] || [ "$count" -ne 26 ]; then echo "$count of 26 are as expected"; exit 1; fi
+# The number is written down so that a case that never ran is noticed.
+expected=40
+echo "$count of $expected are as expected"
+[ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]

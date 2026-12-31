@@ -30,35 +30,18 @@ case "${1:-}" in
 esac
 
 command -v openspec > /dev/null || stop "OpenSpec is not installed; the checks need it"
-archive="blood-$version-linux-x86_64.tar.gz"
-sums=$(curl -fsSL --proto '=https' --retry 3 "$releases/download/v$version/SHA256SUMS.txt") || stop "Blood $version has no list of checksums"
-sha256=$(printf '%s\n' "$sums" | awk -v name="$archive" '$2 == name { print $1; exit }')
-printf '%s\n' "$sha256" | grep -qxE '[0-9a-f]{64}' || stop "Blood $version lists no checksum for $archive"
-if [ "$version" = "$pin" ] && ! grep -qx "ARG BLOOD_SHA256=$sha256" "$root/container/Containerfile"; then
-  stop "the release lists another checksum for $archive than container/Containerfile pins"
-fi
-
+sha256=''
 # One folder per version, replaced by the next trial of it. The copy has the working tree's files without ignored ones.
 work="${XDG_CACHE_HOME:-$HOME/.cache}/bloodbinder/try-$version"
-rm -rf "$work"
-mkdir -p "$work/a" "$work/b"
-(cd "$root" && git ls-files -co --exclude-standard -z | perl -0ne 'chomp; print "$_\0" if -e || -l' > "$work/files" &&
-  tar --null -T "$work/files" -cf "$work/files.tar") || stop "cannot copy the project"
-tar -xf "$work/files.tar" -C "$work/a"
-tar -xf "$work/files.tar" -C "$work/b"
-rm "$work/files" "$work/files.tar"
-sed -i "s/^ARG BLOOD_VERSION=.*/ARG BLOOD_VERSION=$version/; s/^ARG BLOOD_SHA256=.*/ARG BLOOD_SHA256=$sha256/" "$work/b/container/Containerfile"
-
-# The release can change the copy, so no script from the copy runs outside the container.
-export BLOODBINDER_ROOT="$work/b" BLOODBINDER_CACHE_VOLUME="bloodbinder-try-$version"
-image=$("$root/dev" --image)
-keep_image=no
-! podman image exists "$image" || keep_image=yes
-clean_up() {
-  podman volume rm "$BLOODBINDER_CACHE_VOLUME" > /dev/null 2>&1 || :
-  [ "$keep_image" = yes ] || podman image rm "$image" > /dev/null 2>&1 || :
+prepare() {
+  rm -rf "$work" && mkdir -p "$work/a" "$work/b" &&
+    (cd "$root" && git ls-files -co --exclude-standard -z > "$work/files") &&
+    perl -0ne 'chomp; print "$_\0" if -e "$ENV{FROM}/$_" || -l "$ENV{FROM}/$_"' "$work/files" > "$work/present" &&
+    tar -C "$root" --null -T "$work/present" -cf "$work/files.tar" &&
+    tar -xf "$work/files.tar" -C "$work/a" && tar -xf "$work/files.tar" -C "$work/b" &&
+    rm "$work/files" "$work/present" "$work/files.tar"
 }
-trap clean_up EXIT
+FROM="$root" prepare || stop "cannot copy the project to $work"
 
 finish() { # STATUS STEP ERROR
   printf 'version=%s\nstatus=%s\nsha256=%s\nstep=%s\nerror=%s\n' "$version" "$1" "$sha256" "$2" "$3" > "$work/result"
@@ -66,33 +49,72 @@ finish() { # STATUS STEP ERROR
   cat "$work/result"
 }
 # The first line that reads like an error, or else like a warning, or else the last line; as one short line of plain characters.
-first_error() {
-  lines=$(LC_ALL=C tr -cd '\12\40-\176' < "$1" | grep -vE '(failed|refused)=[0-9]' | grep -v '^ *$' || :)
-  for words in 'errors?|rejected|refused|fail|failed|failure|mismatch' 'warning'; do
-    line=$(printf '%s\n' "$lines" | grep -m 1 -iE "(^|[^a-z-])($words)([^a-z0-9-]|\$)") && break
-    line=$(printf '%s\n' "$lines" | tail -n 1)
+# Lines about what passed, and the summary line of tools/check.sh, are not errors.
+first_error() { # PART LOG
+  lines=$(LC_ALL=C tr -cd '\12\40-\176' < "$2" | grep -vE "^ok |^FAIL  $1\$|(failed|refused)=[0-9]|^ *\$" || :)
+  for form in '^FAIL ' '(^|[^a-z-])(errors?|rejected|refused|fail|failed|failure|mismatch)([^a-z0-9-]|$)' '(^|[^a-z-])warning([^a-z0-9-]|$)' ''; do
+    line=$(printf '%s\n' "$lines" | grep -iE "$form") || continue
+    if [ -n "$form" ]; then line=$(printf '%s\n' "$line" | head -n 1); else line=$(printf '%s\n' "$line" | tail -n 1); fi
+    break
   done
   printf '%s\n' "$line" | cut -c 1-300
 }
+fail() { finish failed "$1" "$2"; exit 1; } # STEP ERROR
 step() { # NAME COMMAND...
   name=$1; shift
   echo "== $name"
+  begin=$(date +%s)
   if "$@" > "$work/$name.log" 2>&1; then cat "$work/$name.log"; return; fi
+  if [ $(($(date +%s) - begin)) -ge "$BLOODBINDER_TIMEOUT" ]; then
+    printf '\nFAIL  ended after %s seconds without a result\n' "$BLOODBINDER_TIMEOUT" >> "$work/$name.log"
+  fi
   cat "$work/$name.log"
-  finish failed "$name" "$(first_error "$work/$name.log")"
-  exit 1
+  fail "$name" "$(first_error "$name" "$work/$name.log")"
 }
 
 echo "Blood $version, tried in $work"
-# Debian's part of the image does not depend on the release: if it cannot be built, nothing was learnt about the release.
-podman build --target system "$work/b/container" > "$work/base.log" 2>&1 || { tail -n 20 "$work/base.log"; stop "cannot build the base image"; }
+# A release without the files that we need does not work for us. No answer, or no such release, says nothing.
+archive="blood-$version-linux-x86_64.tar.gz"
+answer=$(curl -sSL --proto '=https' --retry 3 -o "$work/sums" -w '%{http_code}' "$releases/download/v$version/SHA256SUMS.txt") || stop "cannot reach $releases"
+case "$answer" in
+  200) ;;
+  404) curl -fsSL --proto '=https' --retry 3 -o /dev/null "$releases/tag/v$version" || stop "cannot find a release $version"
+       fail release "Blood $version has no SHA256SUMS.txt" ;;
+  *) stop "$releases answered $answer" ;;
+esac
+sha256=$(awk -v name="$archive" '$2 == name { print $1; exit }' "$work/sums")
+if ! printf '%s\n' "$sha256" | grep -qxE '[0-9a-f]{64}'; then
+  sha256=''
+  fail release "Blood $version lists no checksum for $archive"
+fi
+if [ "$version" = "$pin" ] && ! grep -qx "ARG BLOOD_SHA256=$sha256" "$root/container/Containerfile"; then
+  stop "the release lists another checksum for $archive than container/Containerfile pins"
+fi
+sed -i "s/^ARG BLOOD_VERSION=.*/ARG BLOOD_VERSION=$version/; s/^ARG BLOOD_SHA256=.*/ARG BLOOD_SHA256=$sha256/" "$work/b/container/Containerfile" ||
+  stop "cannot write to $work"
+
+# The release can change the copy. So no script from the copy runs outside the container, and the image stays the one built first.
+export BLOODBINDER_ROOT="$work/b" BLOODBINDER_CACHE_VOLUME="bloodbinder-try-$version" BLOODBINDER_TIMEOUT="${BLOODBINDER_TIMEOUT:-600}"
+BLOODBINDER_IMAGE=$("$root/dev" --image)
+export BLOODBINDER_IMAGE
+keep_image=no
+! podman image exists "$BLOODBINDER_IMAGE" || keep_image=yes
+clean_up() {
+  podman volume rm "$BLOODBINDER_CACHE_VOLUME" > /dev/null 2>&1 || :
+  [ "$keep_image" = yes ] || podman image rm "$BLOODBINDER_IMAGE" > /dev/null 2>&1 || :
+}
+trap clean_up EXIT
+
+# Debian's packages and the download do not depend on how the release behaves: a fault here says nothing about it.
+podman build --target download "$work/b/container" > "$work/download.log" 2>&1 || { tail -n 20 "$work/download.log"; stop "cannot download the release or Debian's packages"; }
 step container "$root/dev" blood --version
 # shellcheck disable=SC2016 # the inner shell expands these
 step rewrite "$root/dev" env BLOOD_TOOLCHAIN=local sh -c '
   for folder in . spikes/*/; do
     cd "/work/$folder" || exit 1
     echo "-- $folder"
-    if [ -f package.lock ]; then blood pkg update || exit 1; fi
+    # The update needs the network, which can fail for a moment.
+    if [ -f package.lock ]; then blood pkg update || { sleep 20; blood pkg update; } || { sleep 60; blood pkg update; } || exit 1; fi
     blood rewrite --to "$1" --apply --allow-dirty || exit 1
   done' sh "$version"
 (cd "$work" && diff -ruN --no-dereference -x .blood -x out a b > migration.patch) || [ $? -eq 1 ] || stop "cannot compare the copies"

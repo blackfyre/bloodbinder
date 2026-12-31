@@ -37,6 +37,18 @@ sub lines_without_comments {
     s{^\s*//.*}{} for @lines;
     return @lines;
 }
+# Removes text and comments, and keeps the code in "${...}".
+my $inner = qr/\$\{(?:[^{}"]|"[^"]*")*\}/;
+sub code_of {
+    my ($line) = @_;
+    my $kept = sub { ' ' . join(' ', $_[0] =~ /$inner/g) . ' ' };
+    $line =~ s/'\\?.'/ /g;                                    # '"'
+    $line =~ s/\br#"(.*?)"#/$kept->($1)/ge;
+    $line =~ s/"#/ /g;                                       # the end of a longer raw text: what follows is code
+    $line =~ s/"((?:\\.|$inner|[^"\\])*)"/$kept->($1)/ge;
+    $line =~ s{//.*}{};
+    return $line;
+}
 
 for my $path (sort @manifests) {
     my $text = join '', lines_without_comments($path);
@@ -52,10 +64,12 @@ for my $path (sort @sources) {
     my $number = 0;
     for my $line (lines_without_comments($path)) {
         $number++;
+        $line = code_of($line);
         for my $name (sort keys %allowed) {
             next if $path =~ $allowed{$name};
             complain("$path:$number: package '$name' may not be used in this module") if $line =~ /(?<![\w.])$name\.\w/;
         }
     }
 }
+print "ok: ", scalar(@sources), " source files, ", scalar(@manifests), " manifests\n" unless $bad;
 exit $bad;
