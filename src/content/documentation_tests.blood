@@ -1,0 +1,61 @@
+/// The example in `docs/site/content.md` is built here from the page's own text, so that the page cannot promise something else.
+namespace content
+
+/// The text between the first two backticks of a table cell, or "" when it has none.
+priv fn code_in(cell: str) -> str {
+    let parts = cell.split("`")
+    if parts.len() < 3 { "" } else { parts[1].clone() }
+}
+
+test "the example folder in the documentation" {
+    let page = ""
+    provide { std.sys.Host } { page = std.sys.Fs.read_text("docs/site/content.md")? }
+    // The table: a file or folder in the first cell, its address in the third.
+    let files: Vec<str> = []
+    let promised: Vec<str> = []
+    let in_example = false
+    for line in page.lines() {
+        if line.starts_with("## ") { in_example = line == "## An example" }
+        let cells = line.split("|")
+        if !in_example || cells.len() != 5 || code_in(cells[1]).is_empty() { continue }
+        let (file, address) = (code_in(cells[1]), code_in(cells[3]))
+        assert !address.is_empty() || cells[3].trim() == "not published"
+        if !address.is_empty() { promised.push("$file $address") }
+        if !file.ends_with("/") { files.push(file) }
+    }
+    assert files.len() == 12 && promised.len() == 10
+    provide { std.sys.MemFs } {
+        for file in files {
+            let start = page.find("{file=\"$file\"}\n") ?? std.u64.MAX
+            let text = "Text of $file\n"
+            if start != std.u64.MAX {
+                let from = (page.find_from("\n", start)?) + 1
+                text = page[from..page.find_from("\n```", from)? + 1].clone()
+            }
+            put("/s/$file", text)?
+        }
+        let r = read("/s", Options { })
+        assert lines(r.messages) == ""
+        let .Some(site) = r.site else { assert false; return }
+        let published: Vec<str> = []
+        for p in site.pages {
+            published.push("${p.file} ${p.address}")
+            for f in p.files { published.push("${f.file} ${f.address}") }
+        }
+        for f in site.files { published.push("${f.file} ${f.address}") }
+        published.sort()
+        promised.sort()
+        assert std.text.join(published, "\n") == std.text.join(promised, "\n")
+        assert site.drafts_left_out == 1 && site.settings.title == "Notes"
+        let section = site.pages[site.pages[0].sections[0]]
+        assert section.title == "The guide" && section.pages.len() == 2
+    }
+}
+
+test "the documentation folder can be read" {
+    provide { std.sys.Host } {
+        let r = read("docs/site", Options { })
+        assert lines(r.messages) == ""
+        assert r.site is .Some(_)
+    }
+}

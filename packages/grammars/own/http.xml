@@ -14,7 +14,7 @@
         <token type="Text"/>
       </rule>
       <!-- A request line with any method that RFC 9110 allows, if it has a letter. Its version may be missing, as examples in documents often leave it out. -->
-      <rule pattern="((?=[^ ]*[A-Za-z])[A-Za-z0-9!#$%&amp;'*+.^_`|~-]+)( +)([^ :\n][^ \n]*)(?:( +)(HTTP)(/)([123](?:\.[01])?))?( *(?:\n|\Z))">
+      <rule pattern="(?&lt;![^\n])((?=[^ ]*[A-Za-z])[A-Za-z0-9!#$%&amp;'*+.^_`|~-]+)( +)([^ :\n][^ \n]*)(?:( +)(HTTP)(/)([123](?:\.[01])?))?( *(?:\n|\Z))">
         <bygroups>
           <token type="NameFunction"/>
           <token type="Text"/>

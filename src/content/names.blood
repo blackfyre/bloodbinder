@@ -1,0 +1,105 @@
+/// From names of files to addresses and titles.
+namespace content
+
+/// `text` in Unicode's composed form (NFC). Some systems store "é" as one character and some as "e" with a mark; both are the same name.
+priv fn composed(text: str) -> str {
+    let whole: Vec<u32> = []
+    for c in text.chars() { push_decomposed(mut whole, c) }
+    for i in 1..whole.len() {
+        let c = whole[i]
+        let class = class_of(c)
+        if class == 0 { continue }
+        let at = i
+        while at > 0 && class_of(whole[at - 1]) > class { whole[at] = whole[at - 1]; at -= 1 }
+        whole[at] = c
+    }
+    let out: Vec<u32> = []
+    let starter: Option<u64> = .None
+    let previous: u8 = 0
+    for c in whole {
+        let class = class_of(c)
+        if starter is .Some(at) && (previous == 0 || previous < class) {
+            if std.text.compose(std.text.Char(out[at]), std.text.Char(c)) is .Some(joined) {
+                let code: u32 = joined
+                out[at] = code
+                continue
+            }
+        }
+        if class == 0 { starter = .Some(out.len()) }
+        out.push(c)
+        previous = class
+    }
+    let result = ""
+    for c in out { result.push_scalar(c) }
+    result
+}
+
+priv fn class_of(c: u32) -> u8 { std.text.combining_class(std.text.Char(c)) }
+
+priv fn push_decomposed(mut out: Vec<u32>, c: u32) {
+    match std.text.decompose(std.text.Char(c)) {
+        .None => out.push(c),
+        .Some(.Single(a)) => push_decomposed(mut out, a),
+        .Some(.Pair(a, b)) => { push_decomposed(mut out, a); push_decomposed(mut out, b) },
+    }
+}
+
+/// One part of an address: small letters, and a hyphen for white space.
+priv fn segment(name: str) -> str {
+    let out = ""
+    let in_space = false
+    for c in composed(std.text.lower(composed(name))).chars() {
+        let space = std.text.is_whitespace(c)
+        if !space { out.push_char(c) } else if !in_space { out.push("-") }
+        in_space = space
+    }
+    out
+}
+
+/// An address as a link says it, without the slash at the start.
+priv fn encoded(address: str) -> str {
+    let out = ""
+    let parts = address[1..].clone().split("/")
+    for i in 0..parts.len() {
+        if i > 0 { out.push("/") }
+        std.url.encode_component(mut out, parts[i])
+    }
+    out
+}
+
+/// A title made from a name: `first-steps` becomes "First steps". A hyphen between digits stays, and so do the capitals of a name that has any.
+priv fn title_from_name(name: str) -> str {
+    let cs: Vec<u32> = []
+    for c in composed(name).chars() { let code: u32 = c; cs.push(code) }
+    let lower = std.text.lower(name) == name
+    let out = ""
+    for i in 0..cs.len() {
+        let joins = cs[i] == 45 || cs[i] == 95
+        if joins && !(i > 0 && i + 1 < cs.len() && is_digit(cs[i - 1]) && is_digit(cs[i + 1])) { out.push(" "); continue }
+        if i == 0 && lower { out.push_char(std.text.upper_char(std.text.Char(cs[i]))) } else { out.push_scalar(cs[i]) }
+    }
+    let title = out.trim()
+    if title.is_empty() { name.clone() } else { title }
+}
+
+priv fn is_digit(c: u32) -> bool { c >= 48 && c <= 57 }
+
+/// What titles are ordered by: without capitals and accents, so that "Élan" stands beside "elan" and not after "zebra".
+priv fn order_key(title: str) -> str {
+    let whole: Vec<u32> = []
+    for c in std.text.lower(title).chars() { push_decomposed(mut whole, c) }
+    let out = ""
+    for c in whole { if std.text.mark_kind(std.text.Char(c)) is .None { out.push_scalar(c) } }
+    out
+}
+
+/// The known name that is most like `name`, and how many letters differ.
+priv fn nearest(name: str, known: [str]) -> (str, u64) {
+    let best = known[0].clone()
+    let distance = std.u64.MAX
+    for k in known {
+        let d = std.text.damerau_levenshtein(name, k, 1000) ?? continue
+        if d < distance { best = k.clone(); distance = d }
+    }
+    (best, distance)
+}

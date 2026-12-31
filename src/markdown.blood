@@ -1,0 +1,47 @@
+/// Markdown. So far only the title of a page; rendering is task group 4.
+namespace markdown
+
+priv struct Found { priv depth: u64, priv text: Option<str> }
+
+/// The text of the first level-one heading that is not in a quote or a list, without its markup and attributes.
+pub fn first_heading(body: str) -> Option<str> {
+    let found = Found { depth: 0, text: .None }
+    md.parse_events(body, .Gfm) { batch, mut inlines =>
+        for i in 0..batch.events.len {
+            match batch.events[i] {
+                .Quote { count } => found.depth += count,
+                .EndQuote { count } => found.depth -= count,
+                .Item { position, .. } => if position is .First { .. } { found.depth += 1 },
+                .EndList { count, .. } => found.depth -= count,
+                .Heading { level, text } => if level == 1 && found.depth == 0 && found.text is .None {
+                    let out = std.bytes.Bytes.new()
+                    inlines.parse(without_attributes(text.slice(batch.text))) { ev =>
+                        match ev {
+                            .Text { text: t } => out.push_bytes(t),
+                            .Code { text: t } => out.push_bytes(t),
+                            .Autolink { text: t, .. } => out.push_bytes(t),
+                            .Break { .. } => out.push_byte(' '),
+                            _ => {},
+                        }
+                    }
+                    found.text = .Some((out.to_str() ?? "").trim())
+                },
+                _ => {},
+            }
+        }
+    }
+    if found.text is .Some(t) && !t.is_empty() { .Some(t.clone()) } else { .None }
+}
+
+/// `Setup {#setup .wide}` without its attributes.
+priv fn without_attributes(heading: [u8]) -> [u8] {
+    let end = heading.len()
+    while end > 0 && std.text.is_ascii_space(heading[end - 1]) { end -= 1 }
+    if end == 0 || heading[end - 1] != '}' { return heading }
+    let at = end - 1
+    while at > 0 && heading[at] != '{' { at -= 1 }
+    if heading[at] != '{' || (at > 0 && !std.text.is_ascii_space(heading[at - 1])) { return heading }
+    let first = heading[at + 1]
+    let is_list = first == '#' || first == '.' || std.bytes.find_byte(heading, at, end, '=') < end
+    if is_list { heading[0..at] } else { heading }
+}

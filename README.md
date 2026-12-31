@@ -6,7 +6,8 @@ A static site generator written in [Blood](https://github.com/anomalyco/blood), 
 ## Status
 
 **The generator is not built yet.** The program prints its version and nothing else. The highlighting engine in `packages/highlight` exists and
-is measured against Chroma's test files; nothing uses it yet.
+is measured against Chroma's test files; nothing uses it yet. The part that reads a folder of content exists too, see
+[docs/site/content.md](docs/site/content.md); no command uses it yet.
 
 What the first release will do, as specified in
 [`openspec/changes/folder-to-site`](openspec/changes/folder-to-site/proposal.md):

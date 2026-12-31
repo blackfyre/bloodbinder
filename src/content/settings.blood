@@ -1,0 +1,92 @@
+/// `bloodbinder.toml` and the options of the command that take precedence over it.
+namespace content
+
+priv const SETTINGS_FILE: str = "bloodbinder.toml"
+priv const SETTING_KEYS: [str; 8] = ["title", "description", "language", "base_url", "output", "raw_html", "theme", "params"]
+
+/// The settings and the lines of those that are checked against the folder later.
+priv struct Configured { priv settings: pages.Settings, priv output_line: u64, priv theme_line: u64 }
+
+priv fn read_settings(text: str, mut messages: Vec<bloodbinder.Message>) -> Configured {
+    let c = Configured { settings: pages.Settings { }, output_line: 0, theme_line: 0 }
+    let start: u64 = if text.starts_with("\u{FEFF}") { 3 } else { 0 }
+    let read: Result<Vec<Field>, Fault> = try toml_fields(text[start..].clone(), 1)
+    match move read {
+        .Err(fault) => messages.push(error(SETTINGS_FILE, fault.line, fault.text)),
+        .Ok(fields) => for f in fields {
+            use_setting(mut c, f) catch { Fault { line, text: why } => messages.push(error(SETTINGS_FILE, line, why)) }
+        },
+    }
+    c
+}
+
+priv fn use_setting(mut c: Configured, f: Field) fails { Fault } {
+    match f.name {
+        "title" => c.settings.title = as_text(f)?,
+        "description" => c.settings.description = as_text(f)?,
+        "language" => {
+            let language = as_text(f)?
+            if !is_language(language) { fail wrong(f, "a language code such as \"en\", \"hu\" or \"pt-BR\"") }
+            c.settings.language = language
+        },
+        "base_url" => {
+            let .Some(url) = base_url_of(as_text(f)?) else { fail wrong(f, BASE_URL_FORM) }
+            c.settings.base_url = url
+        },
+        "output" => {
+            c.settings.output = as_text(f)?
+            if c.settings.output.trim().is_empty() { fail wrong(f, "the path of a folder") }
+            c.output_line = f.line
+        },
+        "raw_html" => c.settings.raw_html = as_flag(f)?,
+        "theme" => {
+            c.settings.theme = as_text(f)?
+            c.theme_line = f.line
+            if c.settings.theme.is_empty() { fail wrong(f, "the path of a theme file in the source folder") }
+        },
+        "params" => c.settings.params = as_map(f)?,
+        _ => {
+            let (like, _) = nearest(f.name, SETTING_KEYS)
+            fail Fault { line: f.line, text: "unknown key `${bloodbinder.shown(f.name)}`; the nearest known key is `$like`. Put keys of your own below `[params]`" }
+        },
+    }
+}
+
+/// Letters, digits and hyphens, starting with two or three letters.
+priv fn is_language(code: str) -> bool {
+    let parts = code.split("-")
+    for i in 0..parts.len() {
+        if parts[i].is_empty() || parts[i].len() > 8 { return false }
+        for b in std.bytes.of_str(parts[i]) { if !(if i == 0 { std.text.is_ascii_alpha(b) } else { std.text.is_ascii_alnum(b) }) { return false } }
+    }
+    parts[0].len() == 2 || parts[0].len() == 3
+}
+
+priv const BASE_URL_FORM: str = "an address such as https://example.org/ or https://example.org/docs/, without `?` and `#`"
+
+/// The base address with a slash at the end, or nothing when it is none.
+priv fn base_url_of(text: str) -> Option<str> {
+    let small = std.text.ascii_lower_str(text)
+    let start: u64 = if small.starts_with("https://") { 8 } else if small.starts_with("http://") { 7 } else { return .None }
+    let out = std.bytes.Bytes.new()
+    for b in std.bytes.of_str(text) {
+        if b <= 32 || b == 127 || b == '?' || b == '#' || b == '\\' || b == '"' || b == '<' || b == '>' { return .None }
+        if b < 128 { out.push_byte(b) } else { std.bytes.Bytes.push_str(mut out, "%${std.enc.hex_str_in([b], .Upper)}") }
+    }
+    let url = out.to_str() ?? return .None
+    if !url.ends_with("/") { url.push("/") }
+    let parts = url[start..].clone().split("/")
+    // The last part is what follows the slash at the end.
+    for i in 0..parts.len() - 1 { if parts[i].is_empty() || parts[i] == "." || parts[i] == ".." { return .None } }
+    // A name with other letters has a form of its own ("xn--"), which percent signs are not.
+    if parts[0].is_empty() || parts[0].contains("%") { return .None }
+    .Some(url)
+}
+
+/// The path of a base address, with a slash at both ends.
+priv fn base_path_of(url: str) -> str {
+    if url.is_empty() { return "/" }
+    let host = (url.find("://") ?? return "/") + 3
+    let slash = url.find_from("/", host) ?? return "/"
+    url[slash..].clone()
+}

@@ -1,0 +1,33 @@
+namespace content
+
+priv fn seconds(text: str) -> i64 { if date_of(text) is .Some(d) { d.seconds } else { -1 } }
+
+test "a date without an offset is UTC" {
+    assert seconds("1970-01-01") == 0
+    assert seconds("2026-12-31") == 1798675200
+    assert seconds("2026-12-31T18:30") == 1798741800
+    assert seconds("2026-12-31 18:30:05Z") == 1798741805
+    assert seconds("2026-12-31T18:30:05.25+01:30") == 1798736405
+    assert seconds("2026-12-31T18:30:00-05:00") == 1798759800
+}
+
+test "leap days and years long ago" {
+    assert seconds("2000-02-29") == 951782400
+    assert seconds("2000-03-01") == 951868800
+    assert seconds("1969-12-31") == -86400
+    assert seconds("0000-01-01") == -62167219200
+}
+
+test "the parts are those that the author wrote" {
+    let .Some(d) = date_of("2026-12-31T23:30:00-05:00") else { assert false; return }
+    assert d.year == 2026 && d.month == 12 && d.day == 31 && d.hour == 23 && d.minute == 30 && d.offset == -300 && d.has_time
+    let .Some(day) = date_of("2026-12-31") else { assert false; return }
+    assert !day.has_time
+}
+
+test "what is no date" {
+    for text in ["", "2026", "2026-13-01", "2026-02-29", "1900-02-29", "2026-1-1", "31.12.2026", "2026-12-31T", "2026-12-31T24:00", "2026-12-31T18:30+1",
+        "2026-12-31T18:30:00+01:00x", "2026-12-31T18:30:", "2026-12-31T18:30:00.", "2026-12-31x18:30", "2026-12-31T18:30:00Zz", "+026-12-31"] {
+        assert date_of(text) is .None
+    }
+}

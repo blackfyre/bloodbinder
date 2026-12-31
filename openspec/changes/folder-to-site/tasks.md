@@ -26,10 +26,10 @@ depends on highlighting because it decides whether the plan holds (design, decis
 
 ## 3. Content
 
-- [ ] 3.1 Read the folder into pages, sections, page folders and other files; verify the scenarios of `content-tree` with folders in memory, including links to the outside
-- [ ] 3.2 Read front matter in YAML and TOML, and `bloodbinder.toml`, with known keys and lines in messages; verify the scenarios for settings, unknown keys, broken front matter and dates
-- [ ] 3.3 Compute addresses, titles, order and drafts; report collisions; apply the base address; verify those scenarios
-- [ ] 3.4 Document the folder rules in `docs/site/content.md`; verify that its example folder is a test
+- [x] 3.1 Read the folder into pages, sections, page folders and other files; verify the scenarios of `content-tree` with folders in memory, including links to the outside
+- [x] 3.2 Read front matter in YAML and TOML, and `bloodbinder.toml`, with known keys and lines in messages; verify the scenarios for settings, unknown keys, broken front matter and dates
+- [x] 3.3 Compute addresses, titles, order and drafts; report collisions; apply the base address; verify those scenarios
+- [x] 3.4 Document the folder rules in `docs/site/content.md`; verify that its example folder is a test
 
 ## 4. Markdown
 
@@ -52,7 +52,7 @@ depends on highlighting because it decides whether the plan holds (design, decis
 - [ ] 6.1 Write the built-in templates and style; verify in a browser at 320 and 1280 pixels, in both schemes, without scripts, and with an accessibility checker that becomes part of the checks
 - [ ] 6.2 Turn built-in files into Blood source with a script; verify that the checks fail when the result is out of date
 - [ ] 6.3 Write output in one step with the list of own files; verify the scenarios for failed builds, foreign files and removed pages
-- [ ] 6.4 Connect the commands `build`, `explain`, `licences` and `version`; verify exit codes, `--strict`, `--clock` and two builds with the same bytes
+- [ ] 6.4 Connect the commands `build`, `explain`, `licences` and `version`; verify exit codes, `--strict`, `--clock` and two builds with the same bytes; remove `blood-lint.json`, which allows functions that no command uses yet
 
 ## 7. Try it
 
