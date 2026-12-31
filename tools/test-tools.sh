@@ -57,6 +57,10 @@ expect() {
   mistake check 'type_mismatch' "echo 'pub const WRONG: str = 1' >> packages/highlight/src/highlight.blood"
   mistake test 'assert failed' "sed -i 's/== \"bloodbinder/== \"other/' src/main_tests.blood"
   mistake test 'assert failed' "sed -i 's/== \"/== \"9/' packages/highlight/src/highlight_tests.blood"
+  # One byte after the end of a block of memory is read. Without the address checks, this test passes.
+  # shellcheck disable=SC2016 # the text is for the shell that makes the mistake
+  mistake addresses 'heap-buffer-overflow' 'sed -i "s/^    deps: \[/    ffi: Ffi { symbols: [\"malloc\"] }\n&/" package.blood
+    printf "%s\n" "extern service Memory { fn malloc(size: u64) -> u64 = \"malloc\" }" "test \"reads too far\" { provide { std.Unsafe, Memory } { assert std.ffi.Ptr.read<u8>(std.ffi.Ptr.from_raw<u8>(Memory.malloc(8) + 8)) < 255 || true } }" >> src/main_tests.blood'
   mistake lint 'needless_clone' "printf 'fn f(a: str) -> str { let b = a.clone()\n b.clone() }\n' >> src/main.blood"
 } > "$work/2.out" &
 {
@@ -208,6 +212,6 @@ wait
 cat "$work"/[1-8].out
 count=$(cat "$work"/[1-8].out | grep -c '^ok ')
 # The number is written down so that a case that never ran is noticed.
-expected=100
+expected=101
 echo "$count of $expected are as expected"
 [ ! -f "$work/failed" ] && [ "$count" -eq "$expected" ]
