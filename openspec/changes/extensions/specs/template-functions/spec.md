@@ -15,6 +15,17 @@ Each name in `functions` of an extension of the kind `functions` SHALL be usable
 - **WHEN** a template has `{{ reading_minutes(page.content) }}`
 - **THEN** the build fails with file and line, and the message shows the form `value | reading_minutes`
 
+### Requirement: A site has at most eight extensions with functions
+A site SHALL have at most 8 extensions of the kind `functions`. One more SHALL fail the build with the category `settings`, before any script runs, and the message SHALL say that one extension can hold many functions. The limit of memory counts for each extension on a page, and whoever made a site is not to choose how much memory its build takes.
+
+#### Scenario: Ninth extension
+- **WHEN** the settings name nine extensions with functions
+- **THEN** the build fails with the category `settings`, the line of the ninth one in the settings and the largest number that is allowed, and no script has run
+
+#### Scenario: Other kinds do not count
+- **WHEN** the settings name eight extensions with functions and a content source
+- **THEN** the build does not fail because of their number
+
 ### Requirement: Names are used once
 A function with the name of a filter of Bloodbinder, or with the name of a function of another extension, SHALL fail the build. So SHALL a name in `functions` that the file does not define as a function.
 
@@ -53,14 +64,18 @@ A function SHALL NOT be able to read or write a file, open a connection, start a
 - **THEN** each of them is `nil`, and the names that do exist are exactly those of a list in the tests
 
 ### Requirement: The same arguments give the same result
-A function SHALL give the same result for the same arguments on the same page in every build and on every machine. The script SHALL be loaded anew for each page, so that nothing it keeps reaches another page. Random numbers SHALL be the same in every build.
+A function SHALL give the same result for the same arguments on the same page in every build and on every machine. The script SHALL be loaded anew for each page, so that nothing it keeps reaches another page, and once more for the template of the page after the code blocks and elements in its text. Random numbers SHALL be the same in every build.
 
 #### Scenario: Script that counts
 - **WHEN** a script counts its calls in a global name and a template on each of two pages calls it once
 - **THEN** both pages show 1
 
+#### Scenario: Script that counts in code blocks
+- **WHEN** the template for code calls that function, `page.html` calls it once, and a page has two code blocks
+- **THEN** the blocks show 1 and 2, and the template of the page shows 1
+
 ### Requirement: Functions always end
-A call of a function, and the loading of its file, SHALL be ended by a limit of steps, of memory and of depth, which the script cannot catch. Each call SHALL also count towards the steps of the page. Reaching a limit SHALL fail the build with the category `limit`, the extension, the function, and the file and line of the template.
+A call of a function, and the loading of its file, SHALL be ended by a limit of steps, of memory and of depth, which the script cannot catch. Each call SHALL also count towards the steps of the page, and the calls for the text of a page SHALL count together with those of its template. Reaching a limit SHALL fail the build with the category `limit`, the extension, the function, and the file and line of the template.
 
 #### Scenario: Endless loop
 - **WHEN** a function has `while true do pcall(f) end`
@@ -69,6 +84,10 @@ A call of a function, and the loading of its file, SHALL be ended by a limit of 
 #### Scenario: Memory
 - **WHEN** a function doubles a text without end, or asks for a text of 1 GB
 - **THEN** the build fails with the category `limit`, and the memory of the program stayed below a limit that the documentation names
+
+#### Scenario: Many calls in many parts of a page
+- **WHEN** a page has three code blocks, and the template for code calls a function 4,000 times for each
+- **THEN** the build fails, because the page takes more steps than it may, with the file and line of the template
 
 ### Requirement: Mistakes in a script name their place
 A script that cannot be read SHALL fail the build with its file and line. A function that raises an error SHALL fail the build with the extension, the function, its message, and the file and line of the template that called it. When the line in the script is not known, the message SHALL NOT invent one.

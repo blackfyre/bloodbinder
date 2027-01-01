@@ -39,6 +39,7 @@ priv struct Run {
     priv messages: Vec<bloodbinder.Message>,
     /// The templates that an `include` named by a value and not by a fixed text, each once.
     priv chosen: Vec<str>,
+    priv work: Work,
 }
 
 /// Where a value starts: a name that a template set, a name of the data, or an entry of the site or a page. The numbers are positions.
@@ -58,18 +59,18 @@ priv enum Found { Here { held: Held }, Missing { fault: Fault } }
 /// Whether there is a template of this name.
 pub fn Templates.has(t: Templates, name: str) -> bool { t.names.contains(name) }
 
-/// Writes the page that the template `name` makes of `data`.
-pub fn Templates.render(t: Templates, name: str, data: Data) -> Rendering {
-    let run = Run { page: new_page(), locals: [], held: 0, frame: 0, file: 0, open: [], chain: [], block: .None, depth: 0, steps: 0, messages: [], chosen: [] }
+/// Writes the page that the template `name` makes of `data`. `work` is what functions did for earlier parts of the same page.
+pub fn Templates.render(t: Templates, name: str, data: Data, move work: Work = Work { }) -> Rendering {
+    let run = Run { page: new_page(), locals: [], held: 0, frame: 0, file: 0, open: [], chain: [], block: .None, depth: 0, steps: work.steps, messages: [], chosen: [], work: move work }
     let .Some(first) = t.names.lookup(name) else {
         return Rendering { html: .None, messages: [error(name, 0, no_template(name, [x.name.clone() for x in t.list]))] }
     }
     let done = try { run_template(t, data, mut run, first, 0)?; true } catch {
         Fault { line, text } => { run.messages.push(error(t.list[run.file].file, line, text)); false },
     }
-    let Run { page, messages, chosen, .. } = move run
+    let Run { page, messages, chosen, work: done_work, .. } = move run
     let Page { out, .. } = move page
-    Rendering { html: if done { .Some(out) } else { .None }, messages, chosen }
+    Rendering { html: if done { .Some(out) } else { .None }, messages, chosen, work: move done_work }
 }
 
 /// `line` is where the present template names this one.
@@ -235,7 +236,7 @@ priv fn step(mut run: Run, line: u64) fails { Fault } {
 }
 
 priv fn check_steps(run: Run, line: u64) fails { Fault } {
-    if run.steps > MAX_STEPS { fail Fault { line, text: "this page takes more than $MAX_STEPS steps; expected fewer loops inside loops, fewer includes or smaller values" } }
+    if run.steps > MAX_STEPS { fail Fault { line, text: "this page takes more than $MAX_STEPS steps; expected fewer loops inside loops, fewer includes${if run.work.steps > 0 { ", fewer calls of functions" } else { "" }} or smaller values" } }
 }
 
 priv fn warn(t: Templates, mut run: Run, line: u64, warning: str) {
@@ -542,7 +543,7 @@ priv fn find_chain(t: Templates, data: Data, mut run: Run, start: Expr, steps: [
                 for a in args { values.push(value_of(t, data, mut run, a, at)?) }
                 let warnings: Vec<str> = []
                 found = match move found {
-                    .Here(held) => .Here(applied(data, mut run, name, move held, values, at, mut warnings)?),
+                    .Here(held) => .Here(applied(t, data, mut run, name, move held, values, at, mut warnings)?),
                     missing => missing,
                 }
                 for w in warnings { warn(t, mut run, at, w) }
@@ -553,18 +554,44 @@ priv fn find_chain(t: Templates, data: Data, mut run: Run, start: Expr, steps: [
 }
 
 /// A filter over a value. What it makes counts, and so does reading all of a value.
-priv fn applied(data: Data, mut run: Run, name: str, move held: Held, args: [Value], line: u64, mut warnings: Vec<str>) -> Held fails { Fault } {
+priv fn applied(t: Templates, data: Data, mut run: Run, name: str, move held: Held, args: [Value], line: u64, mut warnings: Vec<str>) -> Held fails { Fault } {
     if name == "first" || name == "last" {
         let count = if held.look(data, run) is .List(items) { items.len() } else { 0 }
         if count > 0 { return part_of(data, run, move held, if name == "first" { 0 } else { count - 1 }, line) }
     }
     // Only the length of a list or map is known without going through it.
     if held is .At(place) && !(name == "length" && held.look(data, run) is .List(_) | .Map(_)) { charge(mut run, size_of(held.look(data, run)), place.line)? }
-    let result = filtered(name, held.look(data, run), args, line, mut warnings)?
+    let result = if t.functions is .Some(f) && f.has(name) {
+        let values: Vec<pages.Value> = [for_function(name, held.look(data, run), line)?]
+        // A value that was made here is not needed any more.
+        held = .Made(.Nothing)
+        for a in args { values.push(for_function(name, a, line)?) }
+        called(f, mut run, name, values, line)?
+    } else { filtered(name, held.look(data, run), args, line, mut warnings)? }
     // It only returns what was there, which can be data of the caller of any size.
     if name != "reverse" { let size: u64 = 0; measure(result, 0, mut size, line)? }
     charge(mut run, size_of(result), line)?
     .Made(result)
+}
+
+/// What a function of an extension makes of the values. The result is plain data.
+priv fn called(f: functions.Functions, mut run: Run, name: str, values: [pages.Value], line: u64) -> Value fails { Fault } {
+    // Counted before, so that calls which fail count too.
+    run.work.steps += functions.PAGE_STEPS
+    run.steps += functions.PAGE_STEPS
+    check_steps(run, line)?
+    let state = std.mem.take(mut run.work.state) ?? f.state()
+    let result = f.call(mut state, name, values) catch {
+        // The state of a script that failed is not used again.
+        functions.Refused { text: why } => fail Fault { line, text: why },
+        extension.Failure { extension: owner, category, text: why, file, .. } => {
+            // The place is the line of the template. Only a failure while the script is loaded has one of its own.
+            let at = if file.is_empty() { "" } else { " (while `${bloodbinder.shown(file)}` is loaded for this page)" }
+            fail Fault { line, text: "${extension.Failure { extension: owner, category, text: why }.message().text}$at" }
+        },
+    }
+    run.work.state = .Some(move state)
+    from_page_value(result)
 }
 
 /// One step on: from `page` to the title in `page.title`. What is missing stays missing.

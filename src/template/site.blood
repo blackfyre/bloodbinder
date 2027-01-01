@@ -9,22 +9,23 @@ pub struct Written { pub pages: Option<Vec<str>>, pub not_found: str = "", pub m
 priv struct Finding { priv message: bloodbinder.Message, priv place: str, priv pages: Set<u64> }
 
 /// One mistake in a template comes up on every page that uses it, and is reported once.
-/// `chosen` are the templates that the pages included by a name that a value gave, and those that wrote a part of their text.
-priv struct Findings { priv list: Vec<Finding>, priv known: Map<str, u64>, priv failed: bool, priv chosen: Vec<str> }
+/// `chosen` are the templates that the pages included by a name that a value gave, and those that wrote a part of their text. `work` is what functions did for the page
+/// that is being written.
+priv struct Findings { priv list: Vec<Finding>, priv known: Map<str, u64>, priv failed: bool, priv chosen: Vec<str>, priv work: Work = Work { } }
 
 /// Most servers and hosts look here for the page that answers an unknown address.
 pub const NOT_FOUND: str = "/404.html"
 
 /// Writes each page with its template. `contents` is in the order of `Site.pages`; `own` are the site's templates, as `template_name` names them; `style`
-/// is the address of the style sheet, see `look`.
-pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source], style: str) -> Written {
+/// is the address of the style sheet, see `look`. `functions` are those of extensions.
+pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source], style: str, move functions: Option<functions.Functions> = .None) -> Written {
     let names = [s.name.clone() for s in own]
     let choices = [choose(p, names) for p in site.pages]
     let messages: Vec<bloodbinder.Message> = []
     for c in choices { if c.error is .Some(m) { messages.push(m.clone()) } }
     let sources = built_in_templates()
     for s in own { sources.push(element_source(s)) }
-    let Loading { templates, messages: faults } = load(sources)
+    let Loading { templates, messages: faults } = load(sources, move functions)
     for m in faults { messages.push(m.clone()) }
     let .Some(t) = templates else { return stopped(messages) }
     if bloodbinder.has_errors(messages) { return stopped(messages) }
@@ -32,12 +33,20 @@ pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source], st
     let found = Findings { list: [], known: Map.new<str, u64>(), failed: false, chosen: [] }
     let data = Data { names: [], shared: shared_data(site, contents, style) }
     let texts: Vec<str> = []
-    for i in 0..contents.len() { texts.push(content_html(t, mut data, i, site.pages[i].file, contents[i].parts, mut found)) }
+    // What the calls for the text of a page count as counts for its template too. Scripts start anew for that one: the texts of all pages are written first, and to keep
+    // what each script has until then would take its memory once for every page.
+    let steps: Vec<u64> = []
+    for i in 0..contents.len() {
+        found.work = Work { }
+        texts.push(content_html(t, mut data, i, site.pages[i].file, contents[i].parts, mut found))
+        steps.push(found.work.steps)
+    }
     // Only now, so that a template for code cannot find the content of some pages and not of others.
     for i in 0..texts.len() { data.shared[i + 1].push(entry("content", .Marked { text: std.mem.take(mut texts[i]), form: .Html })) }
     let out: Vec<str> = []
     for i in 0..site.pages.len() {
         data.names = [entry("page", page_at(i)), entry("site", .Shared(0))]
+        found.work = Work { steps: steps[i] }
         out.push(rendered_page(t, choices[i].name, data, i, "page ${bloodbinder.shown(site.pages[i].file)}", names, mut found))
     }
     let not_found = ""
@@ -47,6 +56,7 @@ pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source], st
         data.shared.push(page_entries(site, p, []))
         data.shared[site.pages.len() + 1].push(entry("content", .Marked { text: "", form: .Html }))
         data.names = [entry("page", page_at(site.pages.len())), entry("site", .Shared(0))]
+        found.work = Work { }
         not_found = rendered_page(t, choose(p, names).name, data, site.pages.len(), "page for unknown addresses", names, mut found)
     }
     let failed = found.failed
@@ -189,7 +199,8 @@ priv fn without_controls(html: str) -> str {
 
 /// `i` is the page, and `place` says for messages what the template is used for.
 priv fn rendered(t: Templates, name: str, data: Data, i: u64, place: str, mut found: Findings) -> str {
-    let Rendering { html: out, messages, chosen } = t.render(name, data)
+    let Rendering { html: out, messages, chosen, work } = t.render(name, data, std.mem.replace(mut found.work, Work { }))
+    found.work = move work
     for m in messages { note(m, i, place, mut found) }
     for c in chosen { note_chosen(mut found, c) }
     out ?? ""

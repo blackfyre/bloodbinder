@@ -73,8 +73,9 @@ priv const RESERVED: [str; 9] = ["true", "false", "none", "and", "or", "not", "i
 /// Longer signs come first.
 priv const SIGNS: [str; 20] = ["==", "!=", "<=", ">=", "<", ">", "(", ")", "[", "]", "{", "}", ",", ":", ".", "|", "~", "=", "-", "+"]
 
-priv fn parse(s: Source) -> Template fails { Fault } {
-    let p = Parser { pieces: pieces_of(s.text)?, at: 0, blocks: [], uses: [], base: .None, depth: 0, in_block: false }
+/// `functions` are the names that extensions add to the filters.
+priv fn parse(s: Source, functions: Set<str>) -> Template fails { Fault } {
+    let p = Parser { pieces: pieces_of(s.text)?, at: 0, blocks: [], uses: [], base: .None, depth: 0, in_block: false, functions: functions.clone() }
     let (nodes, _) = p.nodes([], "", 0)?
     if p.base is .Some(_) {
         // Only blocks and names have a meaning beside a base template.
@@ -249,6 +250,7 @@ priv struct Parser {
     priv base: Option<Use>,
     priv depth: u64,
     priv in_block: bool,
+    priv functions: Set<str>,
 }
 
 /// Reads nodes until a tag whose name is in `ends`, and returns that name with the tag's tokens after it. `opener` and `line` say what is open.
@@ -267,7 +269,7 @@ priv fn Parser.nodes(mut p: Parser, ends: [str], opener: str, opener_line: u64) 
         let t = Tokens { list: tokens, at: 0, depth: 0, close: if is_show { "}}" } else { "%}" } }
         if is_show {
             if t.is_super() { out.push(.Super { line }); continue }
-            let value = t.expression()?
+            let value = t.expression(p.functions)?
             t.end()?
             out.push(.Show { value, line })
             continue
@@ -280,17 +282,17 @@ priv fn Parser.nodes(mut p: Parser, ends: [str], opener: str, opener_line: u64) 
             "set" => {
                 let name = t.new_name()?
                 t.expect("=")?
-                let value = t.expression()?
+                let value = t.expression(p.functions)?
                 t.end()?
                 out.push(.Set { name, value, line })
             },
             "include" => {
-                let file = t.expression()?
+                let file = t.expression(p.functions)?
                 if file is .Fixed { value: .Text(name) } { p.uses.push(Use { name: name.clone(), line }) }
                 let given: Vec<Given> = []
                 if t.takes_word("with") {
                     t.expect("{")?
-                    given = t.pairs(true)?
+                    given = t.pairs(true, p.functions)?
                 }
                 t.end()?
                 out.push(.Include { file, given, line })
@@ -326,14 +328,14 @@ priv fn either(ends: [str]) -> str {
 
 priv fn Parser.if_node(mut p: Parser, mut first: Tokens, line: u64) -> Node fails { Fault } {
     let arms: Vec<Arm> = []
-    let when = first.expression()?
+    let when = first.expression(p.functions)?
     first.end()?
     let arm_line = line
     loop {
         let (body, t) = p.nodes(["elif", "else", "endif"], "if", line)?
         arms.push(Arm { line: arm_line, when, body })
         let word = t.word_before()
-        if word == "elif" { arm_line = t.line(); when = t.expression()?; t.end()?; continue }
+        if word == "elif" { arm_line = t.line(); when = t.expression(p.functions)?; t.end()?; continue }
         t.end()?
         if word == "endif" { return .If { arms, other: [] } }
         let (other, last) = p.nodes(["endif"], "if", line)?
@@ -347,7 +349,7 @@ priv fn Parser.for_node(mut p: Parser, mut t: Tokens, line: u64) -> Node fails {
     let name = t.new_name()?
     if t.takes(",") { key = name.clone(); name = t.new_name()? }
     if !t.takes_word("in") { fail t.wrong("`in`, as in `{% for page in pages %}`") }
-    let list = t.expression()?
+    let list = t.expression(p.functions)?
     t.end()?
     let (body, after) = p.nodes(["else", "endfor"], "for", line)?
     let word = after.word_before()
@@ -444,14 +446,14 @@ priv fn Tokens.new_name(mut t: Tokens) -> str fails { Fault } {
 }
 
 /// `or` binds least, then `and`, `not`, comparisons, `~`, and filters bind most.
-priv fn Tokens.expression(mut t: Tokens) -> Expr fails { Fault } {
+priv fn Tokens.expression(mut t: Tokens, functions: Set<str>) -> Expr fails { Fault } {
     if t.depth > MAX_NESTING { fail Fault { line: t.line(), text: "this expression is nested more than $MAX_NESTING deep; expected less, for example with `set` for a part of it" } }
     t.depth += 1
     let parts: Vec<Expr> = []
     loop {
         let inner: Vec<Expr> = []
         loop {
-            inner.push(t.negation()?)
+            inner.push(t.negation(functions)?)
             if !t.takes_word("and") { break }
         }
         parts.push(if inner.len() == 1 { inner.pop() ?? Expr.And { parts: [] } } else { .And { parts: inner } })
@@ -461,15 +463,15 @@ priv fn Tokens.expression(mut t: Tokens) -> Expr fails { Fault } {
     if parts.len() == 1 { parts.pop() ?? Expr.Or { parts: [] } } else { .Or { parts } }
 }
 
-priv fn Tokens.negation(mut t: Tokens) -> Expr fails { Fault } {
+priv fn Tokens.negation(mut t: Tokens, functions: Set<str>) -> Expr fails { Fault } {
     let is_not = false
     while t.takes_word("not") { is_not = !is_not }
-    let e = t.comparison()?
+    let e = t.comparison(functions)?
     if is_not { .Not { value: e } } else { e }
 }
 
-priv fn Tokens.comparison(mut t: Tokens) -> Expr fails { Fault } {
-    let left = t.joined()?
+priv fn Tokens.comparison(mut t: Tokens, functions: Set<str>) -> Expr fails { Fault } {
+    let left = t.joined(functions)?
     let line = t.line()
     if t.takes_word("is") {
         let is_not = t.takes_word("not")
@@ -481,37 +483,37 @@ priv fn Tokens.comparison(mut t: Tokens) -> Expr fails { Fault } {
     if is_not && !(t.list[t.at].tok is .Name(s) && s == "in") { fail t.wrong("`in` after `not`") }
     let how: Compare = if t.takes_word("in") { .In } else if t.takes("==") { .Same } else if t.takes("!=") { .Other } else if t.takes("<=") { .LessOrSame }
         else if t.takes(">=") { .MoreOrSame } else if t.takes("<") { .Less } else if t.takes(">") { .More } else { return left }
-    let right = t.joined()?
+    let right = t.joined(functions)?
     for sign in ["==", "!=", "<=", ">=", "<", ">"] { if t.sees(sign) { fail t.wrong("one comparison; join two with `and`") } }
     let e = Expr.Compare { how, left, right, line }
     if is_not { .Not { value: e } } else { e }
 }
 
-priv fn Tokens.joined(mut t: Tokens) -> Expr fails { Fault } {
+priv fn Tokens.joined(mut t: Tokens, functions: Set<str>) -> Expr fails { Fault } {
     let line = t.line()
-    let first = t.chain()?
+    let first = t.chain(functions)?
     if !t.sees("~") { return first }
     let parts: Vec<Expr> = [first]
-    while t.takes("~") { parts.push(t.chain()?) }
+    while t.takes("~") { parts.push(t.chain(functions)?) }
     .Join { parts, line }
 }
 
 /// A value with what follows it: `.name`, `[index]` and `| filter(arguments)`.
-priv fn Tokens.chain(mut t: Tokens) -> Expr fails { Fault } {
-    let start = t.value()?
+priv fn Tokens.chain(mut t: Tokens, functions: Set<str>) -> Expr fails { Fault } {
+    let start = t.value(functions)?
     let steps: Vec<Step> = []
     loop {
         let line = t.line()
         if t.takes(".") {
             steps.push(.Key { name: t.name("the name of an entry; a position is written as `[0]`")?, line })
         } else if t.takes("[") {
-            let index = t.expression()?
+            let index = t.expression(functions)?
             t.expect("]")?
             steps.push(.At { index, line })
         } else if t.takes("|") {
             let name = t.name("the name of a filter")?
-            let args: Vec<Expr> = if t.takes("(") { t.items(")")? } else { [] }
-            check_filter(name, args.len(), line)?
+            let args: Vec<Expr> = if t.takes("(") { t.items(")", functions)? } else { [] }
+            check_filter(name, args.len(), line, functions)?
             steps.push(.Filter { name, args, line })
         } else { break }
     }
@@ -519,30 +521,30 @@ priv fn Tokens.chain(mut t: Tokens) -> Expr fails { Fault } {
 }
 
 /// Expressions with commas between them, up to `close`.
-priv fn Tokens.items(mut t: Tokens, close: str) -> Vec<Expr> fails { Fault } {
+priv fn Tokens.items(mut t: Tokens, close: str, functions: Set<str>) -> Vec<Expr> fails { Fault } {
     let out: Vec<Expr> = []
     while !t.takes(close) {
-        out.push(t.expression()?)
+        out.push(t.expression(functions)?)
         if !t.takes(",") { t.expect(close)?; break }
     }
     out
 }
 
 /// `name: value` with commas between them, after the opening brace. For an include, the names must be ones that a template can say.
-priv fn Tokens.pairs(mut t: Tokens, as_names: bool) -> Vec<Given> fails { Fault } {
+priv fn Tokens.pairs(mut t: Tokens, as_names: bool, functions: Set<str>) -> Vec<Given> fails { Fault } {
     let out: Vec<Given> = []
     while !t.takes("}") {
         let line = t.line()
         let name = if as_names { t.new_name()? } else if t.list[t.at].tok is .Str(s) { let key = s.clone(); t.at += 1; key } else { t.name("a name, or a text in quotation marks")? }
         for g in out { if g.name == name { fail Fault { line, text: "`${bloodbinder.shown(name)}` is there twice; expected each name once" } } }
         t.expect(":")?
-        out.push(Given { name, value: t.expression()? })
+        out.push(Given { name, value: t.expression(functions)? })
         if !t.takes(",") { t.expect("}")?; break }
     }
     out
 }
 
-priv fn Tokens.value(mut t: Tokens) -> Expr fails { Fault } {
+priv fn Tokens.value(mut t: Tokens, functions: Set<str>) -> Expr fails { Fault } {
     let line = t.line()
     let expected: str = "a value, such as a name, a number or a text in quotation marks"
     match t.list[t.at].tok.clone() {
@@ -558,18 +560,18 @@ priv fn Tokens.value(mut t: Tokens) -> Expr fails { Fault } {
                 "and" | "or" | "not" | "in" | "is" => { t.at -= 1; fail t.wrong(expected) },
                 _ => {},
             }
-            // Functions from outside the program are to get their place here.
             if t.sees("(") {
                 if s == "super" { fail Fault { line, text: "`super()` stands alone in a tag; expected `{{ super() }}`" } }
+                if functions.contains(s) { fail Fault { line, text: "the function `$s` is written as a filter; expected `value | $s`, or `value | $s(more)` when it takes more than one value" } }
                 fail Fault { line, text: "there is no function `$s`; expected a name without `(`, or a filter such as `value | join(\", \")`" }
             }
             .Name { name: s, line }
         },
         .Sign(s) => {
             match s {
-                "(" => { t.at += 1; let e = t.expression()?; t.expect(")")?; e },
-                "[" => { t.at += 1; .List { items: t.items("]")?, line } },
-                "{" => { t.at += 1; .Map { items: t.pairs(false)?, line } },
+                "(" => { t.at += 1; let e = t.expression(functions)?; t.expect(")")?; e },
+                "[" => { t.at += 1; .List { items: t.items("]", functions)?, line } },
+                "{" => { t.at += 1; .Map { items: t.pairs(false, functions)?, line } },
                 "-" => {
                     t.at += 1
                     match t.next() {

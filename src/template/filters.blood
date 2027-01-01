@@ -21,7 +21,12 @@ priv const FILTERS: [(str, u64, u64, str); 16] = [
     ("urlencode", 0, 0, "urlencode"),
 ]
 
-priv fn check_filter(name: str, count: u64, line: u64) fails { Fault } {
+/// The names that Bloodbinder has itself, which no function of an extension can have.
+pub fn filter_names() -> Vec<str> { [filter.clone() for (filter, _, _, _) in FILTERS] }
+
+/// A function of an extension takes as many arguments as its author wants.
+priv fn check_filter(name: str, count: u64, line: u64, functions: Set<str>) fails { Fault } {
+    if functions.contains(name) { return }
     let known: Vec<str> = []
     for (filter, least, most, form) in FILTERS {
         if filter == name {
@@ -30,6 +35,10 @@ priv fn check_filter(name: str, count: u64, line: u64) fails { Fault } {
         }
         known.push(filter.clone())
     }
+    let added: Vec<str> = []
+    for f in functions.items_view() { added.push(f.clone()) }
+    added.sort()
+    for a in added { known.push(a.clone()) }
     fail Fault { line, text: "there is no filter `$name`${nearest_hint(name, known)}" }
 }
 
@@ -93,6 +102,22 @@ priv fn filtered(name: str, v: Value, args: [Value], line: u64, mut warnings: Ve
             while i > 0 { i -= 1; out.push(items[i].clone()) }
             .List(out)
         },
+    }
+}
+
+/// The value as a function of an extension gets it: plain data. What a value was marked as does not go with it, so nothing that a function returns can count as finished
+/// HTML or as a checked address. The site and its pages lead to everything, and a function sees only what it was given.
+priv fn for_function(name: str, v: Value, line: u64) -> pages.Value fails { Fault } {
+    match v {
+        .Nothing => .Nothing,
+        .Flag(on) => .Flag(on),
+        .Whole(n) => .Whole(n),
+        .Decimal(n) => .Decimal(n),
+        .Text(t) | .Marked { text: t, .. } => .Text(t.clone()),
+        .Moment(date) => .Moment(date),
+        .List(items) => .List([for_function(name, item, line)? for item in items]),
+        .Map(entries) => .Map([pages.Entry { name: e.name.clone(), value: for_function(name, e.value, line)? } for e in entries]),
+        .Shared(at) => fail Fault { line, text: "the function `$name` got ${described(v)}; expected one of its entries, such as `${if at == 0 { "site.title" } else { "page.title" }}`" },
     }
 }
 

@@ -34,13 +34,18 @@ pub struct Data { pub names: Vec<Entry>, pub shared: Vec<Vec<Entry>> }
 /// `name` is what other templates call it, such as `footer.html`. `file` is what messages call it, such as `templates/footer.html`.
 pub struct Source { pub name: str, pub file: str, pub text: str }
 
-pub struct Templates { priv list: Vec<Template>, priv names: Map<str, u64> }
+/// `functions` are those of extensions, which templates use as filters.
+pub struct Templates { priv list: Vec<Template>, priv names: Map<str, u64>, priv functions: Option<functions.Functions> }
 
 /// `templates` is there unless a message is an error.
 pub struct Loading { pub templates: Option<Templates>, pub messages: Vec<bloodbinder.Message> }
 
 /// `html` is there unless a message is an error.
-pub struct Rendering { pub html: Option<str>, pub messages: Vec<bloodbinder.Message>, priv chosen: Vec<str> = [] }
+pub struct Rendering { pub html: Option<str>, pub messages: Vec<bloodbinder.Message>, priv chosen: Vec<str> = [], priv work: Work = Work { } }
+
+/// What the functions of extensions did for one page: what their scripts keep, and the steps that their calls count as. A page is written in several parts, each by a
+/// template of its own, and the limit of steps is there for all of their calls together.
+priv struct Work { priv state: Option<functions.State> = .None, priv steps: u64 = 0 }
 
 /// Something wrong in a template. What finds it knows the line; the file is added where it is reported.
 priv struct Fault { priv line: u64, priv text: str }
@@ -61,13 +66,16 @@ pub fn from_page_value(v: pages.Value) -> Value {
         .Decimal(n) => .Decimal(n),
         .Text(t) => .Text(t.clone()),
         .Moment(date) => .Moment(date),
-        .List(items) => .List([from_page_value(item) for item in items]),
-        .Map(entries) => .Map([Entry { name: e.name.clone(), value: from_page_value(e.value) } for e in entries]),
+        // With the exact size: a list that grows keeps room for more, which is several times the size of a small one.
+        .List(items) => { let out: Vec<Value> = Vec.with_capacity(items.len()); for item in items { out.push(from_page_value(item)) }; .List(out) },
+        .Map(entries) => { let out: Vec<Entry> = Vec.with_capacity(entries.len()); for e in entries { out.push(Entry { name: e.name.clone(), value: from_page_value(e.value) }) }; .Map(out) },
     }
 }
 
 /// Reads all templates and reports what is wrong in each. Of two with the same name, the later one counts.
-pub fn load(sources: [Source]) -> Loading {
+pub fn load(sources: [Source], move functions: Option<functions.Functions> = .None) -> Loading {
+    let added = Set.new<str>()
+    if functions is .Some(f) { for name in f.names() { let _ = added.insert(name.clone()) } }
     let messages: Vec<bloodbinder.Message> = []
     let names: Map<str, u64> = Map.new<str, u64>()
     let list: Vec<Template> = []
@@ -75,7 +83,7 @@ pub fn load(sources: [Source]) -> Loading {
     for i in 0..sources.len() {
         let s = sources[i]
         if names.lookup(s.name) != Option<u64>.Some(i) { continue }
-        let t = parse(s) catch { Fault { line, text } => { messages.push(error(s.file, line, text)); continue } }
+        let t = parse(s, added) catch { Fault { line, text } => { messages.push(error(s.file, line, text)); continue } }
         list.push(move t)
     }
     // A template with a fault is missing in the list, and what uses it would seem to use an unknown one.
@@ -85,7 +93,7 @@ pub fn load(sources: [Source]) -> Loading {
         check_uses(list, names, mut messages)
     }
     bloodbinder.sort_messages(mut messages)
-    Loading { templates: if messages.is_empty() { .Some(Templates { list, names }) } else { .None }, messages }
+    Loading { templates: if messages.is_empty() { .Some(Templates { list, names, functions: move functions }) } else { .None }, messages }
 }
 
 priv fn error(file: str, line: u64, text: str) -> bloodbinder.Message {
