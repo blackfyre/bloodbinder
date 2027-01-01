@@ -26,7 +26,7 @@ list](https://blackfyre.github.io/bloodbinder/status/), and the [roadmap](docs/r
 
 | Document | Content |
 |---|---|
-| [docs/roadmap.md](docs/roadmap.md) | Where the project stands, the phases, and what must be true before it is announced |
+| [docs/roadmap.md](docs/roadmap.md) | Where the project stands, the phases, and which points for its announcement are still open |
 | [openspec/specs](openspec/specs) | The specifications: what Bloodbinder has to do |
 | [openspec/changes/archive/2027-01-01-folder-to-site](openspec/changes/archive/2027-01-01-folder-to-site) | Proposal, design and tasks of the first release |
 | [docs/threats.md](docs/threats.md) | What can go wrong, what prevents it, and which test shows that |

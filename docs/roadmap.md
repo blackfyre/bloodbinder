@@ -9,8 +9,8 @@ gets its own OpenSpec change when it begins.
 | | |
 |---|---|
 | Done | Phase 1 with version 0.1.0: a program that makes a site from a folder of Markdown, a container image as a file, and the [documentation](https://blackfyre.github.io/bloodbinder/) on the web. Version 0.1.1 corrects faults and adds nothing of a later phase. [What works and what does not yet](site/status.md) has the details |
-| Next | Phase 2, [extensions](#2-extensions). Its OpenSpec change [`extensions`](../openspec/changes/extensions/proposal.md) is ready to be built, and nothing of it is built yet |
-| Not yet there | Two of the points that must be true [before the project is announced](#when-people-can-try-it) |
+| Next | Phase 2, [extensions](#2-extensions). Its OpenSpec change [`extensions`](../openspec/changes/extensions/proposal.md) is mostly built on main and is in no release. The tests of the finished program, an independent review, the measurements and the documentation are still to come |
+| Not yet there | Points 2 and 3 of the [condition for announcing the project](#when-people-can-try-it): a trial of the image on macOS and Windows, and a person new to the project who follows the quick start without help. The maintainer decided to announce the project with both open |
 | Automatic | The workflow `check` for every pull request and for main. The workflow `blood-newest` for a daily trial of Blood releases. Its first run, started by hand on 31 December 2026, passed with Blood 0.0.28 |
 
 Somebody who takes over reads `README.md`, this page, the [specifications](../openspec/specs), then `proposal.md` and `design.md` of the
@@ -25,7 +25,7 @@ outside encoder for lossy WebP. It does not affect phase 1.
 2. **Highlighting and extensions come before breadth.**
 3. **Our own documentation site is built with Bloodbinder** from the first release on, and every check builds it.
 4. **Parts that are useful alone are packages.** The highlighter is the first.
-5. **It is announced when people can try it**, see [below](#when-people-can-try-it).
+5. **It is announced when people can try it.** Two of the six points set for this are still open, and the maintainer decided not to wait for them, see [below](#when-people-can-try-it).
 6. **Every new Blood release is tried**: once a day by a workflow, and by hand with one command, see [blood-releases.md](blood-releases.md).
 
 The trials support this order. The highlighting trial kept text and lines in 71 of 71 blocks of real content, in light and dark, without a
@@ -144,7 +144,8 @@ macOS and ARM. The inventory marks these as *later*. Extensions may make some of
 
 ## When people can try it
 
-The project is announced when all of these are true, not before:
+These six points were set as the condition for announcing the project. On 1 January 2027 the maintainer decided to announce it with points 2
+and 3 open. Both stay open work:
 
 1. **Install:** one program file for Linux x86-64 and a container image, both with checksums, on the repository's release page. *True with version 0.1.0.* The image
    is a file there and in no registry. That the program builds a site in bare Debian 13 and Alpine images is tested.
