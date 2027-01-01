@@ -82,7 +82,7 @@ places. Phase 6 can move forward if people ask for a preview server first.
 - **Depends on:** phase 1, because the interface publishes its data model
 - **Main risk:** an interface that is fixed too early. It stays marked as experimental until phase 4 uses it for a real task
 - **Size:** medium
-- **Change:** [`extensions`](../openspec/changes/extensions/proposal.md) for the first part. Its [design](../openspec/changes/extensions/design.md) has the decisions and their reasons. The second part has no change yet
+- **Change:** [`extensions`](../openspec/changes/archive/2027-01-01-extensions/proposal.md) for the first part. Its [design](../openspec/changes/archive/2027-01-01-extensions/design.md) has the decisions and their reasons. The second part has no change yet
 
 Extensions were not in the first release for the same reason: the shape of pages and code blocks should have survived one real site first.
 Grammar files and templates already load without a rebuild in phase 1.

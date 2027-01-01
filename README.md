@@ -5,6 +5,8 @@ A static site generator written in [Blood](https://github.com/anomalyco/blood), 
 
 ## Status
 
+Versions 0.1.0 and 0.1.1 have a [security fault](https://github.com/blackfyre/bloodbinder/security/advisories/GHSA-w28f-mhj4-85h2), so update if you use either version.
+
 **Version 0.2.0 adds experimental extensions.** [What changed for existing sites](docs/site/status.md#changed-since-version-012) is in the documentation. `bloodbinder build FOLDER` turns a folder of Markdown into a complete site, and `bloodbinder help` names all
 commands. The program is one file for Linux on x86-64. The [quick start](https://blackfyre.github.io/bloodbinder/quick-start/) goes from the download to a
 site in the browser with five commands. The [documentation](https://blackfyre.github.io/bloodbinder/) is a site that the program builds itself, from
@@ -33,6 +35,7 @@ with automatic checks.
 | [docs/roadmap.md](docs/roadmap.md) | Where the project stands, the phases, and which points for its announcement are still open |
 | [openspec/specs](openspec/specs) | The specifications: what Bloodbinder has to do |
 | [openspec/changes/archive/2027-01-01-folder-to-site](openspec/changes/archive/2027-01-01-folder-to-site) | Proposal, design and tasks of the first release |
+| [Archived extensions change](openspec/changes/archive/2027-01-01-extensions/proposal.md) | Proposal and design for extensions in version 0.2.0 |
 | [docs/threats.md](docs/threats.md) | What can go wrong, what prevents it, and which test shows that |
 | [SECURITY.md](SECURITY.md) | How to report a fault privately |
 | [docs/hugo-inventory.md](docs/hugo-inventory.md) | Hugo's features, and which of them we take, change or leave out |

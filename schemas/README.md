@@ -1,7 +1,7 @@
 # Messages of extensions
 
 What an extension says and what it is told, as [JSON Schema](https://json-schema.org/draft/2020-12) with examples. Nothing of this can be used yet: no version of Bloodbinder runs extensions.
-The [OpenSpec change](../openspec/changes/extensions/proposal.md) has the rules. The interfaces are experimental.
+The [OpenSpec change](../openspec/changes/archive/2027-01-01-extensions/proposal.md) has the rules. The interfaces are experimental.
 
 | Schema | Describes |
 |---|---|
