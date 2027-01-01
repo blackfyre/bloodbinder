@@ -5,7 +5,9 @@ weight: 10
 # Templates for Markdown elements
 
 You can give each picture a caption without changing the rest of the page.
-Use a [build with extensions](status.md#extensions). You need no settings or program of your own.
+Version 0.2.0 includes [templates for pictures, links, headings and quotes](status.md#extensions).
+For tables, use a [build from source after version 0.2.0](status.md#shortcodes-and-table-templates).
+You need no settings or program of your own.
 
 ## A picture with a caption
 
@@ -42,7 +44,7 @@ The template adds a caption only to a picture with a title that stands alone.
 
 ## A table with a caption
 
-Save these two files in an empty folder. Use a [build from source after version 0.2.0](status.md#shortcodes-and-table-templates).
+Save these two files in an empty folder.
 
 ```markdown {file="index.md"}
 # Workshop supplies

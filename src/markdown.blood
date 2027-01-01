@@ -92,7 +92,8 @@ pub fn render_site(site: pages.Site, move library: highlight.Library) -> Texts {
 
 /// What `render_site` will say about the text and the links of a site whose content sources, with their pages in `folders`, have not run yet. A link into such a folder, or to a folder
 /// around it, is left out: whether it leads somewhere shows only with their pages. Code and pictures give warnings only, which need more work and count only when they are `wanted`.
-pub fn known_before(site: pages.Site, folders: [str], wanted: bool, mut library: highlight.Library) -> Vec<bloodbinder.Message> {
+/// The drafted parts identify templates for preflight, before links and code are finished.
+pub fn known_before(site: pages.Site, folders: [str], wanted: bool, mut library: highlight.Library) -> Texts {
     let options = Options { raw_html: site.settings.raw_html, own: template.elements_of(site.parts) }
     let shortcodes = template.shortcodes_of(site.parts)
     let drafts = [draft(p.body, p.file, p.body_line, options, "", shortcodes) for p in site.pages]
@@ -116,7 +117,8 @@ pub fn known_before(site: pages.Site, folders: [str], wanted: bool, mut library:
         }
     }
     bloodbinder.sort_messages(mut out)
-    out
+    let contents = [std.mem.replace(mut drafts[i].content, pages.Content { parts: [], headings: [] }) for i in 0..drafts.len()]
+    Texts { contents, messages: move out }
 }
 
 /// The address below which the pages of a source in the folder `name` have theirs: that of the nearest folder around it that the site has a page for, and the parts that follow.

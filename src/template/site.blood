@@ -40,6 +40,43 @@ pub fn load_own(own: [Source], move functions: Option<functions.Functions> = .No
     load(sources, move functions)
 }
 
+/// Check the templates selected by local pages and their literal dependencies before any source runs.
+pub fn known_in(site: pages.Site, contents: [pages.Content], own: [Source], loading: Loading) -> Vec<bloodbinder.Message> {
+    let .Some(t) = loading.templates else { return [] }
+    let names = [s.name.clone() for s in own]
+    let page_templates = [choose(p, names).name.clone() for p in site.pages]
+    let found = Findings { }
+    let shortcodes = shortcodes_of(site.parts)
+    for i in 0..contents.len() { choose_body(contents[i].parts, shortcodes, site.pages[i], i, mut found) }
+    let used = page_templates.clone()
+    for name in found.chosen { used.push(name.clone()) }
+    check_names(t, used, page_templates, mut found, true)
+    reported(move found)
+}
+
+priv fn choose_body(parts: [pages.Part], shortcodes: Shortcodes, p: pages.Page, i: u64, mut found: Findings) {
+    for part in parts {
+        match part {
+            .Shortcode { call } => {
+                choose_body(call.parts, shortcodes, p, i, mut found)
+                if shortcodes.lookup(call.name, .Page) is .Some(name) && !found.body_places.contains(name) {
+                    note_body_template(mut found, name, BodyPlace { page: i, description: block_place("shortcode `${call.name}`", p, call.line), owner: "" })
+                }
+            },
+            .Element { element } => {
+                choose_body(element.parts, shortcodes, p, i, mut found)
+                let name = element_template(element.shape)
+                note_chosen(mut found, name)
+                if name == TABLE_TEMPLATE && !found.body_places.contains(name) {
+                    note_body_template(mut found, name, BodyPlace { page: i, description: block_place("table", p, element.line), owner: "" })
+                }
+            },
+            .Code { .. } => note_chosen(mut found, "code.html"),
+            .Html { .. } => {},
+        }
+    }
+}
+
 /// The same as `write_site`, with the templates that `load_own` made of `own`.
 pub fn write_loaded(site: pages.Site, contents: [pages.Content], own: [Source], style: str, move loading: Loading) -> Written {
     let names = [s.name.clone() for s in own]

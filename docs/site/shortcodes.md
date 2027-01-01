@@ -46,6 +46,7 @@ You should see **Before cutting**, the note with **both** in bold, and **Metric*
 Start a top-level paragraph in the first column with three colons and the template name, such as `:::note`.
 Put each marker on its own line. Leave a blank line between each marker and the surrounding text.
 A bare `:::` closes the innermost open shortcode. A separate slash at the end makes a call without a body.
+A marker inside code, a list, a quote or a footnote stays text.
 
 Use names and argument keys that start with a lower-case ASCII letter. After that, use lower-case letters, digits or underscores.
 Each name can have up to 64 characters. Write arguments as `key="text"` and separate them with spaces or tabs.
@@ -53,12 +54,20 @@ Inside quotes, write `\"` for a quote and `\\` for a backslash.
 
 Bloodbinder renders the body as part of the page's Markdown. Links, headings, footnotes and nested shortcodes use their usual rules.
 The template gets `page`, `site`, `shortcode.name`, `shortcode.args` and `shortcode.content`.
-Arguments start as plain text. The template can place the checked body HTML between tags with `{{ shortcode.content }}`.
+`page.content` is unavailable while the shortcode template runs.
+Arguments are literal text, so `A & B` displays an ampersand and `A &amp; B` displays the entity as text.
+The template can place the checked body HTML between tags with `{{ shortcode.content }}`.
 
 Use checked Markdown links in the body for internal references. A destination supplied as an argument goes through template address checks.
 Constrain destinations yourself when your site accepts only particular hosts or paths. Keep author text away from `raw` and browser code bindings.
 Every published page can call a shortcode in this folder, including [pages from a program](content-sources.md).
 Put private template helpers outside `templates/shortcodes/`.
+
+## Limits
+
+A page can contain up to 1,000 calls, with at most 32 open at once.
+A call can have up to 32 arguments.
+A marker can take up to 8,192 UTF-8 bytes, excluding the line ending.
 
 ## Move calls from Hugo
 

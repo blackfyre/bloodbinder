@@ -4,7 +4,7 @@ namespace markdown
 /// Find candidate positions before Markdown decodes escapes or character references. To see which
 /// positions are prose, insert a distinct ASCII mark between their braces in a trial inline parse.
 priv fn check_hugo(mut s: State, text: [u8], first: u64, cell: bool, mut inlines: md.Inlines) {
-    if !s.source.is_empty() && s.hugo_errors > sources.MAX_OF_PAGE { return }
+    if s.hugo_errors > sources.MAX_OF_PAGE { return }
     let at = std.bytes.find(text, 0, text.len(), "{{")
     if at == text.len() { return }
     let hits: Vec<(u64, u64, u8)> = []
@@ -58,6 +58,7 @@ priv fn check_hugo(mut s: State, text: [u8], first: u64, cell: bool, mut inlines
     }
     for i in 0..hits.len() {
         if visible.contains(i) { hugo_error(mut s, hits[i].1, hits[i].2) }
+        if s.hugo_errors > sources.MAX_OF_PAGE { break }
     }
 }
 
@@ -83,15 +84,11 @@ priv fn hugo_mark_numbers(text: [u8], mut used: Set<u64>) {
 }
 
 priv fn hugo_error(mut s: State, line: u64, kind: u8) {
-    if !s.source.is_empty() {
-        if s.hugo_errors > sources.MAX_OF_PAGE { return }
-        if s.hugo_errors == sources.MAX_OF_PAGE {
-            s.hugo_errors += 1
-            s.messages.push(bloodbinder.Message { level: .Error, file: s.file.clone(), line: 0, text: MORE })
-            return
-        }
+    s.hugo_errors += 1
+    if s.hugo_errors > sources.MAX_OF_PAGE {
+        s.messages.push(bloodbinder.Message { level: .Error, file: s.file.clone(), line: 0, text: MORE })
+        return
     }
     let token = if kind == '<' { "{{<" } else { "{{%" }
-    s.hugo_errors += 1
     s.messages.push(bloodbinder.Message { level: .Error, file: s.file.clone(), line, text: "unsupported Hugo $token call; expected a separate paragraph such as :::note, or enclose the example in backticks" })
 }

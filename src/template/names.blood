@@ -23,15 +23,17 @@ priv struct Examples {
 }
 
 /// Check the templates that the pages use and their helpers. Attribute static errors to the first body call when there is one.
-priv fn check_names(t: Templates, used: [str], page_templates: [str], mut found: Findings) {
+priv fn check_names(t: Templates, used: [str], page_templates: [str], mut found: Findings, before: bool = false) {
     let active = within_reach(t, used)
     let active_set = Set.new<u64>()
     for i in active { let _ = active_set.insert(i) }
     let body_places = body_places_of(t, found)
-    let page_reach = if body_places.is_empty() { [] } else { within_reach(t, page_templates) }
-    let has_table = active.find_index({ i => t.list[i].name == TABLE_TEMPLATE }) is .Some(_)
+    let page_reach = if before || body_places.is_empty() { [] } else { within_reach(t, page_templates) }
+    // Sources can select other templates, whose definitions or calling contexts can make a name possible.
+    let possible = if before { [i for i in 0..t.list.len()] } else { active.clone() }
+    let has_table = possible.find_index({ i => t.list[i].name == TABLE_TEMPLATE }) is .Some(_)
     let x = examples(has_table)
-    if active.find_index({ i => is_shortcode_template(t.list[i].name) }) is .Some(_) {
+    if possible.find_index({ i => is_shortcode_template(t.list[i].name) }) is .Some(_) {
         x.names.insert("shortcode", shortcode_data("", [], ""))
     }
     // First what each name holds, while others are still to come. Then those that no template gives count as anything, and so does what comes from them.
@@ -41,7 +43,7 @@ priv fn check_names(t: Templates, used: [str], page_templates: [str], mut found:
             x.has_changed = false
             for i in 0..t.list.len() {
                 let template = t.list[i]
-                if template.fault is .Some(_) || (checked_when_used(template.name) && !active_set.contains(i)) { continue }
+                if template.fault is .Some(_) || (!before && checked_when_used(template.name) && !active_set.contains(i)) { continue }
                 set_element(mut x, t, template.name)
                 look_through(mut x, template)
             }
@@ -57,21 +59,27 @@ priv fn check_names(t: Templates, used: [str], page_templates: [str], mut found:
     }
     for i in active {
         let template = t.list[i]
-        if template.fault is .Some(_) { continue }
         let place = body_places.lookup(i)
-        let body_only = place is .Some(_) && !page_reach.contains(i)
+        if template.fault is .Some(fault) {
+            if before { note_static(error(template.file, fault.line, fault.text), place, mut found) }
+            continue
+        }
+        let body_only = !before && place is .Some(_) && !page_reach.contains(i)
         if body_only { x.shared[1].truncate(x.shared[1].len() - 1) }
         set_element(mut x, t, template.name)
         look_through(mut x, template)
         if body_only { x.shared[1].push(entry("content", .Nothing)) }
         for miss in std.mem.take(mut x.misses) {
             if told.insert("${template.file}:${miss.line}:${first_words(miss.text)}") {
-                let m = error(template.file, miss.line, miss.text)
-                if place is .Some(p) { note(m, p.page, p.description, mut found, p.owner) }
-                else { note(m, 0, "", mut found) }
+                note_static(error(template.file, miss.line, miss.text), place, mut found)
             }
         }
     }
+}
+
+priv fn note_static(m: bloodbinder.Message, place: Option<BodyPlace>, mut found: Findings) {
+    if place is .Some(p) { note(m, p.page, p.description, mut found, p.owner) }
+    else { note(m, 0, "", mut found) }
 }
 
 /// Visit each quoted helper once, in order of the body calls that can reach it.
