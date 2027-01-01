@@ -70,10 +70,18 @@ draft = true
 - **A file that has to be published under a fixed name,** such as `CNAME` or `robots.txt`, belongs in the source folder and is copied like any other.
 - **Links in the file system** are followed when they lead to a file or folder inside the source folder that is published under its own name too. Any
   other link is an error, for example one from `notes.txt` to `.env`. The settings, the theme file, templates,
-  grammars and extensions can be links to each other, because they are not published. They cannot be links to a name with a dot that is not published, or into an output folder.
+  grammars and extensions can link to each other, with [stricter rules for extensions](settings.md#extensions) that the site uses.
+  They cannot link to a hidden name that the build skips or into an output folder.
 - **Folders** can be 100 levels deep.
 - **Two sources with one address are an error.** This includes `guide.md` beside a folder `guide` with pages: move the text into
   `guide/_index.md`. Markdown files whose names differ only in capitals, or in how the system stores accents, also give one address.
+
+## Pages from a program
+
+A [content source](content-sources.md) can supply some or all of your pages. Each source puts its pages in one folder.
+For example, the program can supply `books/dune.md` while you write `books/_index.md` for the section.
+Links, drafts, headings, lists and templates work as for Markdown files.
+Only the source's own `raw_html` setting applies to its pages.
 
 ## Front matter
 

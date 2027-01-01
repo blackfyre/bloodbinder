@@ -13,5 +13,7 @@ templates, and can add both later. The [quick start](quick-start.md) takes you f
 > This is an early release. Bloodbinder is written in [Blood](https://github.com/anomalyco/blood), a language in early pre-alpha, so expect faults
 > and keep a copy of your files.
 
-**What it cannot do yet:** tags, feeds, several languages in one site, smaller copies of pictures, a preview that follows your changes, and
-extensions. It runs on Linux with an x86-64 processor only. [What works and what does not](status.md) has the whole list.
+With [experimental extensions](status.md#extensions), you can add a filter, get pages from a program or change how a Markdown element looks.
+
+Bloodbinder does not yet support tags, feeds, several languages in one site, smaller copies of pictures or a preview that follows your changes.
+It runs on Linux with an x86-64 processor only. [What works and what does not](status.md) has the whole list.

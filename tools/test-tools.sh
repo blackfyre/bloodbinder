@@ -5,7 +5,7 @@
 # shellcheck disable=SC2059,SC2329 # the text to print holds the line breaks; functions are called by name
 set -eu
 # Each group with the number of its cases, written down so that a case that never ran is noticed.
-groups='sources:87 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 docs:10 extensions:7 trial:36 versions:6'
+groups='sources:87 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 docs:12 extensions:7 trial:36 versions:6'
 names=$(for group in $groups; do printf '%s ' "${group%:*}"; done)
 [ "${1:-}" != --list ] || { echo "$names"; exit 0; }
 # shellcheck disable=SC2086 # one word per group
@@ -424,6 +424,8 @@ runs docs && {
   copy="$work/docs-link"; fresh "$copy"; mkdir -p "$copy/out"; cp -r "$work/docs/out/release" "$copy/out"; ln -s /etc/hostname "$copy/docs/site/name.txt"
   expect 'the documentation is not read through a link' 1 'docs/site: expected folders and files, without links' env BLOODBINDER_ROOT="$copy" "$root/tools/docs.sh"
   mistake docs 'leads nowhere' "echo '[x](nosuch.md)' >> docs/site/status.md"
+  mistake docs 'expected an escaped label' "sed -i '/label:gsub/s/<>/>/' docs/site/functions.md"
+  mistake docs 'expected the old fingerprint to fail' "sed -i '/^bloodbinder build --allow-run/s/--allow-run .*/--allow-run books/' docs/site/content-sources.md"
 } > "$work/docs.out" &
 runs extensions && {
   # Each mistake is in the program, and the part builds it.

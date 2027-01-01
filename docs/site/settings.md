@@ -32,11 +32,31 @@ The form is [TOML](https://toml.io): a text always stands in quotation marks.
 | `extensions` | a table `[extensions.NAME]` for each extension in the folder `extensions/NAME` that the site uses | no extensions |
 | `params` | table with your own keys, for your [templates](templates.md) | empty |
 
-- **A key that is not in this table is an error.** Keys of your own go below `[params]`, which has to be the last part of the
-  file: every key below it counts as yours. A `title` there is not the title of the site, and a warning says so when the title is missing above. If you mean a key of
-  your own, give it another name.
-- **`raw_html`** allows [HTML in pages](markdown.md#html).
+- **An unknown top-level key is an error.** Put your own keys below `[params]`. Write the site's keys before the first table.
+  A `title` under `[params]` belongs to that table. Bloodbinder warns if the site has no title above it.
+- **`raw_html`** allows [HTML in pages](markdown.md#html) from files. Each content source has its own setting.
 - **`theme`** changes the [colours of code](highlighting.md#other-colours-for-code).
+
+## Extensions
+
+For each [experimental extension](status.md#extensions), add a table such as `[extensions.books]`.
+Its name must match the folder under `extensions/`. Use 1 to 64 characters from `a` to `z`, digits and hyphens, with a letter first.
+The build ignores an extension whose table you leave out.
+
+Put `extension.toml` in that folder. Use an ordinary folder and file, without links. The file can take up to 1 MiB.
+Set `interface = 1` and choose the `kind`. Unknown keys stop the build.
+
+- For [`functions`](functions.md), name the script in `file` and list its filters in `functions`. Leave the table in `bloodbinder.toml` empty.
+- For a [`content-source`](content-sources.md), give the command in `run` and request any environment variables in `env`.
+  The table in `bloodbinder.toml` takes the following keys.
+
+| Key | What the site asks for |
+|---|---|
+| `run` | Set this to `true`. The person who builds must [agree separately](content-sources.md#what-you-agree-to) |
+| `env` | List the names of variables to grant, for example `["BOOKS_TOKEN"]`. The default list is empty |
+| `folder` | A folder for the pages, such as `"library/books"`. The default is the extension name. It cannot be the site itself |
+| `raw_html` | Allow HTML and the attributes that need it for this source only. The default is `false` |
+| `settings` | The program's own keys under `[extensions.books.settings]` for `books`. The default table is empty |
 
 ## Build
 
@@ -54,7 +74,9 @@ it, unless you choose another one.
 | `--drafts` | Builds drafts too |
 | `--strict` | Takes each warning as an error, and then writes nothing. Two warnings can show only after the site is written, and the last line then says so: about what an interrupted build left behind, and about an empty folder that cannot be removed |
 | `--clock TIME` | Builds as if it were this time, a date as in front matter. Only the programs of extensions are told the time; nothing else in a site depends on it |
-| `--allow-run NAME` | Lets the program of the extension `NAME` run in this build without the agreement that `bloodbinder allow` keeps. `NAME=FINGERPRINT` does so only when the extension is still the one that had this fingerprint |
+| `--allow-run NAME` | Runs the named program as it stands, once, without asking. Use [`NAME=FINGERPRINT` in an automatic job](content-sources.md#an-automatic-job) |
+
+For identical output, use the same source, program, settings and `--clock` value. Each content source must give the same pages too.
 
 ## Messages
 
@@ -76,6 +98,24 @@ nothing was written: 1 error
 - **You may need more than one run** to see every error: the program looks for errors in links only when settings, front matter, grammars and the theme have none.
 
 The exit code is 0 when all is well, 1 when something is wrong with the site, and 2 when the command itself is.
+
+## Extension errors
+
+Bloodbinder gives the extension name and a category. It stops before writing the site.
+
+| Category | What happened | What to do |
+|---|---|---|
+| `settings` | A key, path, grant or function name is wrong | Check the named line in both the description and the settings |
+| `version` | Bloodbinder does not support this interface | Use a compatible extension or build of Bloodbinder |
+| `not-allowed` | The program lacks a matching agreement | Check the files, paths and settings before you agree again |
+| `start` | The script could not load or the program could not start | Check syntax, the interpreter, permissions and required variables |
+| `failed` | Lua raised an error or the program reported one | Read its message and check the input |
+| `ended` | The program stopped early or returned an error code | Check the error output. Finish with `done` and exit with code 0 on success |
+| `timeout` | The program took too long | Flush each line promptly and check for waits |
+| `limit` | A limit on work or size stopped the extension | Reduce the work or data. Check the [function](functions.md#limits) or [source](content-sources.md#limits) limits |
+| `answer` | A result does not fit the interface | Check the value, field names and JSON lines |
+| `secret` | An answer contains a granted value | Remove it from the answer. Check the [limits of detection](content-sources.md#what-the-program-gets) |
+| `files` | A file for publication appeared or changed while a program ran | Inspect the named files. Move private data outside the site before the next build |
 
 ## The output folder
 
@@ -127,8 +167,8 @@ without a warning.
 
 | Command | What it does |
 |---|---|
-| `bloodbinder explain FILE` | Says which address and which template a page gets, and why. There is an [example](templates.md#which-template-a-page-gets). With `--source FOLDER`, the page is in this source folder and not in the present one |
-| `bloodbinder allow NAME` | Shows what the program of an extension is and what it can do, and asks whether builds may run it. Without this agreement, no build starts it. With `--remove`, it takes the agreement back. `--source FOLDER` is as above |
+| `bloodbinder explain FILE` | Explains the [address and template](templates.md#which-template-a-page-gets) of a page on disk. It starts no content source. Use `--source FOLDER` to name another source folder |
+| `bloodbinder allow NAME` | Shows what would run and asks for your [agreement](content-sources.md#what-you-agree-to). Use `--remove` to take it back. `--source FOLDER` works as above |
 | `bloodbinder test-extension NAME` | Tests an extension of the site and writes no site: that it works, that it gives the same answers twice, and that the pages of a program fit into the site. A program needs the agreement as in a build, or `--allow-run NAME`. `--source FOLDER` is as above |
 | `bloodbinder licences` | Prints the licences of the program and of everything in it |
 | `bloodbinder version` | Prints the version |

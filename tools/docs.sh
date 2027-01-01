@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the documentation in docs/site with the released program, and follows the quick start and the page about publishing with the text of
+# Builds the documentation in docs/site with the released program, and follows the quick start, publishing and extensions with the text of
 # these pages: tools/docs.sh, after tools/release.sh. The commands run in containers without a network. The finished site stays in
 # out/docs/bloodbinder, because its addresses begin with /bloodbinder/: python3 -m http.server --bind 127.0.0.1 --directory out/docs shows it.
 # Needs Podman and Perl.
@@ -41,12 +41,17 @@ check() {
 # in_image IMAGE FOLDER COMMAND...: nothing can be written except FOLDER, which is the home folder, and /tmp.
 in_image() {
   image=$1 home=$2; shift 2
+  # Only an ordinary account can keep an agreement. The terminal answers the question from the example.
+  set -- "$image" "$@"
+  if [ "$home" = "$work/extensions" ]; then
+    set -- --userns keep-id --timeout 120 -e XDG_CACHE_HOME= -e XDG_STATE_HOME= -v "$here/tools/extension-programs/terminal.pl:/terminal.pl:ro" "$@"
+  fi
   podman run --rm --init --network none --read-only --tmpfs /tmp --security-opt label=disable --memory 3g --cpus 4 -e HOME=/home/ann -v "$home:/home/ann" -w /home/ann \
-    -v "$work/release:/release:ro" -v "$work/bin:/usr/local/bin:ro" -v "$work/pages:/pages:ro" -v "$here/tools/docs:/docs:ro" "$image" "$@"
+    -v "$work/release:/release:ro" -v "$work/bin:/usr/local/bin:ro" -v "$work/pages:/pages:ro" -v "$here/tools/docs:/docs:ro" "$@"
 }
 page() { perl "$here/tools/docs/page.pl" "$root/docs/site/$1" "$work/pages/$2" "$3"; }
 # blocks FOLDER COUNT: so many blocks of commands are there, and none that is not run.
-blocks() { [ "$(find "$work/pages/$1" -name '*.sh' | wc -l)" -eq "$2" ] || { echo "expected $2 blocks of commands in these sections of the page"; return 1; }; }
+blocks() { [ "$(find "$work/pages/$1" -maxdepth 1 -name '*.sh' | wc -l)" -eq "$2" ] || { echo "expected $2 blocks of commands in these sections of the page"; return 1; }; }
 
 if check 'the documentation, strict' in_image "$debian" "$work/site" bloodbinder build docs --out docs-site --strict; then
   if links "$work/site"; then echo 'error: the finished site: expected folders and files, without links'; exit 1; fi
@@ -99,4 +104,14 @@ publish() {
     git show pages:CNAME | grep -x notes.example.org; git show pages:index.html | grep "<h1.*Fourth notes"'
 }
 check 'the commands to publish a site, also into a branch of Git' publish || :
+
+extensions() {
+  page functions.md words '^A filter' && blocks words 1 &&
+    page functions.md chart '^A picture' && blocks chart 1 &&
+    page elements.md elements '.' && blocks elements 1 &&
+    page content-sources.md books '.' && blocks books 4 &&
+    mkdir "$work/extensions" &&
+    in_image "$("$here/dev" --image)" "$work/extensions" sh /docs/extensions.sh
+}
+check 'the examples of functions, Markdown elements and content sources' extensions || :
 exit "$failed"
