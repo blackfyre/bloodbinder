@@ -104,9 +104,34 @@ anything. So SHALL a source folder in which the list cannot be saved.
 - **WHEN** the list was edited and names `../thesis.txt`
 - **THEN** no file has changed, the error names the list and says what to do, and the exit code is 1
 
+#### Scenario: Nothing to save in a folder that cannot be written to
+- **WHEN** `.bloodbinder/` is there without a `.gitignore`, nothing can be written into it, and the build has nothing to change
+- **THEN** the build succeeds without a message
+
 #### Scenario: Two builds at the same time
 - **WHEN** a build starts while another build of the same source folder is writing
 - **THEN** it changes nothing and says so, and the exit code is 1
+
+### Requirement: Git leaves out the lists
+When a build takes up its lists and `.bloodbinder/` has no `.gitignore`, it SHALL write one with the line `*`, complete or not at all, so that Git leaves out the
+whole folder. Whatever has this name already SHALL stay as it is. No message SHALL be given about the file, which is neither content nor a file of the site. When it
+cannot be written, the build SHALL go on without it, and the next one tries again.
+
+#### Scenario: First build in a repository
+- **WHEN** a source folder in a Git repository is built for the first time
+- **THEN** `git status` lists nothing of `.bloodbinder/`, and no file outside it was changed for this
+
+#### Scenario: Folder from an earlier version
+- **WHEN** `.bloodbinder/` has lists and no `.gitignore`, and the site is built again without a change
+- **THEN** the file is there, and the build reports all files of the site as unchanged
+
+#### Scenario: Own file
+- **WHEN** `.bloodbinder/.gitignore` is a file with other content, an empty file, a link or a folder
+- **THEN** it is the same after the build, and no message names it
+
+#### Scenario: Commands that write nothing
+- **WHEN** `explain` runs in a source folder without `.bloodbinder/`, or a build of it fails because of an error in a page
+- **THEN** there is still no `.bloodbinder/`
 
 ### Requirement: A failed build leaves the old output
 When a build fails because of its content, templates, grammars or settings, the output folder SHALL keep the content it had before the build. When writing itself fails, the command SHALL say that the output is incomplete.

@@ -40,7 +40,33 @@ priv fn lock_list(place: Place) -> std.os.Fd needs { std.sys.Fs } fails { Fault 
         std.sys.IoError { kind: .WouldBlock, .. } => fail Fault { file: "", text: "another build of this source folder is running, so this one changed nothing; expected one build at a time" },
         std.sys.IoError { kind, .. } => fail unusable(kind),
     }
+    hide_from_git(notes)
     fd
+}
+
+/// Makes Git leave out the whole folder, this file included: the lists are of use on this computer only, and can hold its paths. Whatever has the name already
+/// stays. The output does not depend on this file, so a build goes on without it when it cannot be written; the next one tries again.
+priv fn hide_from_git(notes: str) needs { std.sys.Fs } {
+    let path = "$notes/.gitignore"
+    let new = "$path.new"
+    try {
+        // Left by a build that was interrupted here.
+        if std.sys.Fs.exists(new)? { std.sys.Fs.remove(new)? }
+        if std.sys.Fs.exists(path)? { return }
+        let _ = write_new(new, .Bytes(std.bytes.of_str("*\n")))?
+        sync_file(new)?
+        // Unlike a move, a second name never replaces a file that somebody makes just now. Not every disk has second names.
+        std.sys.Fs.link_os(std.path.OsPath.from_str(new), std.path.OsPath.from_str(path)) catch {
+            std.sys.IoError { kind, .. } => {
+                if !is_missing(kind) || std.sys.Fs.exists(path)? { fail std.sys.io(kind, path) }
+                std.sys.Fs.rename(new, path)?
+                sync_folder(notes)?
+                return
+            },
+        }
+        std.sys.Fs.remove(new)?
+        sync_folder(notes)?
+    } catch { std.sys.IoError { .. } => { let _ = try std.sys.Fs.remove(new) } }
 }
 
 priv fn unusable(kind: std.sys.IoKind) -> Fault {
