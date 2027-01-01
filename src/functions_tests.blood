@@ -141,6 +141,8 @@ test "values that go in" {
     for n in [9_007_199_254_740_993i64, 0 - 9_007_199_254_740_993, 9_223_372_036_854_775_807] {
         expect("$n", answer(echo, [.Whole { n }]), "refused: a function cannot get the number $n, because Lua would change it; *")
     }
+    // What a function may return, the next one gets, as in `x | f | g`.
+    for n in [1_152_921_504_606_846_976i64, 0 - 4_611_686_018_427_387_904] { expect("$n", answer(echo, [.Whole { n }]), "$n") }
     let deep: pages.Value = .List { items: [] }
     for _ in 0..101 { deep = .List { items: [deep] } }
     expect("deep", answer(echo, [deep]), "refused: a value for a function is nested more than 100 deep; expected less")
@@ -180,6 +182,23 @@ test "a result that is no value" {
     assert inside(nested.replace("N", "100")).starts_with("[[[")
     expect("deep", inside(nested.replace("N", "101")), "error: extension e: limit: the function `f` returned a table that is nested more than 100 deep*")
     expect("very deep", inside(nested.replace("N", "5000")), "error: extension e: limit: *")
+}
+
+test "a place with very long names stays short, and takes no memory for each level" {
+    let got = answer_within("function f() local k = string.rep(string.rep('\\1', 600), 1000) local t = { [k] = print } for i = 1, 99 do t = { [k] = t } end return t end", [], REAL)
+    assert got.starts_with("error: extension e: answer: the function `f` returned a function at `[") && got.len() < 10_000
+    // The names are taken whole where nothing is wrong.
+    assert answer_within("function f() return { [string.rep('\\1', 100000)] = 1 } end", [], REAL).len() > 100_000
+}
+
+test "many names for a large table, and for functions of Lua, take one look each" {
+    let names = ["n$i" for i in 0..2000]
+    let source = "local t = {} for i = 1, 900 do t[i] = {} for j = 1, 100 do t[i][j] = j end end for i = 0, 1999 do _G['n' .. i] = t end"
+    let begin = load([script("a", source, names)], [])
+    assert begin.failures.len() == 2000 && begin.failures[1999].text.contains("does not define the function `n1999`")
+    let own = ["assert", "error", "next", "pairs", "select", "type", "unpack"]
+    let failures = load([script("a", "function next() end function type() end", own)], []).failures
+    expect("own names", std.text.join([f.text.split("`")[3].clone() for f in failures], " "), "assert error pairs select unpack")
 }
 
 priv fn of_json(v: std.json.Value) -> pages.Value {
@@ -298,6 +317,7 @@ test "memory has an end" {
         "local s = ('x'):rep(1e6) local t = {} for i = 1, 100 do t[i] = s end return table.concat(t)"] {
         expect(source, answer_within("function f() $source end", [], REAL), limit)
     }
+    assert answer_within("function f() local t = {} for i = 1, 300000 do t[i] = {} end end", [], REAL).contains("262144 tables")
     // What a call leaves behind is not counted with the next one.
     let .Some(f) = load_within([script("e", "function f() return #string.rep('x', 4000000) end", ["f"])], [], REAL).functions else { assert false; return }
     let state = f.state()
