@@ -130,7 +130,7 @@ priv fn yaml_hint(text: str, line: u64, options: yaml.Options) -> str {
     else { return "" }
     let quoted = in_quotes(value)
     if quoted.is_empty() { return "" }
-    let next = try { let _ = yaml.parse_with("${text[0..start + sign + 1]} $quoted${text[end..]}", options)?; std.u64.MAX } catch { yaml.Error { line: other, .. } => other }
+    let next = try { let _ = yaml.Doc.parse("${text[0..start + sign + 1]} $quoted${text[end..]}", options)?; std.u64.MAX } catch { yaml.Error { line: other, .. } => other }
     if next <= line { "" } else { ". A text $what needs quotation marks${example(name, ": ", quoted)}" }
 }
 
@@ -187,8 +187,8 @@ priv fn toml_value(v: toml.Value) -> pages.Value {
 }
 
 priv fn yaml_fields(text: str, first_line: u64) -> Vec<Field> fails { Fault } {
-    let options = yaml.Options { allow_duplicate_keys: false, validate_aliases: true, max_depth: MAX_DEPTH, ..yaml.Options.default() }
-    let doc = yaml.parse_with(text, options) catch {
+    let options = yaml.Options { allow_duplicate_keys: false, validate_aliases: true, max_depth: MAX_DEPTH }
+    let doc = yaml.Doc.parse(text, options) catch {
         yaml.Error { line, msg, .. } => fail Fault { line: line + first_line - 1, text: "this is not valid YAML: $msg${yaml_hint(text, line, options)}" },
     }
     let out: Vec<Field> = []

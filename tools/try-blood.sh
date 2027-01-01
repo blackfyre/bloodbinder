@@ -26,7 +26,7 @@ case "${1:-}" in
     [ "${1:-}" != --newest ] || { echo "$version"; exit 0; } ;;
   *)
     version=$1
-    is_version "$version" || stop "expected a version such as 0.0.28"
+    is_version "$version" || stop "expected a version such as 0.0.29"
     ! newer "$pin" "$version" || stop "$version is older than the pinned $pin; Blood's migration only goes forward" ;;
 esac
 

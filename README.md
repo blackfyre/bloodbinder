@@ -66,7 +66,7 @@ podman volume rm bloodbinder-dev-cache
 podman image ls --filter reference=localhost/bloodbinder-dev   # then: podman image rm NAME:TAG
 ```
 
-With Blood 0.0.28 and Clang 16 or newer installed, the same `blood` commands should work without the container; that is not
+With Blood 0.0.29 and Clang 16 or newer installed, the same `blood` commands should work without the container; that is not
 tested.
 
 ## Licence
