@@ -136,8 +136,8 @@ test "the watch has to be open before parallel work, and is closed when the site
         let w = Watch.open()?
         let during = status("SigBlk")
         let end = try { (move w).close()?; "closed" } catch { Interrupted { .. } => "interrupted" }
-        // The signals 1, 2 and 15 are the bits 0, 1 and 14. Behind `close` a signal ends the command as it did before.
-        assert end == "closed" && during.ends_with("4003") && status("SigBlk").ends_with("0000")
+        // The signals 1, 2, 3 and 15 are the bits 0, 1, 2 and 14. Behind `close` a signal ends the command as it did before.
+        assert end == "closed" && during.ends_with("4007") && status("SigBlk").ends_with("0000")
         let numbers = [i for i in 0..1000u64]
         let _ = std.tasks.par_map(numbers) { x => x + 1 }
         if status("Threads") == "1" { return }
@@ -189,9 +189,9 @@ test "a signal that was ignored at the start stays ignored, also in the program"
         }
         assert again("trap '' HUP;")? == std.sys.Exit.Code { code: 0 }
     }
-    assert [s.number() for s in not_ignored(ignored_signals("0000000000000001"))] == [2, 15]
-    assert [s.number() for s in not_ignored(ignored_signals("0000000000004002"))] == [1]
-    assert [s.number() for s in not_ignored(ignored_signals(""))] == [2, 15, 1]
+    assert [s.number() for s in not_ignored(ignored_signals("0000000000000001"))] == [2, 15, 3]
+    assert [s.number() for s in not_ignored(ignored_signals("0000000000004002"))] == [1, 3]
+    assert [s.number() for s in not_ignored(ignored_signals(""))] == [2, 15, 1, 3]
     assert is_ignored(ignored_signals("0000000000010000"), 17) && !is_ignored(ignored_signals("fffffffffffeffff"), 17)
 }
 

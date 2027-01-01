@@ -72,6 +72,62 @@ pub fn render_site(site: pages.Site, move library: highlight.Library) -> Texts {
     Texts { contents, messages }
 }
 
+/// What `render_site` will say about the text and the links of a site whose content sources, with their pages in `folders`, have not run yet. A link into such a folder, or to a folder
+/// around it, is left out: whether it leads somewhere shows only with their pages. Code and pictures give warnings only, which need more work and count only when they are `wanted`.
+pub fn known_before(site: pages.Site, folders: [str], wanted: bool, mut library: highlight.Library) -> Vec<bloodbinder.Message> {
+    let options = Options { raw_html: site.settings.raw_html, own: template.elements_of(site.parts) }
+    let drafts = [draft(p.body, p.file, p.body_line, options, "") for p in site.pages]
+    let (index, left_out) = (index_of(site), index_of_left_out(site))
+    let out: Vec<bloodbinder.Message> = []
+    let broken = Set.new<str>()
+    let places = [address_of_folder(site, f) for f in folders]
+    for i in 0..drafts.len() {
+        for m in drafts[i].messages { out.push(m.clone()) }
+        for link in drafts[i].links {
+            if !can_change(folder_of(site.pages[i].file), link.address, folders, places) { let _ = url_of(site, index, left_out, drafts, i, link, mut out) }
+            if wanted { let _ = sizes_of(index, folder_of(site.pages[i].file), link, mut broken, mut out) }
+        }
+        if wanted {
+            let content = drafts[i].content.clone()
+            colour(mut content, site.pages[i].file, mut library, mut out)
+        }
+    }
+    bloodbinder.sort_messages(mut out)
+    out
+}
+
+/// The address below which the pages of a source in the folder `name` have theirs: that of the nearest folder around it that the site has a page for, and the parts that follow.
+pub fn address_of_folder(site: pages.Site, name: str) -> str {
+    let end = name.len()
+    loop {
+        let around = name[0..end].clone()
+        for p in site.pages {
+            if !(folder_of_page(p.file) is .Some(folder) && folder == around) { continue }
+            let out = p.address.clone()
+            // Below a page with the address of a file there is no telling.
+            if !out.ends_with("/") { return "/" }
+            for part in name[end..].clone().split("/") { if !part.is_empty() { out.push("${content.segment(part)}/") } }
+            return out
+        }
+        if end == 0 { return "/" }
+        end = std.text.rfind(around, "/") ?? 0
+    }
+}
+
+/// Whether a page in one of `folders`, whose pages have their addresses below `places`, can change what the address leads to.
+priv fn can_change(folder: str, address: str, folders: [str], places: [str]) -> bool {
+    let path = address[0..address.find("#") ?? address.len()].clone()
+    path = path[0..path.find("?") ?? path.len()].clone()
+    if path.is_empty() { return false }
+    for written in [path.clone(), decoded_address(path)] {
+        // This can also be an address, which does not show the folder of the file.
+        if path.starts_with("/") { for p in places { let (one, other) = ("${small_name(written)}/", small_name(p)); if one.starts_with(other) || other.starts_with(one) || one == "//" { return true } } }
+        let name = small_name(joined(folder, written) ?? continue)
+        for f in folders { let other = small_name(f); if name.is_empty() || name == other || name.starts_with("$other/") || other.starts_with("$name/") { return true } }
+    }
+    false
+}
+
 /// The text of a content source is not trusted more than a page: what the site allows its own pages does not count for it, only what the table of the extension says.
 priv fn may_have_html(site: pages.Site, p: pages.Page) -> bool {
     if p.extension.is_empty() { return site.settings.raw_html }

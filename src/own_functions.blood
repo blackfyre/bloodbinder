@@ -1,0 +1,15 @@
+/// Reads the scripts of a site's extensions. The module `functions` itself reads no files.
+namespace bloodbinder
+
+/// `folder` is the source folder that `extensions` were read from. Without an extension of the kind `functions` nothing is read or prepared.
+pub fn own_functions(folder: str, extensions: [extension.Extension]) -> functions.Loading needs { std.sys.Fs } {
+    let scripts: Vec<functions.Script> = []
+    let failures: Vec<extension.Failure> = []
+    for e in extensions {
+        if !(e.description.kind() is .Functions) { continue }
+        let text = content.script_of(folder, e) catch { f => { failures.push(move f); continue } }
+        scripts.push(functions.Script { extension: e.clone(), text })
+    }
+    if !failures.is_empty() || scripts.is_empty() { return functions.Loading { functions: .None, failures } }
+    functions.load(scripts, template.filter_names())
+}

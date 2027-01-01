@@ -64,6 +64,9 @@ priv fn why_no_page(folder: str, site: pages.Site, wanted: str) -> str needs { s
             return "$name is a draft, lies in a section that is one, or holds only drafts, so it has no address and no template"
         }
     }
+    for e in sources_of(site.extensions) {
+        if wanted == e.table.folder || wanted.starts_with("${e.table.folder}/") { return "$name is no file of the site, and whether the extension `${e.name}` gives such a page is not known here: explain starts no program" }
+    }
     let nearest = site.pages[0].file.clone()
     let distance = std.u64.MAX
     for p in site.pages {

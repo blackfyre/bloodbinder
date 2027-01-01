@@ -1,0 +1,107 @@
+/// The command `test-extension`: the tests that every extension of a kind has to pass, for its author. It writes no site.
+namespace bloodbinder
+
+/// What was tested. `failed` has the lines of each test that failed, with the reasons below it. `warnings` make no test fail.
+priv struct Tested { priv passed: Vec<str> = [], priv failed: Vec<str> = [], priv warnings: Vec<str> = [], priv interrupted: Option<programs.Interrupted> = .None }
+
+priv fn Tested.note(mut t: Tested, test_: str, faults: [str]) {
+    if faults.is_empty() { t.passed.push("passed: $test_"); return }
+    t.failed.push("failed: $test_")
+    for f in faults { t.failed.push(f.clone()) }
+}
+
+priv fn test_extension(c: ExtensionCommand) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random } fails { Wrong, std.sys.IoError } {
+    let reading = content.read(c.folder, content.Options { other_folder: "bloodbinder test-extension NAME --source FOLDER" })
+    let .Some(site) = reading.site else { complain([m.line_of_text() for m in reading.messages])?; return 1 }
+    let e = extension_named(c.name, site.extensions)?
+    check_allowed(c.allowed, [one.clone() for one in sources_of(site.extensions) if one.name == e.name])?
+    let t = if reading.base is .Some(base) && e.description.kind() is .ContentSource {
+        // As in a build, no program starts when the templates or the scripts cannot be read.
+        let faults = template_faults(c.folder, site)
+        if !faults.is_empty() { complain(faults)?; return 1 }
+        let plan = Plan { folder: c.folder.clone(), settings: site.settings.clone(), sources: [e.clone()], base: base.clone(), allowed: c.allowed.clone(), drafts: false, time: std.sys.Clock.wall(), times: 2 }
+        tested_source(gather(plan)?, base)
+    } else { tested_functions(c.folder, e) }
+    complain(t.warnings)?
+    say(t.passed)?
+    complain(t.failed)?
+    if t.interrupted is .Some(i) { return i.end_command() }
+    if t.failed.is_empty() { 0 } else { 1 }
+}
+
+priv fn template_faults(folder: str, site: pages.Site) -> Vec<str> needs { std.sys.Fs } {
+    let (own, scripts) = (own_templates(folder, site), own_functions(folder, site.extensions))
+    let out = [m.line_of_text() for m in own.messages if m.level is .Error]
+    for f in scripts.failures { for l in f.lines() { out.push(l.clone()) } }
+    if out.is_empty() { for m in (template.load_own(own.sources, move scripts.functions)).messages { if m.level is .Error { out.push(m.line_of_text()) } } }
+    out
+}
+
+/// The names of the tests. A test that could not be made, because one before it failed, is not named.
+priv const ENDS: str = "the program runs, keeps to the interface and ends"
+priv const LEAVES: str = "the program leaves the files of the site as they were"
+priv const SAME: str = "two runs with the same request give the same answers"
+priv const FITS: str = "its pages fit into the site"
+
+priv fn tested_source(g: Gathered, base: content.Base) -> Tested needs { std.sys.Fs } {
+    let t = Tested { warnings: [m.line_of_text() for m in g.warnings], interrupted: g.interrupted.clone() }
+    let (left, others): (Vec<str>, Vec<str>) = ([], [])
+    for f in g.failures { for l in f.lines() { if f.category is .Files { left.push(l.clone()) } else { others.push(l.clone()) } } }
+    if g.interrupted is .None { t.note(ENDS, others) }
+    // Without a run there is nothing to say about the files.
+    if !left.is_empty() || (!g.answers.is_empty() && g.interrupted is .None) { t.note(LEAVES, left) }
+    if g.answers.len() == 2 && g.interrupted is .None {
+        t.note(SAME, differences(g.answers[0], g.answers[1]))
+        let whole = content.with_pages(base, g.answers[0].pages)
+        t.note(FITS, [m.line_of_text() for m in whole.messages if m.level is .Error])
+    }
+    t
+}
+
+/// What differs between two runs: pages that only one of them gave, fields of the others, and warnings. Both lists of pages are in the order of their paths.
+priv fn differences(a: sources.Answers, b: sources.Answers) -> Vec<str> {
+    let out: Vec<str> = []
+    let (i, k): (u64, u64) = (0, 0)
+    while i < a.pages.len() || k < b.pages.len() {
+        let order: Ordering = if i == a.pages.len() { .Greater } else if k == b.pages.len() { .Less } else { a.pages[i].path.cmp(b.pages[k].path) }
+        match order {
+            .Less => { out.push("${shown(extension.shortened(a.pages[i].path))}: only the first run gave this page"); i += 1 },
+            .Greater => { out.push("${shown(extension.shortened(b.pages[k].path))}: only the second run gave this page"); k += 1 },
+            .Equal => {
+                let fields = content.different_fields(a.pages[i], b.pages[k])
+                if !fields.is_empty() { out.push("${shown(extension.shortened(a.pages[i].path))}: differs in ${std.text.join(["`$f`" for f in fields], ", ")}") }
+                i += 1
+                k += 1
+            },
+        }
+    }
+    if [m.text.clone() for m in a.warnings] != [m.text.clone() for m in b.warnings] { out.push("the warnings differ") }
+    out
+}
+
+priv const LOADS: str = "the script runs and defines its functions"
+priv const ANSWERS: str = "each function gives the same answer to the same value on two pages"
+
+priv fn tested_functions(folder: str, e: extension.Extension) -> Tested needs { std.sys.Fs } {
+    let t = Tested { }
+    let loading = own_functions(folder, [e.clone()])
+    let faults: Vec<str> = []
+    for f in loading.failures { for l in f.lines() { faults.push(l.clone()) } }
+    t.note(LOADS, faults)
+    let .Some(all) = loading.functions else { return t }
+    let different: Vec<str> = []
+    for name in all.names() {
+        for value in [pages.Value.Text("Words, and more words."), pages.Value.Whole(3), pages.Value.List([pages.Value.Whole(1), pages.Value.Text("two")]), pages.Value.Map([pages.Entry { name: "key", value: .Text("value") }])] {
+            if said_by(all, name, value) != said_by(all, name, value) { different.push("`$name` gives another answer the second time"); break }
+        }
+    }
+    t.note(ANSWERS, different)
+    t
+}
+
+/// What a function makes of a value on a new page. It may refuse a value that is not meant for it, and has to do so each time.
+priv fn said_by(all: functions.Functions, name: str, value: pages.Value) -> str {
+    let state = all.state()
+    try { content.value_text(all.call(mut state, name, [value.clone()])?) } catch { functions.Refused { text } => "refused: $text", extension.Failure { category, text, .. } => "${category.name()}: $text" }
+}

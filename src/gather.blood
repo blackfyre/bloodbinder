@@ -1,0 +1,99 @@
+/// The one way from a command to the programs of a site: the agreement to each, their runs, and what they leave behind. `build` and `test-extension` go this way, and nothing else does.
+namespace bloodbinder
+
+/// What the command line allows for this run: `--allow-run NAME`, or `--allow-run NAME=FINGERPRINT`.
+pub struct Allowed { pub name: str, pub fingerprint: Option<str> = .None }
+
+/// The content sources to run, in the order of their names. `base` is the site as it was read before. Each program runs `times` times with the same request.
+priv struct Plan {
+    priv folder: str, priv settings: pages.Settings, priv sources: Vec<extension.Extension>, priv base: content.Base, priv allowed: Vec<Allowed>,
+    priv drafts: bool, priv time: std.time.Timestamp, priv times: u64 = 1,
+    /// Whether a warning stops everything, as an error does.
+    priv strict: bool = false,
+}
+
+/// `answers` has those of each run of each source, and is complete unless there is a failure or an interruption. `failures` are not sorted: each can have lines of a program below it.
+/// After an interruption all programs have ended and all copies are gone, and the command has to end by the signal.
+priv struct Gathered { priv answers: Vec<sources.Answers>, priv warnings: Vec<Message>, priv failures: Vec<extension.Failure>, priv interrupted: Option<programs.Interrupted> = .None }
+
+priv fn sources_of(extensions: [extension.Extension]) -> Vec<extension.Extension> { [e.clone() for e in extensions if e.description.kind() is .ContentSource] }
+
+/// Why the command line cannot be followed, when it allows something that could not run here.
+priv fn check_allowed(allowed: [Allowed], sources: [extension.Extension]) fails { Wrong } {
+    for a in allowed {
+        if sources.find_index({ e => e.name == a.name }) is .Some(_) { continue }
+        let names = ["`${e.name}`" for e in sources]
+        fail Wrong { text: "--allow-run names ${shown(extension.shortened(a.name))}, which is no extension with a program here; expected ${if names.is_empty() { "no `--allow-run`, because this site has none" } else { std.text.join(names, ", ") }}" }
+    }
+}
+
+/// Runs the programs of `p`. Everything that can be wrong without them has to be looked at before. The signals are watched from before the first copy until the last one is gone, so
+/// this has to come before any parallel work.
+priv fn gather(p: Plan) -> Gathered
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random } fails { std.sys.IoError } {
+    let out = Gathered { answers: [], warnings: [], failures: [] }
+    if p.sources.is_empty() { return out }
+    let w = programs.Watch.open() catch { programs.NotWatched { why } => {
+        out.failures.push(extension.Failure { extension: p.sources[0].name.clone(), category: .Start, text: why, file: content.SETTINGS_FILE.clone(), line: p.sources[0].table.line })
+        return out
+    } }
+    let copies = Vec.new_linear<agreement.Copy>()
+    // Those whose program ran, also when it failed.
+    let ran: Vec<programs.Ready> = []
+    let trouble: Option<std.sys.IoError> = .None
+    try { run_all(p, w, mut copies, mut ran, mut out)? } catch { std.sys.IoError { kind, path } => trouble = .Some(std.sys.IoError { kind, path }), other => out.interrupted = .Some(other) }
+    Vec.drain_with(move copies) { move c => if agreement.remove(move c) is .Some(m) { out.warnings.push(m.clone()) } }
+    let closed = try (move w).close()
+    if closed is .Err(i) && out.interrupted is .None { out.interrupted = .Some(i.clone()) }
+    // From here on a second signal ends the command at once, and nothing of a program is left.
+    if !ran.is_empty() { for f in sources.left_files(p.base, p.sources[(ran.len() - 1) / p.times].name, ran) { out.failures.push(f.clone()) } }
+    if trouble is .Some(e) { fail e.clone() }
+    out
+}
+
+/// Makes the copies, asks for the agreements and runs the programs. No program starts unless all may run, have what they were granted, and the person was told what `--allow-run` allows.
+priv fn run_all(p: Plan, w: programs.Watch, mut copies: Vec<agreement.Copy>, mut ran: Vec<programs.Ready>, mut out: Gathered)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random } fails { std.sys.IoError, programs.Interrupted } {
+    let agreed: Vec<agreement.Agreed> = []
+    for e in p.sources {
+        // A program can change the copy in which it runs, so each run has one of its own. All are made and compared before the first run.
+        for _ in 0..p.times {
+            w.check()?
+            try {
+                copies.push_linear(agreement.copy(p.folder, p.settings, e)?)
+                agreed.push(agreement.permit(copies[copies.len() - 1], permission_for(e.name, p.allowed))?)
+            } catch { f => { out.failures.push(f); break } }
+        }
+    }
+    if !out.failures.is_empty() { return }
+    let all: Vec<programs.Ready> = []
+    let requests: Vec<str> = []
+    for i in 0..agreed.len() {
+        try {
+            all.push(programs.ready(agreed[i])?)
+            requests.push(sources.request(copies[i].extension, p.settings, p.base.folder(), p.drafts, p.time)?)
+        } catch { f => out.failures.push(f) }
+    }
+    if !out.failures.is_empty() { return }
+    for i in 0..p.sources.len() { for text in all[i * p.times].warnings() { out.warnings.push(Message { level: .Warning, file: "", line: 0, text: text.clone() }) } }
+    if p.strict && !out.warnings.is_empty() { return }
+    let width = terminal_width()
+    for i in 0..p.sources.len() {
+        if permission_for(p.sources[i].name, p.allowed) is .Record { continue }
+        let lines = allow.once(copies[i * p.times], width) catch { f => { out.failures.push(f); return } }
+        say(lines)?
+    }
+    for i in 0..all.len() {
+        ran.push(all[i].clone())
+        let answers = sources.ask(copies[i].extension, all[i], requests[i], programs.Limits { }, w) catch {
+            extension.Failure { extension: name, category, text, file, line, output } => { out.failures.push(extension.Failure { extension: name, category, text, file, line, output }); return },
+            other => fail other,
+        }
+        out.answers.push(move answers)
+    }
+}
+
+priv fn permission_for(name: str, allowed: [Allowed]) -> agreement.Permission {
+    for a in allowed { if a.name == name { return if a.fingerprint is .Some(hex) { .Fingerprint(hex.clone()) } else { .Once } } }
+    .Record
+}

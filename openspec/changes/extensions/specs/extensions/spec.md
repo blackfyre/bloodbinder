@@ -151,8 +151,8 @@ An agreement SHALL hold for one source folder, by its real path, for the exact c
 - **THEN** the agreement is for the content that was shown, and the next build asks again
 
 #### Scenario: Hidden parts
-- **WHEN** the folder holds a file whose name begins with a dot, a name that is not UTF-8, or a name, a value of the table or a command line with characters outside ASCII
-- **THEN** the number of all files and the names that begin with a dot are shown, those characters are shown as codes, and nothing is left out of the command line or the table
+- **WHEN** the folder holds a file whose name begins with a dot, or a name, a value of the table or a command line with characters outside ASCII
+- **THEN** the number of all files and the names that begin with a dot are shown, those characters are shown as codes, and nothing is left out of the command line or the table. A name that is not UTF-8 is an error of the site, which every command that reads the extension reports before it shows or starts anything
 
 #### Scenario: Agreement taken back
 - **WHEN** the user runs `bloodbinder allow books --remove`

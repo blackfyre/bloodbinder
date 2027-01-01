@@ -19,13 +19,22 @@ pub const NOT_FOUND: str = "/404.html"
 /// Writes each page with its template. `contents` is in the order of `Site.pages`; `own` are the site's templates, as `template_name` names them; `style`
 /// is the address of the style sheet, see `look`. `functions` are those of extensions.
 pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source], style: str, move functions: Option<functions.Functions> = .None) -> Written {
-    let names = [s.name.clone() for s in own]
-    let choices = [choose(p, names) for p in site.pages]
-    let messages: Vec<bloodbinder.Message> = []
-    for c in choices { if c.error is .Some(m) { messages.push(m.clone()) } }
+    write_loaded(site, contents, own, style, load_own(own, move functions))
+}
+
+/// The site's own templates with the built-in ones.
+pub fn load_own(own: [Source], move functions: Option<functions.Functions> = .None) -> Loading {
     let sources = built_in_templates()
     for s in own { sources.push(element_source(s)) }
-    let Loading { templates, messages: faults } = load(sources, move functions)
+    load(sources, move functions)
+}
+
+/// The same as `write_site`, with the templates that `load_own` made of `own`.
+pub fn write_loaded(site: pages.Site, contents: [pages.Content], own: [Source], style: str, move loading: Loading) -> Written {
+    let names = [s.name.clone() for s in own]
+    let choices = [choose(p, names) for p in site.pages]
+    let messages = faults_of(site, choices)
+    let Loading { templates, messages: faults } = move loading
     for m in faults { messages.push(m.clone()) }
     let .Some(t) = templates else { return stopped(messages) }
     if bloodbinder.has_errors(messages) { return stopped(messages) }
@@ -104,7 +113,7 @@ priv fn unknown_words(settings: pages.Settings, own: [Source]) -> Vec<bloodbinde
 }
 
 /// Whether the site has something at the address, or below it, which would need a folder of this name.
-priv fn has_address(site: pages.Site, address: str) -> bool {
+pub fn has_address(site: pages.Site, address: str) -> bool {
     for p in site.pages {
         if is_at(p.address, address) { return true }
         for f in p.files { if is_at(f.address, address) { return true } }

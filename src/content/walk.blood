@@ -6,6 +6,8 @@ namespace content
 /// folders that earlier builds wrote to. `theme_entry` is the place of the theme file itself, which can be a link, and `theme_real` its real path.
 priv struct Source {
     priv path: str, priv real: str, priv output_real: str = "", priv output_entry: str = "", priv former: Vec<str> = [], priv theme_entry: str = "", priv theme_real: str = "",
+    /// The paths of the extensions that the settings name. The names in them were checked before.
+    priv extensions: Vec<str> = [],
 }
 
 /// Folders of the source folder that are used and not published.
@@ -153,7 +155,7 @@ priv fn walk(source: Source, path: str, name: str, real: str, mut open: Vec<str>
         if is_over(links) { return folder }
     }
     for raw in listing.invalid {
-        if raw.len() > 0 && raw[0] == '.' { continue }
+        if (raw.len() > 0 && raw[0] == '.') || source.extensions.find_index({ e => is_inside(path, e) }) is .Some(_) { continue }
         messages.push(error(below(path, std.text.from_utf8_lossy(raw)), 0, "this name is not valid UTF-8; expected a name in UTF-8. Rename it"))
     }
     let entries = listing.entries

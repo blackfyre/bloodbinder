@@ -29,7 +29,7 @@ The form is [TOML](https://toml.io): a text always stands in quotation marks.
 | `output` | path of a folder, seen from the source folder | `"public"` |
 | `raw_html` | `true` or `false` | `false` |
 | `theme` | path of a theme file in the source folder | the built-in colours |
-| `extensions` | none yet. The name is kept for later: this version has no extensions, and a site with this key is an error | no extensions |
+| `extensions` | a table `[extensions.NAME]` for each extension in the folder `extensions/NAME` that the site uses | no extensions |
 | `params` | table with your own keys, for your [templates](templates.md) | empty |
 
 - **A key that is not in this table is an error.** Keys of your own go below `[params]`, which has to be the last part of the
@@ -53,7 +53,8 @@ it, unless you choose another one.
 | `--base-url URL` | The address at which the site will be. It takes precedence over the setting `base_url` |
 | `--drafts` | Builds drafts too |
 | `--strict` | Takes each warning as an error, and then writes nothing. Two warnings can show only after the site is written, and the last line then says so: about what an interrupted build left behind, and about an empty folder that cannot be removed |
-| `--clock TIME` | Builds as if it were this time, a date as in front matter. Nothing in a site depends on the time yet, so it changes nothing |
+| `--clock TIME` | Builds as if it were this time, a date as in front matter. Only the programs of extensions are told the time; nothing else in a site depends on it |
+| `--allow-run NAME` | Lets the program of the extension `NAME` run in this build without the agreement that `bloodbinder allow` keeps. `NAME=FINGERPRINT` does so only when the extension is still the one that had this fingerprint |
 
 ## Messages
 
@@ -107,6 +108,8 @@ without a warning.
 | Command | What it does |
 |---|---|
 | `bloodbinder explain FILE` | Says which address and which template a page gets, and why. There is an [example](templates.md#which-template-a-page-gets). With `--source FOLDER`, the page is in this source folder and not in the present one |
+| `bloodbinder allow NAME` | Shows what the program of an extension is and what it can do, and asks whether builds may run it. Without this agreement, no build starts it. With `--remove`, it takes the agreement back. `--source FOLDER` is as above |
+| `bloodbinder test-extension NAME` | Tests an extension of the site and writes no site: that it works, that it gives the same answers twice, and that the pages of a program fit into the site. A program needs the agreement as in a build, or `--allow-run NAME`. `--source FOLDER` is as above |
 | `bloodbinder licences` | Prints the licences of the program and of everything in it |
 | `bloodbinder version` | Prints the version |
 | `bloodbinder help` | Prints all commands and options |

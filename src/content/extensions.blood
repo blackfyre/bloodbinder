@@ -59,6 +59,7 @@ priv fn read_extension(source: Source, t: NamedTable, mut failures: Vec<extensio
     let table = table_of(t, kind, mut failures)
     let .Some(d) = description else { return .None }
     check_files(source, t.name, d, mut failures)
+    check_names(source, t.name, mut failures)
     check_access(t.name, d, table, mut failures)
     .Some(extension.Extension { name: t.name.clone(), description: d.clone(), table })
 }
@@ -291,6 +292,34 @@ priv fn check_files(source: Source, name: str, d: extension.Description, mut fai
     if why_not_ordinary(on_disk(source, "${extension.FOLDER}/$name"), path) is .Some(why) {
         failures.push(of_description(name, extension.line_of(d.lines, key), "`$key` names ${quoted(path)}, but $why; expected an ordinary file in the folder of the extension"))
     }
+}
+
+/// Each name in the folder is UTF-8, also one that begins with a dot, because `allow` shows them all. Links are not followed: the copy refuses them. Deep or large folders are
+/// refused there too, so this stops at the same number of entries.
+priv fn check_names(source: Source, name: str, mut failures: Vec<extension.Failure>) needs { std.sys.Fs } {
+    let folders: Vec<str> = ["${extension.FOLDER}/$name"]
+    let (next, seen): (u64, u64) = (0, 0)
+    while next < folders.len() && seen <= agreement.MAX_ENTRIES {
+        let folder = folders[next].clone()
+        next += 1
+        let listing = std.sys.Fs.list_lossless(on_disk(source, folder)) catch {
+            std.sys.IoError { kind, .. } => { failures.push(extension.Failure { file: folder, line: 0, ..of_settings(name, 0, "this folder cannot be read: ${reason(kind)}; expected a folder that can be read") }); continue },
+        }
+        seen += listing.entries.len() + listing.invalid.len()
+        for raw in listing.invalid { failures.push(extension.Failure { file: below(folder, std.text.from_utf8_lossy(raw)), line: 0, ..of_settings(name, 0, "this name is not valid UTF-8; expected a name in UTF-8. Rename it") }) }
+        for e in listing.entries { if e.kind is .Dir { folders.push(below(folder, e.name)) } }
+    }
+}
+
+/// The content of the script of the extension `e`, which is of the kind `functions`. The file can have changed since the settings were read, so it is looked at again.
+pub fn script_of(folder: str, e: extension.Extension) -> Vec<u8> needs { std.sys.Fs } fails { extension.Failure } {
+    let .Functions { file, .. } = e.description.work else { return [] }
+    let at = "${e.folder()}/$file"
+    if why_not_ordinary(std.path.join(folder, e.folder()), file) is .Some(why) { fail extension.Failure { file: at, line: 0, ..of_settings(e.name, 0, "$why; expected an ordinary file in the folder of the extension") } }
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(std.path.join(folder, at), functions.MAX_FILE) catch {
+        std.sys.IoError { kind, .. } => fail extension.Failure { file: at, line: 0, ..of_settings(e.name, 0, "this file cannot be read: ${reason(kind)}; expected a script with at most ${functions.MAX_FILE} bytes") },
+    }
+    bytes.view_of().to_vec()
 }
 
 /// The site has to say that a program may run, and has to grant each variable that it asks for. This is not the agreement of the person who builds.

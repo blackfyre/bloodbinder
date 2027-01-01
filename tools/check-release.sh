@@ -9,7 +9,7 @@ root=${BLOODBINDER_ROOT:-$here}
 name=bloodbinder-linux-x86_64
 
 # The commands that are tried. A command that the help names has to be here, or be `help` itself.
-commands='version explain build licences'
+commands='version explain build allow test-extension licences'
 
 debian=$(sed -n 's/^FROM \(docker.io[^ ]*debian:trixie-slim@[^ ]*\).*/\1/p' "$here/container/Containerfile")
 alpine=docker.io/library/alpine:3.25.1@sha256:4982316723c1242097cdb63f1362899011d8f95168da8a619a774453b7d9e1c1
@@ -54,10 +54,13 @@ done
 version=$(sed -n 's/^ *version: *"\([^"]*\)".*/\1/p' "$root/package.blood")
 
 # The example site. `explain` reads it and `build` writes into a copy.
-mkdir -p "$work/site/guide" "$work/site/templates"
+mkdir -p "$work/site/guide" "$work/site/templates" "$work/site/extensions/shout"
 printf '# Notes\n\n[Start](guide/start.md)\n' > "$work/site/index.md"
 # shellcheck disable=SC2016 # the backticks are Markdown
 printf -- '---\ntitle: Start\n---\n```rust\nfn main() {}\n```\n' > "$work/site/guide/start.md"
+printf '[extensions.shout]\n' > "$work/site/bloodbinder.toml"
+printf "interface = 1\nkind = 'functions'\nfile = 'shout.lua'\nfunctions = ['shout']\n" > "$work/site/extensions/shout/extension.toml"
+printf 'function shout(text) return string.upper(text) end\n' > "$work/site/extensions/shout/shout.lua"
 
 # try PLACE COMMAND...: COMMAND, followed by arguments for the program, runs it in the folder $site.
 try() {
@@ -73,6 +76,12 @@ try() {
         if "$@" explain guide/start.md > "$work/log" 2>&1 && grep -qx 'address: /guide/start/' "$work/log" && grep -qx 'template: page.html' "$work/log"; then
           ok "$place: explain"
         else bad "$place: explain, expected the address /guide/start/ and the template page.html"; fi ;;
+      allow)
+        if "$@" allow shout > "$work/log" 2>&1 || ! grep -q 'needs a person who can see it' "$work/log"; then bad "$place: allow, expected that it asks nothing without a terminal"
+        else ok "$place: allow asks nothing without a terminal"; fi ;;
+      test-extension)
+        if "$@" test-extension shout > "$work/log" 2>&1 && [ "$(grep -c '^passed: ' "$work/log")" = 2 ]; then ok "$place: test-extension, with a script"
+        else bad "$place: test-extension, expected two lines that begin with 'passed: '"; fi ;;
       licences)
         if "$@" licences > "$work/log" 2>&1 && grep -q 'GCC Runtime Library Exception' "$work/log" && grep -qF "$(sed -n 3p "$root/licences/blood.txt")" "$work/log"; then ok "$place: licences"
         else tail -n 5 "$work/log" > "$work/end"; mv "$work/end" "$work/log"; bad "$place: licences, expected those of Blood and GCC among them"; fi ;;
@@ -161,7 +170,7 @@ for tool in $tools; do
 done
 
 # Without this, nobody would notice that a command is not tried.
-grep -aoE 'bloodbinder [a-z]+ ' "$files/$name" | sort -u | while read -r _ command; do
+grep -aoE 'bloodbinder [a-z-]+ ' "$files/$name" | sort -u | while read -r _ command; do
   case " $commands help " in *" $command "*) ;; *) echo "$command" ;; esac
 done > "$work/log"
 [ ! -s "$work/log" ] || bad 'the help of the program names a command that tools/check-release.sh does not try: add it to commands'

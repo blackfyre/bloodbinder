@@ -18,11 +18,6 @@ pub struct Command {
     priv variables: Vec<str>,
 }
 
-pub fn Command.extension(c: Command) -> view str { c.extension }
-
-/// The folder in which it runs.
-pub fn Command.folder(c: Command) -> view str { c.folder }
-
 /// Where the program was found, or the path in the extension as its description has it, when it is a file of the extension.
 pub fn Command.program(c: Command) -> view str { c.program }
 
@@ -157,7 +152,7 @@ pub fn Interrupted.end_command(i: Interrupted) -> u8 needs { std.sys.Process } {
     (128 + i.signal.number()).to_u8()
 }
 
-/// SIGINT, SIGTERM and SIGHUP no longer end this command while a watch is open. Without one, a signal would leave a program running, which has a session of its own.
+/// SIGINT, SIGTERM, SIGHUP and SIGQUIT no longer end this command while a watch is open. Without one, a signal would leave a program running, which has a session of its own.
 pub linear struct Watch { priv signals: std.sys.SignalWatcher }
 
 pub struct NotWatched { pub why: str }
@@ -192,7 +187,7 @@ priv fn is_ignored(bits: u64, signal: i32) -> bool { bits & (1u64 << (signal - 1
 
 /// Which signals to watch.
 priv fn not_ignored(bits: u64) -> Vec<std.sys.Signal> {
-    let all: [std.sys.Signal; 3] = [.Int, .Term, .Hup]
+    let all: [std.sys.Signal; 4] = [.Int, .Term, .Hup, .Quit]
     [s for s in all if !is_ignored(bits, s.number())]
 }
 

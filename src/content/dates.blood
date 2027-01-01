@@ -3,12 +3,9 @@ namespace content
 
 pub const DATE_FORMS: str = "a date such as 2026-12-31, 2026-12-31T18:30 or 2026-12-31T18:30:00+01:00"
 
-/// Whether front matter could hold `text` as a date.
-pub fn is_date(text: str) -> bool { date_of(text) is .Some(_) }
-
 /// Reads `2026-12-31`, with a time after `T` or a space, and `Z` or an offset after the time. Without an offset it is UTC, on every
 /// machine. Parts of a second are accepted and left out.
-priv fn date_of(text: str) -> Option<pages.Date> {
+pub fn date_of(text: str) -> Option<pages.Date> {
     let b: [u8] = text
     if b.len() < 10 || b[4] != '-' || b[7] != '-' { return .None }
     let year = number(b, 0, 4)?

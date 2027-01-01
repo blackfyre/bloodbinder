@@ -3,7 +3,7 @@
 What can go wrong in Bloodbinder, what prevents it, and which test shows that. A change that adds a new way in or out updates this page. How to
 report a fault privately is in [SECURITY.md](../SECURITY.md).
 
-The page describes the state of 1 January 2027. It is that of version 0.1.1.
+The page describes the state of 1 January 2027. It is that of version 0.1.1, except for [extensions](#extensions-phase-2), which are in no release yet.
 
 | State | Meaning |
 |---|---|
@@ -225,7 +225,20 @@ for version 0.0.29 says:
 
 ## Extensions, phase 2
 
-Extensions do not exist yet. These are questions that their design must answer; nothing is decided here.
+Extensions are in no release yet. With them, a command can start a program that came with a site. A program can then do whatever the account of the
+person can do, and Bloodbinder does not limit it. What it guards is the way there: the person has agreed outside the site, to exactly what runs.
+The tests are in `src/extension_commands_tests.blood` unless another file is named.
+
+| What happens, and who could cause it | What prevents it | Test or check | State |
+|---|---|---|---|
+| Somebody builds a folder that they downloaded, and its settings start a program | Each program needs an agreement, kept outside the site by `bloodbinder allow`, or `--allow-run` on the command line | "no command starts the program of a stranger's site"; `src/agreement_tests.blood`: "an agreement holds for the next build, and nothing of a copy stays". Check `imports` keeps every other file from making an agreement or starting a process | Covered |
+| `yes` is typed or pasted before the question is there, or comes from a file | What was typed before the question is dropped, and the command asks only when its input and its output are terminals | "the question is asked in a terminal, and only an answer to it counts", "no command starts the program of a stranger's site" | Covered |
+| A program starts although the site cannot be built, so it does its work for nothing | What can be known to be wrong without the programs is looked at before the first one starts, and all need their agreement before then. Some things show only afterwards: what pages of a source can change, a file of somebody else at the place of a page, a file in `templates` that nothing uses, and a folder that cannot be written to | "no program starts when anything before it is wrong" | Covered for these cases |
+| A program fails, or gives a wrong page, and half a site is published | The output folder is changed only after all pages are made | "a failure of a program leaves the site as it was" | Covered |
+| A program, its child or its copy stays after the command | Both are ended and the copy is removed before the command ends, also after Ctrl+C and Ctrl+\\ | "Ctrl+C or Ctrl+\\ while a program runs ends it and its child, and leaves no copy"; `src/programs_tests.blood` has the other signals. SIGKILL, a crash and a process that left its group on purpose are not covered | Covered, except for those three |
+| A program leaves a file in the source folder, and it is published | The build fails and names it. The next build cannot tell where it came from | "a failure of a program leaves the site as it was", which has such files | Covered for the build in which the file came |
+
+Each of these questions of the design gets its row here, with the test that answers it, before a release:
 
 - **Access:** a separate program can do whatever the user's account can do. How does an author learn that before the first run, and can the
   system limit it?

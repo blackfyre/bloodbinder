@@ -1,0 +1,68 @@
+/// The command `allow`: asks a person whether builds may run the program of an extension. What it says is in `allow`.
+namespace bloodbinder
+
+/// The exit code is 0 only when the person agreed, or took an agreement back.
+priv fn allow_extension(c: ExtensionCommand) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random } fails { Wrong, std.sys.IoError } {
+    if c.is_removal {
+        // Nothing of the site is read, so this also works when the extension or the whole site cannot be used any more.
+        let was_there = agreement.withdraw(c.folder, c.name) catch { f => { complain(f.lines())?; return 1 } }
+        say([allow.removed(was_there)])?
+        return 0
+    }
+    if !has_terminal() { complain(allow.no_terminal(c.name).lines())?; return 1 }
+    let setup = content.read_setup(c.folder)
+    let .Some(settings) = setup.settings else { complain([m.line_of_text() for m in setup.messages])?; return 1 }
+    let e = program_named(c.name, setup.extensions)?
+    let w = programs.Watch.open() catch { programs.NotWatched { why } => { complain(["error: $why"])?; return 1 } }
+    let (code, lines): (u8, Vec<str>) = (1, [])
+    let trouble: Option<std.sys.IoError> = .None
+    let stopped_by: Option<programs.Interrupted> = .None
+    try { if asked(c.folder, settings, e, w)? { code = 0 } } catch {
+        std.sys.IoError { kind, path } => trouble = .Some(std.sys.IoError { kind, path }),
+        extension.Failure { extension: name, category, text, file, line, output } => lines = (extension.Failure { extension: name, category, text, file, line, output }).lines(),
+        other => stopped_by = .Some(other),
+    }
+    let closed = try (move w).close()
+    if closed is .Err(i) { stopped_by = .Some(i.clone()) }
+    // The cursor still stands behind the question.
+    if stopped_by is .Some(i) { let _ = try say([""]); return i.end_command() }
+    if trouble is .Some(why) { fail why.clone() }
+    complain(lines)?
+    code
+}
+
+/// The extension of this name, when it has a program.
+priv fn program_named(name: str, extensions: [extension.Extension]) -> extension.Extension fails { Wrong } {
+    let e = extension_named(name, extensions)?
+    if e.description.kind() is .Functions { fail Wrong { text: "the extension `$name` has no program: its functions reach nothing outside the templates, so they need no agreement" } }
+    e
+}
+
+priv fn extension_named(name: str, extensions: [extension.Extension]) -> extension.Extension fails { Wrong } {
+    for e in extensions { if e.name == name { return e.clone() } }
+    let names = [e.name.clone() for e in extensions]
+    let hint = if names.is_empty() { "the settings of this site name none" } else { let (like, _) = content.nearest(name, names); "the nearest is `$like`" }
+    fail Wrong { text: "the site has no extension ${shown(extension.shortened(name))}; $hint. To read another folder, use `--source FOLDER`" }
+}
+
+/// Shows the extension, asks, and keeps the agreement when the answer is `yes`. What is shown and what is kept is the same private copy, which is gone afterwards in any case.
+priv fn asked(folder: str, settings: pages.Settings, e: extension.Extension, w: programs.Watch) -> bool
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Signals, std.sys.Clock, std.sys.Random } fails { extension.Failure, programs.Interrupted, std.sys.IoError } {
+    w.check()?
+    let c = agreement.copy(folder, settings, e)?
+    defer { if agreement.remove(move c) is .Some(m) { let _ = try complain([m.line_of_text()]) } }
+    answered(c, w)?
+}
+
+priv fn answered(c: agreement.Copy, w: programs.Watch) -> bool
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Signals, std.sys.Clock } fails { extension.Failure, programs.Interrupted, std.sys.IoError } {
+    agreement.check_keeping(c)?
+    let q = allow.ask(c, terminal_width())?
+    say(q.lines)?
+    let typed = ask(q.prompt, w)?
+    if typed is .None { say([""])? }
+    let a = allow.answer(c, q, typed ?? "")?
+    say(a.lines)?
+    a.is_kept
+}
