@@ -166,7 +166,7 @@ runs release && {
   expect 'release notices a list for another program' 1 'the checksum is another one' tried
   files; sed -i '/relatedSpdxElement/s/"SPDXRef-musl"/"SPDXRef-other"/' "$program.spdx.json"
   expect 'release notices a part that is not on the list' 1 "contains 'musl', which is not on the list" tried
-  files; sed -i '/"versionInfo"/s/0\.0\.28/0.0.27/' "$program.spdx.json"
+  files; sed -i "/\"versionInfo\"/s/\"$pin\"/\"0.0.1\"/" "$program.spdx.json"
   expect 'release notices a part with another version' 1 'is not what tools/parts.pl makes' tried
   image="$work/image"; mkdir "$image"
   files; tar -xf "$program-image.tar" -C "$image"; chmod u+w "$image"/*.tar

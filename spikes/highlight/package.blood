@@ -1,6 +1,6 @@
 Package {
     name: "spike"
     entry: "spike.main"
-    toolchain: "0.0.28"
+    toolchain: "0.0.29"
     deps: [Dep { name: "syntax", source: .Blood }, Dep { name: "regex", source: .Blood }]
 }

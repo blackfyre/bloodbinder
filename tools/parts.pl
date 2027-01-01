@@ -19,13 +19,14 @@ sub stop { my $text = "error: @_\n"; utf8::encode($text) if utf8::is_utf8($text)
 sub text_of { my ($path) = @_; open my $in, '<:raw', $path or stop("$path: $!"); local $/; return scalar(<$in>) // '' }
 
 # What the program itself shows. Packages of Blood are below .blood/pkgs, our own below packages, and Blood's library and runtime are in std.
+# Each path stands there once and ends with a zero byte. The same path in a text, such as a licence, does not end so.
 sub found_in {
     my ($program) = @_;
     my %found;
     $found{"blood-$1"} = 1 while $program =~ m{\.blood/pkgs/([a-z0-9_]+)/}g;
     $found{$1} = 1 while $program =~ m{\bpackages/([a-z0-9_]+)/src/}g;
-    $found{bloodbinder} = 1 if $program =~ m{(?<![\w/])src/[a-z0-9_/]+\.blood:\d};
-    $found{'blood-std'} = 1 if $program =~ m{(?<![\w/])std/[a-z0-9_/]+\.blood:\d};
+    $found{bloodbinder} = 1 if $program =~ m{(?<![\w/])src/[a-z0-9_/]+\.blood\0};
+    $found{'blood-std'} = 1 if $program =~ m{(?<![\w/])std/[a-z0-9_/]+\.blood\0};
     $found{"grammar $1"} = 1 while $program =~ m{<config>\s*<name>([^<]+)</name>}g;
     # musl's text for the error 0; other C libraries have another one.
     $found{musl} = 1 if $program =~ /\0No error information\0/;

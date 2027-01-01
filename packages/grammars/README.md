@@ -27,7 +27,7 @@ the list, and a notice that is missing.
 
 [`chroma-3.1.1.tsv`](chroma-3.1.1.tsv) is the evidence: `packages/highlight` ran the test files of Chroma 3.1.1 with Chroma's own grammar
 files, and kind and text of every token were compared. `./dev sh tools/chroma.sh` prints the table again, and `tools/check.sh chroma`
-fails when it changes. Measured with Blood 0.0.28 on Linux x86-64:
+fails when it changes. Measured with Blood 0.0.29 on Linux x86-64:
 
 | State | Languages | Test files | Files with the same tokens |
 |---|---:|---:|---:|

@@ -208,8 +208,8 @@ The specification
 ## Gaps in Blood's memory safety
 
 Bloodbinder is written in safe Blood, but Blood is early pre-alpha. [Its security
-policy](https://github.com/anomalyco/blood/blob/v0.0.28/.github/SECURITY.md)
-for version 0.0.28 says:
+policy](https://github.com/anomalyco/blood/blob/v0.0.29/.github/SECURITY.md)
+for version 0.0.29 says:
 
 - "the ownership checker is early pre-alpha and still accepts some unsafe programs"
 - safety "also depends on the compiler, the runtime, `std`, LLVM and any native code you link"
