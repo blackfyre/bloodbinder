@@ -158,6 +158,8 @@ test "a site with nothing to list in its navigation has none" {
     }
 }
 
+/// The usual limit of 30 seconds is too near on a slow machine, with address checks.
+@timeout(ms: 60000)
 test "very many sections are not listed in the navigation of each page" {
     for (count, others) in [(100u64, 99u64), (101u64, 0u64)] {
         let files: Vec<(str, str)> = [("s$i/p.md", "x") for i in 0..count]
