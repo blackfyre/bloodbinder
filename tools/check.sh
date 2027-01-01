@@ -31,8 +31,7 @@ part_check() { "$here/dev" blood check; }
 part_test() { "$here/dev" blood test; }
 # The same tests, and an error for each access to memory that is not theirs.
 part_addresses() { "$here/dev" blood test --asan; }
-# Unlike the other commands, lint does not fetch the packages that are missing.
-part_lint() { "$here/dev" blood pkg fetch && "$here/dev" blood lint; }
+part_lint() { "$here/dev" blood lint; }
 # The licences that the program prints have to be those of what the container puts into it.
 part_licences() { "$here/dev" sh tools/licences.sh --check; }
 part_chroma() { "$here/dev" sh tools/chroma.sh --check; }
