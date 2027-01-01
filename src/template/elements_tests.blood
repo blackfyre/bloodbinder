@@ -54,11 +54,13 @@ test "what the template of each element gets" {
     let link = "[$common{{ element.url }}|{{ element.title }}|{{ element.external }}|{{ element.content }}]\n"
     let heading = "[{% if element.id %}<i id=\"{{ element.id }}\">{% endif %}|$common{{ element.level }}|{{ element.text }}|{{ element.content }}]"
     let quote = "[$common{{ element.kind }}|{{ element.content }}]"
+    let templates: [(str, str)] = [("image", image), ("link", link), ("heading", heading), ("quote", quote)]
     for (name, body, expected) in [
         ("image", "![a\nb `c` ![d](e) <k>](b/p.svg)", "[||| width=&#34;30&#34; height=&#34;20&#34;|/d/b/p.svg|a\nb c d &lt;k&gt;||30x20|true]\n"),
         ("image", "x ![a](b/p.svg \"t\"){#i .k .l width=60 title=u}", "<p>x [i|k+l|width=60;| width=&#34;60&#34; height=&#34;40&#34;|/d/b/p.svg|a|t|60x40|false]</p>\n"),
         ("image", "![a](https://y.org/?a=1&b=é){title=u}", "[||title=u;||https://y.org/?a=1&amp;b=%C3%A9|a|u|x|true]\n"),
         ("image", "- ![a](b/p.svg#x)\n- [ ] ![b](b/p.svg#x)\n- ![c](b/p.svg#x) c", "<ul>\n<li>[||||/d/b/p.svg#x|a||x|true]</li>\n<li class=\"task\"><label><input type=\"checkbox\" disabled> [||||/d/b/p.svg#x|b||x|false]</label></li>\n<li>[||||/d/b/p.svg#x|c||x|false] c</li>\n</ul>\n"),
+        ("image", "![a](b/p.svg#x)", "[||||/d/b/p.svg#x|a||x|true]\n"),
         ("image", "[![a](b/p.svg#x)](b/c.md)", "<p><a href=\"/d/b/c/\">[||||/d/b/p.svg#x|a||x|false]</a></p>\n"),
         ("image", "| ![a](b/p.svg#x) |\n|-|\n", "<div class=\"table\" tabindex=\"0\"><table>\n<thead>\n<tr>\n<th>[||||/d/b/p.svg#x|a||x|false]</th>\n</tr>\n</thead>\n</table></div>\n"),
         ("link", "[a *b*](b/c.md#über-uns 't').", "<p>[||||/d/b/c/#%C3%BCber-uns|t|false|a <em>b</em>].</p>\n"),
@@ -67,10 +69,16 @@ test "what the template of each element gets" {
         ("heading", "## A `b` [c](b/c.md) {.k lang=de title=u}", "[<i id=\"a-b-c\">|a-b-c|k|lang=de;title=u;| lang=&#34;de&#34; title=&#34;u&#34;|2|A b c|A <code>b</code> <a href=\"/d/b/c/\">c</a>]\n"),
         ("quote", "> a\n{.k cite=\"https://y.org\"}\n\n> [!NOTE]\n> b *c*\n{#n}\n", "[|k|cite=https://y.org;| cite=&#34;https://y.org&#34;||<p>a</p>\n]\n[n||||note|<p>b <em>c</em></p>\n]\n"),
     ] {
-        let template = match name { "image" => image.clone(), "link" => link.clone(), "heading" => heading.clone(), _ => quote.clone() }
-        let got = text_with(body, "", only(name, template))?
+        let got = text_with(body, "", [t.clone() for t in templates if t.0 == name])?
         // `html_attributes` are written between tags here, where nothing escapes them.
         expect(got.ends_with(expected.replace("=&#34;", "=\"").replace("&#34; ", "\" ").replace("&#34;|", "\"|")), "$body\n     gave $got\n expected $expected")
+    }
+}
+
+test "an image with a footnote reference beside it or in its description is not alone" {
+    for (line, is_alone) in [("![a](b/p.svg)", true), ("![a](b/p.svg){.k}", true), ("![a[^1]](b/p.svg) some text", false), ("![a[^1]](b/p.svg)", false), ("![a](b/p.svg)[^1]", false), ("![a](b/p.svg) text[^1]", false), ("- ![a](b/p.svg)[^1]", false)] {
+        let got = text_with("Before[^1].\n\n$line\n\n[^1]: n", "", only("image", "({{ element.alone }})"))?
+        expect(got.contains("($is_alone)"), "$line gave $got")
     }
 }
 
@@ -141,6 +149,23 @@ test "an address that the Markdown part let through does the same in the same pl
     // Places where no value can stand refuse this one too.
     for template in ["<a href={{ element.url }}>x</a>", "<a onclick=\"{{ element.url }}\">x</a>", "<script>{{ element.url }}</script>", "<a {{ element.url }}>x</a>"] { assert text_with("[a](b/c.md)", "", only("link", template))?.contains("templates/markdown/link.html:1: error: this value is in") }
     assert text_with("[a](b/c.md)", "", only("link", "{{ element.url | length }}{{ element.url == \"/d/b/c/\" }}"))? == "<p>7true</p>\n"
+}
+
+test "the address of an element finds an entry of a map" {
+    let settings = "[params.labels]\n'/d/b/c/' = 'C <'\n'/d/b/p.svg' = 'data:image/png;base64,AAAA'"
+    for (template, expected) in [
+        ("{{ site.params.labels[element.url] }}", "C &lt;"), ("{% set l = site.params.labels[element.url] %}{{ l }}", "C &lt;"), ("{{ (site.params.labels | default({}))[element.url] }}", "C &lt;"),
+        ("{% set l = (site.params.labels | default({}))[element.url] %}{{ l }}", "C &lt;"), ("{{ site.params.labels[element.url ~ \"x\"] | default(\"none\") }}", "none"),
+    ] {
+        let got = text_with("[a](b/c.md)", settings, only("link", template))?
+        expect(got == "<p>$expected</p>\n", "$template gave $got")
+    }
+    // What is found is a value of the settings, which nobody has checked. Other marks find nothing, as before.
+    for template in ["<img src=\"{{ site.params.labels[element.url] }}\">", "{% set l = site.params.labels[element.url] %}<img src=\"{{ l }}\">", "<img src=\"{{ (site.params.labels | default({}))[element.url] }}\">"] {
+        let got = text_with("![a](b/p.svg)", settings, only("image", template))?
+        expect(got.contains("was replaced by `#`") && !got.contains("=\"data:"), "$template gave $got")
+    }
+    assert text_with("[a](b/c.md)", settings, only("link", "{{ site.params.labels[element.url | raw] }}"))?.contains("is looked for in a map")
 }
 
 /// The pages of a content source have a permission of their own. What the Markdown part refuses for one is not there for a template, whatever the site allows.
