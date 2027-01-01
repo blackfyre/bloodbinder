@@ -35,6 +35,29 @@ pub struct Date {
     pub seconds: i64,
 }
 
+/// As its author may write it in front matter: `2026-12-31` or `2026-12-31T18:30:00+01:00`.
+pub fn Date.written(d: Date) -> str {
+    let out = "${digits(d.year, 4)}-${digits(d.month, 2)}-${digits(d.day, 2)}"
+    if !d.has_time { return out }
+    out.push("T${digits(d.hour, 2)}:${digits(d.minute, 2)}:${digits(d.second, 2)}")
+    if d.offset == 0 { out.push("Z"); return out }
+    out.push(d.zone(":"))
+    out
+}
+
+/// The time zone: `+01:00`.
+pub fn Date.zone(d: Date, between: str) -> str {
+    let minutes = if d.offset < 0 { 0 - d.offset } else { d.offset }
+    "${if d.offset < 0 { "-" } else { "+" }}${digits(minutes / 60, 2)}$between${digits(minutes % 60, 2)}"
+}
+
+/// The number with zeros in front, up to `width` digits.
+pub fn digits(n: i64, width: u64) -> str {
+    let out = "$n"
+    while out.len() < width { out = "0$out" }
+    out
+}
+
 @derive(Copy, Eq, Show) pub enum Kind { Home, Section, Page }
 
 /// A file that is published unchanged. `file` is its path in the source folder.
