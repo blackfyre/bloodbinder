@@ -280,10 +280,12 @@ test "the results for a page have a limit for all of its parts together" {
 }
 
 test "the search in a map of a function counts as work, for all parts of a page together" {
-    let search = "{% set r = 20000 | names %}{% for a in r.k %}{% if r.m[a] %}{% endif %}{% if a in r.m %}{% endif %}{% endfor %}-"
-    let got = site_with(HUGE, [("a.md", std.text.repeat("```\nx\n```\n\n", 12)), ("templates/code.html", search.clone()), ("templates/page.html", "-")])?
-    expect(got.starts_with("templates/code.html:1: error: this page takes more than 10000000 steps; "), extension.shortened(got))
-    expect_page(HUGE, search, "-")?
+    // Each `[ ]` and each `in` looks at up to 7,000 names, so both loops count as about 500,000 steps, and the calls in the page as 8,500,000.
+    let search = "{% set r = 7000 | names %}{% for a in r.k %}{% if r.m[a] %}{% endif %}{% endfor %}{% for a in r.k %}{% if a in r.m %}{% endif %}{% endfor %}"
+    for (blocks, expected) in [(1u64, "a.md: -"), (2u64, "templates/page.html:1: error: this page takes more than 10000000 steps; ")] {
+        let got = site_with("$HUGE$SMALL_ONES", [("a.md", std.text.repeat("```\nx\n```\n\n", blocks)), ("templates/code.html", search.clone()), ("templates/page.html", "${many(85)}-")])?
+        expect(got.starts_with(expected), "$blocks blocks gave ${extension.shortened(got)}")
+    }
 }
 
 @timeout(ms: 5000)

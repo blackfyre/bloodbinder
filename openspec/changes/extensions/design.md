@@ -272,7 +272,8 @@ message for that form shows the right one. Filters are the only form, because a 
   without that, a call with a new text of 7 KB met the limit after 3,166 calls.
 - **Limit that we state:** each call counts as 1,000 of the 10,000,000 steps of a page, because the package does not tell how many a call used. The calls of all parts of a page count together. Functions written to waste time can therefore keep one page busy for many minutes before it fails.
 - **Limits for a page as a whole,** because its code blocks and elements are templates of their own, and each would otherwise start to count again: the steps, and 100,000,000 bytes for all results of functions. The value and the arguments of one call count as one value, at most 32,000,000 bytes,
-  because each is copied for the call. A map from a function can have very many names, so each search in one counts as steps once a page has called a function. Two pages that only searched in maps of 20,000 and 100,000 names failed after 8.4 s and 12.6 s.
+  because each is copied for the call. A map from a function can have very many names, so each search in one counts as one step for 100 names once a page has called a function. Pages that only searched in maps of 10 to 100,000 names then met the limit of steps
+  after 0.5 s to 1.3 s of the processor's time, and pages with loops alone after 0.7 s to 1.0 s. With one step for 1,000 names it was up to 11.2 s. A page can still search once for each of about 30,000 names in a map of that size.
 - **No limit for a whole site:** many pages can each stay just below theirs. The same holds for templates without functions.
 - **No line for an error in Lua.** The package gives none for errors while a script runs. The message names the function and the line of the template.
 
