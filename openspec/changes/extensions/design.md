@@ -5,13 +5,13 @@
 `proposal.md` has the reasons. Phase 1 released version 0.1.0 with templates, grammars and a theme that a site can change without a rebuild. The design of phase 1 had a section on
 extensions for the whole project and left its details to this change. [What this change corrects](#corrections-to-the-earlier-design) is listed below.
 
-Facts that shape the design. The trials ran on 1 January 2027 outside this repository, with Blood 0.0.28, on one machine with Fedora Linux 44 and Linux 7.3.11:
+Facts that shape the design. The trials ran on 1 January 2027 outside this repository, with Blood 0.0.29, on one machine with Fedora Linux 44 and Linux 7.3.11:
 
 - **Blood's package `lua`** is Lua 5.1 without `io`, `os`, `debug`, `package`, `require`, `load`, `loadstring`, `loadfile`, `dofile` and coroutines. It declares no capability and no foreign code. It has
   limits for steps, depth, tables and memory, and a script cannot catch them. Work inside its library counts as steps too: with 1,000,000 steps allowed, `string.rep` for a text of 4 MB was refused. Endless loops, also inside `pcall`,
-  ended after 0.05 s to 0.1 s at 10,000,000 steps; endless recursion and a text of 1 GB within 0.1 ms. A pattern that is too complex and a sorting function that contradicts itself ended as ordinary errors. After the limit of memory each later call in the same
+  ended after 0.05 s to 0.06 s at 10,000,000 steps; endless recursion and a text of 1 GB within 0.1 ms. A pattern that is too complex and a sorting function that contradicts itself ended as ordinary errors. After the limit of memory each later call in the same
   state failed, until its memory was collected.
-- **A separate program** in Python gave 1,000 pages of 3 KB in 43 to 49 ms, its start included; the first page was there after 23 to 28 ms. Silent and endless programs were ended by limits of time and size, and 5 MB of error output
+- **A separate program** in Python gave 1,000 pages of 3 KB in 36 to 45 ms, its start included; the first page was there after 20 to 28 ms. Silent and endless programs were ended by limits of time and size, and 5 MB of error output
   blocked nothing. A child of the program ended with the group. A child that had made a session of its own went on running.
 - **Blood can start a program** in a group of its own with a given environment, read with a time limit, and end the group. Its compiler refuses code that can lose sight of a running child.
 - **A program loads more than its folder.** In a trial, a script in `extensions/b/` loaded a module from `node_modules/` of the site, two folders above. After it was copied to a folder outside the site it did
@@ -190,7 +190,7 @@ The list in `tools/check-imports.pl` gets `lua` for `functions`, and the use of 
 | Template for tables | later | Its data are rows, cells and their alignment. No site has asked |
 | Elements and code blocks in Lua | no need | A template gives `element.url` or `code.source` to a function. One way less to learn and to keep stable |
 | Shortcodes | later, as a change of its own before phase 3 | They are new syntax in page text and no foreign code, so none of the questions of this change is about them |
-| Functions by a program | later | A call costs more: 1,000 small ones took 53 ms with the start of Python, and 0.6 ms in Lua. A site with such a need can prepare the values in a source |
+| Functions by a program | later | A call costs more: 1,000 small ones took 52 ms with the start of Python, and 0.5 ms in Lua. A site with such a need can prepare the values in a source |
 | Content source in Lua | later | Without files and network a script has only what its settings hold |
 | Checks | later | A program that reads the output folder after the build does this today without an interface. What is missing is the line of the page |
 | Build steps | later | They change output files, which needs rules for own and foreign files. Phase 4 has the first real use |
@@ -252,7 +252,7 @@ message for that form shows the right one. *Open: the maintainer may prefer call
 - **Values, not HTML.** A result is escaped as any text. Only the template can say `raw`, and whoever writes the template is trusted. No extension can hand over finished HTML by itself.
 - **No pages.** `page` and `site` are references to everything. Passing one would copy the site for each call and make its whole shape part of the interface.
 - **A fresh state for each page.** A new state, the trial script of 2 KB run in it and one call took 0.03 ms. Without it, a result could depend on which page was written before.
-- **Limits:** 10,000,000 steps, a depth of 200 and 64 MiB for each call, which are the package's own values. Whether fewer would do for the text of a long page was not measured. The state is cleaned between calls, because the package only counts memory up:
+- **Limits:** 10,000,000 steps, a depth of 200 and 64 MiB for each call, which are the package's own values. They were enough to count the words of a text of 4 MB, while 1,000,000 were not enough to go through such a text once with other functions. The state is cleaned between calls, because the package only counts memory up:
   without that, a call with a new text of 7 KB met the limit after 3,166 calls.
 - **Limit that we state:** each call counts as 1,000 of the 10,000,000 steps of a page, because the package does not tell how many a call used. Functions written to waste time can therefore keep one page busy for many minutes before it fails.
 - **No line for an error in Lua.** The package gives none for errors while a script runs. The message names the function and the line of the template.
@@ -341,7 +341,7 @@ such as `bwrap` or more code, and some systems forbid it to normal accounts. Rul
 **Recommended: a.** *Open: the maintainer decides.* Way b can follow without breaking the messages: it adds keys to `extension.toml`. A person who wants a fence today can build in a container.
 
 What a program gets is small in any case: `PATH` without relative folders and folders of the project, the granted variables, one message, and a session of its own without the terminal. This keeps secrets from honest programs and from their error messages. It does not stop a
-program from reading the same secrets elsewhere. **Limit:** a file that was already open in whatever started Bloodbinder, beyond input, output and error output, stays open in the program. The trial saw this with Blood 0.0.28, and its way to start a program has no option against it.
+program from reading the same secrets elsewhere. **Limit:** a file that was already open in whatever started Bloodbinder, beyond input, output and error output, stays open in the program. The trial saw this with Blood 0.0.29, and its way to start a program has no option against it.
 
 ### 6. Pages of a source have fewer rights than files
 
@@ -382,13 +382,13 @@ Measured on 1 January 2027 with the machine and the version of Blood named under
 | What | Time |
 |---|---|
 | A new, empty state of Lua | 0.015 ms |
-| Reading the trial script of 2 KB | 0.05 ms |
+| Reading the trial script of 2 KB | 0.045 ms |
 | A new state, running the script that was read before, one small call | 0.03 ms |
-| A small call in a state that is there | 0.0006 ms, and 0.0075 ms with cleaning after it |
-| Counting the words of 7 KB, as `reading_minutes` does | 0.11 ms |
-| A source in Python with 1,000 pages of 3 KB, start included | 43 to 49 ms |
+| A small call in a state that is there | 0.0005 ms, and 0.007 ms with cleaning after it |
+| Counting the words of 7 KB, as `reading_minutes` does | 0.10 ms |
+| A source in Python with 1,000 pages of 3 KB, start included | 36 to 45 ms |
 
-With `lua` and a command that uses it, the program grew from 5,414,088 to 5,765,352 bytes. `build` for `docs/site` took 40.2 ms of the processor's time with it and 40.5 ms without (median of 22 builds each, in turns), and the output had the same bytes. The feature itself
+With `lua` and a command that uses it, the program grew from 5,242,152 to 5,562,408 bytes. `build` for `docs/site` took 32.2 ms of the processor's time with it and 33.1 ms without (median of 40 builds each, in turns), and the output had the same bytes. The feature itself
 is not written, so what the finished program costs is not known yet.
 
 
