@@ -4,7 +4,7 @@ weight: 10
 ---
 # What works and what does not yet
 
-This is the state of version 0.1.1. It corrects faults of version 0.1.0, the first release.
+This is the state of version 0.1.2, a security repair. It adds nothing else to version 0.1.1.
 
 > [!WARNING]
 > Bloodbinder is written in [Blood](https://github.com/anomalyco/blood), a language in early pre-alpha. Blood promises no compatibility before its
