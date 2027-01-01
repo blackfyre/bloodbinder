@@ -81,7 +81,7 @@ the first command adds it. The others set names that the steps use:
 ```sh
 gh auth refresh -h github.com -s workflow
 export GH_REPO=blackfyre/bloodbinder
-version=0.1.1
+version=0.1.2
 ```
 
 ### Only before the first release: done
@@ -154,7 +154,7 @@ The maintainer has set all of this. It was read with the commands of step 3 on 1
    gh release edit "v$version" --notes-file NOTES.md
    ```
 
-7. Publish. This sets the tag `v0.1.1` on the commit that was checked, and starts the workflow `pages`:
+7. Publish. This sets the tag `v0.1.2` on the commit that was checked, and starts the workflow `pages`:
 
    ```sh
    gh release edit "v$version" --draft=false --latest
@@ -183,13 +183,20 @@ The maintainer has set all of this. It was read with the commands of step 3 on 1
   gh workflow run pages.yml --ref main
   ```
 
-  The workflow `release` works only on `main`. A correction on another branch needs an edit of that workflow first.
+- **A correction while `main` holds more than corrections** is made on a branch from the tag of the last release, as version 0.1.2 was on `release-0.1`. GitHub runs the workflow `release` as it
+  stands on that branch, and there its condition has to name the branch beside `main`. On `main` it names only `main`. Differences from the steps above:
+  - **Step 3** does not apply, because the workflow `check` runs only for `main`. The workflow `release` runs the same checks before it makes the draft, except `tools/test-tools.sh`: run this one by hand.
+  - **Step 4** has `--ref release-0.1` in place of `--ref main`. Commit nothing to either branch until the draft is there.
+  - **The commit has other workflows than `main`**, so the step "Make the draft" can fail with 403 or 404. For version 0.1.2 it worked. If it fails, the checked files are still there for seven days:
+    `gh run download NUMBER -n release` gets them, and an administrator makes the draft with the last command of that step and the commit of the run.
+  - **The newest version** is published as in step 7. The workflow `pages` then publishes the documentation from its tag.
+  - **The same correction** goes to `main` in a pull request, with the new version number.
 
 ## What can fail
 
 | What fails | How to notice it | What to do |
 |---|---|---|
-| The workflow `release` was started on another branch, or `pages` by hand on another branch or a tag | The run ends at once, and its jobs are skipped | Start it with `--ref main` |
+| The workflow `release` was started on a branch that its condition does not name, or `pages` by hand on a tag or on another branch than `main` | The run ends at once, and its jobs are skipped | Start it with `--ref main`, or name the branch in the workflow on that branch |
 | The version is 0.0.0, or has a tag already | The step "Read the version" fails and says so | Set the version in a pull request |
 | A check fails, or the build is not repeatable | The step "Run the checks" or "Build it again and compare" fails. No draft is there | Correct it on `main` and start again. After a fault of the network, `gh run rerun NUMBER` is enough |
 | There is a draft or a release of this version | The step "Make the draft" fails and says so | Remove the draft, see below |

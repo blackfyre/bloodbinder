@@ -1,7 +1,7 @@
 namespace bloodbinder
 
 test "the version line names the program and its version" {
-    assert version_line() == "bloodbinder 0.1.1"
+    assert version_line() == "bloodbinder 0.1.2"
 }
 
 /// What the program writes to the output and to the error output.

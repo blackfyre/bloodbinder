@@ -8,7 +8,7 @@ gets its own OpenSpec change when it begins.
 
 | | |
 |---|---|
-| Done | Phase 1 with version 0.1.0: a program that makes a site from a folder of Markdown, a container image as a file, and the [documentation](https://blackfyre.github.io/bloodbinder/) on the web. Version 0.1.1 corrects faults and adds nothing of a later phase. [What works and what does not yet](site/status.md) has the details |
+| Done | Phase 1 with version 0.1.0: a program that makes a site from a folder of Markdown, a container image as a file, and the [documentation](https://blackfyre.github.io/bloodbinder/) on the web. Versions 0.1.1 and 0.1.2 correct faults and add nothing of a later phase. [What works and what does not yet](site/status.md) has the details |
 | Next | Phase 2, [extensions](#2-extensions). Its OpenSpec change [`extensions`](../openspec/changes/extensions/proposal.md) is mostly built on main and is in no release. The tests of the finished program, an independent review, the measurements and the documentation are still to come |
 | Not yet there | Points 2 and 3 of the [condition for announcing the project](#when-people-can-try-it): a trial of the image on macOS and Windows, and a person new to the project who follows the quick start without help. The maintainer decided to announce the project with both open |
 | Automatic | The workflow `check` for every pull request and for main. The workflow `blood-newest` for a daily trial of Blood releases. Its first run, started by hand on 31 December 2026, passed with Blood 0.0.28 |

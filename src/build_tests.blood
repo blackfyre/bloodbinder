@@ -182,6 +182,139 @@ test "no page and no copied file gets an address in a repository deeper in the s
     }
 }
 
+/// Everything outside the source folder `/home/me/site`, with its text.
+priv fn outside() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let out = ""
+    for folder in ["/home/me/.config", "/home/me/x", "/home/me/www", "/srv"] { for p in paths(folder) { out.push("$folder/$p: ${std.sys.Fs.read_text("$folder/$p")?}\n") } }
+    out
+}
+
+/// A site in `/home/me/site`, with the setting `output` in line 2 when it is not empty, and files and links outside and inside.
+priv fn downloaded(output: str) needs { std.sys.Fs, std.sys.Env.TestControl } fails { std.sys.IoError } {
+    std.sys.Env.TestControl.set("HOME", "/home/me")
+    put([("/home/me/site/index.md", "# A"), ("/home/me/site/config", "of the site"), ("/home/me/.config/tool/rules", "mine"), ("/home/me/www/mine.txt", "mine"), ("/home/me/site/.github/x", ""), ("/home/me/site/sub/x", "")])?
+    if !output.is_empty() { put([("/home/me/site/bloodbinder.toml", "title = 'T'\noutput = '$output'")])? }
+    for (target, link) in [("/home/me/.config", "site/.l"), ("../.config", "site/.out"), ("/srv/later", "site/.later"), ("site", "me"), ("site/.out/tool", "through")] {
+        std.sys.Fs.symlink(target, "/home/me/$link")?
+    }
+}
+
+test "a site chooses no output folder outside its source folder" {
+    // The setting, the real place that the message names, and a word of the reason.
+    let cases = [("../x", "/home/me/x", "is outside the source folder"), ("../.config/git", "/home/me/.config/git", "is outside the source folder"), ("../.config/tool", "/home/me/.config/tool", "is outside the source folder"),
+        ("/srv/www", "/srv/www", "is outside the source folder"), ("/home/me/www", "/home/me/www", "is outside the source folder"), ("/", "/", "is outside the source folder"), ("..", "/home/me", "is outside the source folder"),
+        ("../site-2", "/home/me/site-2", "is outside the source folder"), (".out/git", "/home/me/.config/git", "is outside the source folder"), (".later", "/srv/later", "is outside the source folder"),
+        ("sub/../../x/new", "/home/me/x/new", "is outside the source folder"),
+        (".github", "/home/me/site/.github", "through the name \".github\""), ("sub/.new/www", "/home/me/site/sub/.new/www", "through the name \".new\""), ("./sub/dotted", "/home/me/site/.github", "through the name \".github\""),
+        (".github/../www", "/home/me/site/www", "through the name \".github\""), (".bloodbinder", "/home/me/site/.bloodbinder", "through the name \".bloodbinder\""), ("../site/.x", "/home/me/site/.x", "through the name \".x\"")]
+    for (output, real, why) in cases {
+        provide { InMemory } {
+            downloaded(output)?
+            if output.ends_with("dotted") { std.sys.Fs.symlink("../.github", "/home/me/site/sub/dotted")? }
+            let before = outside()?
+            let inside = paths("/home/me/site")
+            for strict in ["--strict", "--drafts"] {
+                let r = ran(["build", "/home/me/site", strict.clone()])?
+                assert r.code == 1 && r.out == "" && r.errors.starts_with("bloodbinder.toml:2: error: the output folder $real ") && r.errors.contains(why) && r.errors.contains("with `--out FOLDER`\n") && r.errors.contains("nothing was written")
+            }
+            assert outside()? == before && paths("/home/me/site") == inside
+            // The person can choose any place.
+            let typed = ran(["build", "/home/me/site", "--out", "/home/me/x/typed"])?
+            assert typed.code == 0 && std.sys.Fs.exists("/home/me/x/typed/index.html")?
+            // A command that writes no site still reads it.
+            let e = ran(["explain", "index.md", "--source", "/home/me/site"])?
+            if e.code != 0 { std.test.fail_msg("$output: ${e.errors}") }
+        }
+    }
+    for output in ["www", "./sub/www", "sub/../www", "new/folder/www", "../site/www", "/home/me/site/www", "/home/me/me/www"] {
+        provide { InMemory } {
+            downloaded(output)?
+            let before = outside()?
+            for folder in ["/home/me/site", "/home/me/me"] { let r = ran(["build", folder.clone()])?; assert r.code == 0 && r.errors == "" && r.out.contains(" in /home/me/site/") && r.out.contains("www: ") }
+            assert outside()? == before
+        }
+    }
+}
+
+test "the folder public as a link that leads out of the site" {
+    for (target, real) in [("../.config", "/home/me/.config"), ("/srv/later", "/srv/later"), (".two", "/home/me/www")] {
+        provide { InMemory } {
+            downloaded("")?
+            std.sys.Fs.symlink("../www", "/home/me/site/.two")?
+            std.sys.Fs.symlink(target, "/home/me/site/public")?
+            let before = outside()?
+            let r = ran(["build", "/home/me/site"])?
+            assert r.code == 1 && r.errors.starts_with("public: error: the output folder $real is outside the source folder") && r.errors.contains("with `--out FOLDER`\n")
+            // The same link, typed.
+            for path in ["/home/me/site/public", "/home/me/site/public/new", "/home/me/me/public", "/home/me/site/public/a/b"] {
+                let typed = ran(["build", "/home/me/site", "--out", path.clone()])?
+                assert typed.code == 1 && typed.errors.starts_with("error: the output folder $path leads through the link ") && typed.errors.contains("outside the source folder") && typed.errors.contains("write the real path behind `--out`\n")
+            }
+            assert outside()? == before && !std.sys.Fs.exists("/home/me/site/.bloodbinder")?
+            // The way that the message names works, and the site stays as it came.
+            let named = ran(["build", "/home/me/site", "--out", "/home/me/new", "--strict"])?
+            assert named.code == 0 && named.errors == "" && outside()? == before && std.sys.Fs.read_link("/home/me/site/public")? == target
+        }
+    }
+    provide { InMemory } {
+        // The person's own link leads to a link of the site.
+        downloaded("")?
+        let r = ran(["build", "/home/me/site", "--out", "/home/me/through"])?
+        assert r.code == 1 && r.errors.contains("leads through the link .out, which belongs to the site, to /home/me/.config/tool outside")
+    }
+    provide { InMemory } {
+        // A link that stays inside, and a link of the person outside, are used as before.
+        downloaded("")?
+        std.sys.Fs.symlink("www", "/home/me/own")?
+        assert ran(["build", "/home/me/site", "--out", "/home/me/site/.github/www"])?.code == 0
+        assert ran(["build", "/home/me/site", "--out", "/home/me/own"])?.out.contains(" in /home/me/www: ")
+        std.sys.Fs.symlink("sub/www", "/home/me/site/public")?
+        assert ran(["build", "/home/me/site"])?.out.contains(" in /home/me/site/sub/www: ")
+    }
+}
+
+test "a site that is refused for its output folder can be built with the option alone" {
+    // The setting, and where the links `one` and `two` lead.
+    let cases = [("one", ".github/later", ""), ("one", "two", "../.config"), ("one/y", "../.config", ""), ("one/y", ".github", ""), ("one/../z", "../.config", "")]
+    for (output, one, two) in cases {
+        provide { InMemory } {
+            downloaded(output)?
+            std.sys.Fs.symlink(one, "/home/me/site/one")?
+            if !two.is_empty() { std.sys.Fs.symlink(two, "/home/me/site/two")? }
+            let before = outside()?
+            let r = ran(["build", "/home/me/site"])?
+            assert r.code == 1 && r.errors.contains("with `--out FOLDER`\n") && r.errors.ends_with("nothing was written: 1 error\n")
+            let named = ran(["build", "/home/me/site", "--out", "/home/me/new", "--strict"])?
+            assert named.code == 0 && named.errors == "" && outside()? == before
+        }
+    }
+    provide { InMemory } {
+        // A link that is no fault of its own stays content, and the way to the site is not the site's choice.
+        downloaded("docs/../../x")?
+        put([("/home/me/site/real/index.md", "# Real")])?
+        std.sys.Fs.symlink("real", "/home/me/site/docs")?
+        assert ran(["build", "/home/me/site", "--out", "/home/me/new"])?.code == 0 && std.sys.Fs.exists("/home/me/new/docs/index.html")?
+    }
+    provide { InMemory } {
+        downloaded("")?
+        assert ran(["build", "/home/me/site/.github/.."])?.code == 0
+    }
+}
+
+test "a forged list with an outside folder in the settings changes nothing there" {
+    provide { InMemory } {
+        downloaded("/home/me/.config/tool")?
+        // What a real build of the same folder would have noted, had it written the file.
+        let key = "/home/me/.config/tool"
+        let hash = std.enc.hex_32(std.crypto.sha256(std.bytes.of_str("mine")))
+        let name = std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(key)))[0..16].clone()
+        put([("/home/me/site/.bloodbinder/output-$name.json", "{\"format\":1,\"output\":\"$key\",\"stage\":\"\",\"placing\":false,\"files\":[{\"path\":\"rules\",\"hashes\":[\"$hash\"]}]}")])?
+        let before = outside()?
+        let r = ran(["build", "/home/me/site"])?
+        assert r.code == 1 && r.errors.starts_with("bloodbinder.toml:2: error: the output folder $key is outside the source folder") && outside()? == before
+    }
+}
+
 test "a repository cannot be the output folder, in an option or in the settings" {
     provide { InMemory } {
         put([("/s/a.md", ""), ("/r/.git/config", "x")])?

@@ -215,11 +215,16 @@ A date in front matter without a time zone SHALL be read as UTC, on every machin
 - **THEN** both show and sort the same dates
 
 ### Requirement: Links stay inside the source folder
-The build SHALL NOT read or publish a file outside the source folder, including through a symbolic link.
+The build SHALL NOT read or publish a file outside the source folder, including through a symbolic link. A link by which the site chooses an output folder that
+is refused SHALL be left out like an output folder, so that `--out` is enough to build the site.
 
 #### Scenario: Link to the outside
 - **WHEN** the source holds a symbolic link to a file outside the folder
 - **THEN** the build fails and names the link
+
+#### Scenario: Link on the way to a refused output folder
+- **WHEN** `output` is `x/y`, `x` is a link that leads outside or to `.github`, and the site is built with `--out` and another folder
+- **THEN** the build succeeds, and nothing behind `x` is read or published
 
 ### Requirement: Links do not multiply without end
 The build SHALL fail when more than 250,000 files and folders are read behind symbolic links to folders. Each of them counts once for each way of links that leads to it, also when its name begins with a dot. Files and folders that are not behind a link have no such limit.

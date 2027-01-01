@@ -3,7 +3,7 @@
 What can go wrong in Bloodbinder, what prevents it, and which test shows that. A change that adds a new way in or out updates this page. How to
 report a fault privately is in [SECURITY.md](../SECURITY.md).
 
-The page describes the state of 1 January 2027. It is that of version 0.1.1, except for [extensions](#extensions-phase-2), which are in no release yet.
+The page describes the state of 1 January 2027. It is that of version 0.1.2, except for [extensions](#extensions-phase-2), which are in no release yet.
 
 | State | Meaning |
 |---|---|
@@ -16,11 +16,14 @@ Tests are named by their file and their text. `./dev blood test -k "TEXT"` runs 
 
 ## What is trusted
 
-- **The author of a site**, who chooses its settings, files and output folder and starts the program with their own account.
-- **That author's templates.** A template can write any script into a page. What pages put into a template is not trusted.
+- **The person who builds a site**, who starts the program with their own account and can choose any output folder with `--out`.
+- **The author of a site**, for what its pages show and do in a browser. **That author's templates** belong to this. A template can write any script into a page. What pages put into a template is not trusted.
 - **What builds the program:** the pinned Blood compiler with its packages, Debian's packages, Podman, and GitHub with its runners.
 
-Not trusted are the text and the front matter of a page, because an author may publish what others wrote. Grammars and themes from others are not
+Who builds a site need not be its author: a site that somebody downloaded is a stranger's. So nothing that comes with a site, neither its settings nor its links nor the lists in
+`.bloodbinder`, is trusted to choose a place outside its source folder.
+
+Not trusted either are the text and the front matter of a page, because an author may publish what others wrote. Grammars and themes from others are not
 trusted either: they are data and must not be able to run something, but they can make a page ugly.
 
 Nobody else has a way in: the program opens no network connection and is no server.
@@ -126,7 +129,11 @@ simulated in these tests.
 | The source folder itself is in a repository `.git`, and the build writes `.bloodbinder` there | No page and no copied file is written there, and the user names the folder. The notes stay in a folder of their own | None | Accepted |
 | The lists are committed with the source folder. They can hold the path of the output folder, often with the name of an account, and in a copy they make a build take the files of the original's site for its own | The build writes a `.gitignore` with `*` into `.bloodbinder`. Lists that were committed before stay in the repository | `src/output_tests.blood`: "the folder with the lists tells Git to leave it out"; check `command` with real Git | Covered for Git, unless a `.gitignore` there says something else |
 | The file `.gitignore` in `.bloodbinder` replaces one of the user, or is written through a link | It is written under another name and gets its own only when nothing has that name | `src/output_tests.blood`: "what has the name .gitignore in the folder with the lists stays as it is"; `src/output/steps_tests.blood`: "the file for Git on a disk without second names, and one that somebody makes in the last moment" | Covered. On a disk without second names, a file made between the last look and the move is replaced |
-| A damaged list makes the build remove other files | A list with a wrong form stops the build. A forged one with the right form and the right SHA-256 is believed, for files in the output folder | `src/output_tests.blood`: "without a list nothing is ours, and a list that cannot be trusted stops the build". None for a forged list | Covered for a damaged list, open for a forged one, which can also name files in `.git` |
+| The settings of a downloaded site, or a link in it, choose where the build writes, for example a folder from which another program of the person who builds starts something. Versions 0.1.0 and 0.1.1 had this fault | A folder that the site chooses is used only when its real path is below the source folder. With `--out`, a link of the site that leads outside is refused too | `src/build_tests.blood`: "a site chooses no output folder outside its source folder", "the folder public as a link that leads out of the site", "a forged list with an outside folder in the settings changes nothing there"; `src/content_tests.blood`: "the path of the output folder, relative and through links, on a real disk" | Covered |
+| The same with a folder in the source folder from which a tool takes settings or programs, such as `.github` or `.vscode` | No name on the way to a folder that the site chooses begins with a dot | `src/build_tests.blood`: "a site chooses no output folder outside its source folder" | Covered for names with a dot. Other folders are files of the same site already |
+| Between the look at the settings and the writing, a folder on the way becomes a link that leads elsewhere | The path is followed again before the first step, and another place than the accepted one is an error | `src/output_tests.blood`: "a link that came into the way to the accepted output folder stops the build". None for a moment after that, see the last row | Covered for the time before the first step |
+| A damaged list makes the build remove other files | A list with a wrong form stops the build. So does one that names a path which is refused as an address, such as one in `.git` | `src/output_tests.blood`: "without a list nothing is ours, and a list that cannot be trusted stops the build", "a list that names a file in a repository stops the build, however the name is spelt" | Covered |
+| A downloaded site brings a forged list with the right form. With `--out` to a folder that already holds other files, the build takes files there for its own, and replaces or removes them | Nothing: a list that an earlier build wrote looks the same. The stranger has to know the path of the folder as well as the path and the content of each file. Empty folders are removed too when the list names a path in them. For such a site, use a new, empty folder, or remove `.bloodbinder` from the site first | None | Open |
 | The home folder, the root or the source is given as output folder | They are refused, the home folder when `HOME` is set | `src/output_tests.blood`: "folders that are refused as output"; `src/output/steps_tests.blood`: "an output folder that holds the source or home folder under another name" | Covered |
 | A folder `.git`, or one in it, is given as output folder, and the site stands among the files of the repository | It is refused by its name, as written and with links followed | `src/output_tests.blood`: "a repository is refused as output folder"; `src/build_tests.blood`: "a repository cannot be the output folder, in an option or in the settings" | Covered |
 | The same with a repository that has another name, such as a bare one `site.git`, or one behind a `.git` that is itself a link, when neither the path as written nor the real one has the name, as with `--out zz` started inside it | Nothing: a repository is known by its name only | None | Open |

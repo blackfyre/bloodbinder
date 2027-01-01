@@ -2,10 +2,11 @@
 namespace content
 
 /// The source folder and the output folder. `real` paths are absolute and hold no link. `output_real` is empty unless the output folder is
-/// inside the source folder. `output_entry` is the place of the output folder itself, which can be a link to another folder. `former` are the real paths of
+/// inside the source folder. `output_entry` is the place of the output folder itself, which can be a link to another folder, and `refused_ways` are those of
+/// the links by which the site chooses a place that is refused. `former` are the real paths of
 /// folders that earlier builds wrote to. `theme_entry` is the place of the theme file itself, which can be a link, and `theme_real` its real path.
 priv struct Source {
-    priv path: str, priv real: str, priv output_real: str = "", priv output_entry: str = "", priv former: Vec<str> = [], priv theme_entry: str = "", priv theme_real: str = "",
+    priv path: str, priv real: str, priv output_real: str = "", priv output_entry: str = "", priv refused_ways: Vec<str> = [], priv former: Vec<str> = [], priv theme_entry: str = "", priv theme_real: str = "",
     /// The paths of the extensions that the settings name. The names in them were checked before.
     priv extensions: Vec<str> = [],
 }
@@ -69,6 +70,8 @@ priv fn look_at(source: Source, path: str, name: str, real_folder: str, is_link:
     // Nothing here is published, whatever it holds.
     let is_unpublished = is_part(path) || real == source.theme_entry
     let is_output = real == source.output_entry || (!is_link && real == source.output_real)
+    // Whoever builds a site by somebody else with `--out` must not have to change it.
+    let is_refused_way = is_link && source.refused_ways.contains(real)
     if is_output && is_link {
         // A link to a folder that does not exist yet is no mistake here.
         let is_folder = try { std.sys.Fs.stat(std.sys.Fs.resolve(on_disk(source, path))?)?.kind is .Dir } catch {
@@ -83,10 +86,12 @@ priv fn look_at(source: Source, path: str, name: str, real_folder: str, is_link:
             std.sys.IoError { kind, .. } => fail Fault { line: 0, text: "this link cannot be followed: ${reason(kind)}" },
         }
         if !is_inside(real, source.real) {
+            if is_refused_way { return .Output }
             fail Fault { line: 0, text: "this link leads outside the source folder, to ${bloodbinder.shown(real)}; expected a target inside it. Copy the target into the source folder" }
         }
     }
     let stat = std.sys.Fs.stat(real) catch {
+        std.sys.IoError { kind: .NotFound, .. } if is_refused_way => return .Output,
         std.sys.IoError { kind, .. } => fail Fault { line: 0, text: if is_link { "this link leads to ${bloodbinder.shown(real)}, but ${reason(kind)}" } else { "this cannot be read: ${reason(kind)}" } },
     }
     if is_output {
@@ -95,6 +100,7 @@ priv fn look_at(source: Source, path: str, name: str, real_folder: str, is_link:
     }
     if is_link {
         if why_left_out(source, is_unpublished, real, stat.kind is .Dir) is .Some(why) {
+            if is_refused_way && hidden_name(inside(source, real), true) is .Some(_) { return .Output }
             fail Fault { line: 0, text: "this link leads to ${bloodbinder.shown(inside(source, real))}, $why; ${if is_unpublished { "expected another target. Put a copy in the place of the link" } else { "expected a target that is published under its own name. Remove the link, or put a copy in its place if everybody may read it" }}" }
         }
     } else if source.former.contains(real) && stat.kind is .Dir { return .Output }

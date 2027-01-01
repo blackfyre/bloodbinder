@@ -4,7 +4,7 @@ weight: 10
 ---
 # What works and what does not yet
 
-This is the state of version 0.1.1. It corrects faults of version 0.1.0, the first release.
+This is the state of version 0.1.2, a security repair. It adds nothing else to version 0.1.1.
 
 > [!WARNING]
 > Bloodbinder is written in [Blood](https://github.com/anomalyco/blood), a language in early pre-alpha. Blood promises no compatibility before its
@@ -20,6 +20,19 @@ This is the state of version 0.1.1. It corrects faults of version 0.1.0, the fir
   [templates](templates.md).
 - **Builds that keep the old site** when there is an error, and that touch only their own files: [the output folder](settings.md#the-output-folder).
 - **Messages** that name the file, the line where there is one, and what was expected: [messages](settings.md#messages).
+
+## Changed since version 0.1.1
+
+**If you build sites that you did not write, do not use version 0.1.0 or 0.1.1 any more.** There, the settings of a site or a link in it could make the build write outside the source folder.
+
+- **The setting `output` takes only folders inside the source folder**, and none behind a name that begins with a dot. The same holds for `public` when it is a link. If your settings name another
+  folder, the build now stops and writes nothing. Remove `output` from the settings and name the folder on the command line, with `--out FOLDER`:
+  [which folder a site can choose](settings.md#which-folder-a-site-can-choose).
+- **`--out` works as before**, except for a path that leads through a link in the source folder to a place outside it. Write the real path instead.
+- **A list of written files that names a file in a folder `.git` stops the build.** No version of Bloodbinder writes such a list.
+
+One thing is still open: with `--out` to a folder that already holds other files, a site from a stranger can replace or remove files whose content the stranger knows. Use a new, empty folder for
+such a site.
 
 ## Changed since version 0.1.0
 

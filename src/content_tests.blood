@@ -643,11 +643,11 @@ test "links and the output folder" {
         }
     }
     provide { std.sys.MemFs } {
-        // The output folder can be a link to the outside. What is there is not read.
+        // The output folder can be a link to the outside for a command that writes nothing. What is there is not read.
         put("/s/a.md", "# A")?
         put("/www/old.md", "")?
         std.sys.Fs.symlink("/www", "/s/public")?
-        assert outline(read("/s", Options { })) == "home / \"S\" /\n  page /a/ \"A\" a.md\n"
+        assert outline(read("/s", Options { writes: false })) == "home / \"S\" /\n  page /a/ \"A\" a.md\n"
     }
     provide { std.sys.MemFs } { assert about_link("l", "public")?.contains("into the output folder") }
     provide { std.sys.MemFs } {
@@ -670,8 +670,12 @@ test "the path of the output folder, relative and through links, on a real disk"
         put("$root/s/deep/public/old.md", "")?
         std.sys.Fs.symlink("../www", "$root/s/public")?
         let rest = "home / \"S\" /\n  page /a/ \"A\" a.md\n+ deep/inner/x -> /deep/inner/x\n"
-        let with_old = read("$near/s", Options { output: "$near/s/public/" })
+        let with_old = read("$near/s", Options { output: "$near/s/public/", writes: false })
         assert with_old.site is .Some(site) && site.settings.output == "$root/www" && site.pages.len() == 5
+        // The link belongs to the site, so a build needs the real path.
+        assert lines(read("$near/s", Options { output: "$near/s/public/" }).messages).starts_with("error: the output folder $near/s/public/ leads through the link public, which belongs to the site, to $root/www outside")
+        assert lines(read("$near/s", Options { }).messages).starts_with("public: error: the output folder $root/www is outside the source folder")
+        assert lines(read("$near/s", Options { output: "$near/www" }).messages) == ""
         std.sys.Fs.symlink("s/deep/inner", "$root/l")?
         // `l/..` is `s/deep`.
         std.sys.Fs.remove("$root/s/public")?
@@ -686,7 +690,8 @@ test "an output folder without a folder in its path" {
         put("/www/old.md", "")?
         std.sys.Fs.symlink("/www", "public")?
         for options in [Options { }, Options { output: "public" }, Options { output: "./public/" }, Options { output: "public/." }] {
-            let r = read(".", options)
+            assert lines(read(".", options).messages).contains("/www") && read(".", options).site is .None
+            let r = read(".", Options { writes: false, ..options.clone() })
             assert lines(r.messages) == "" && r.site is .Some(site) && site.pages.len() == 2 && site.files.is_empty()
         }
     }
@@ -701,7 +706,8 @@ test "a link in the place of the output folder that leads to a file" {
     provide { std.sys.MemFs } {
         put("/s/a.md", "")?
         std.sys.Fs.symlink("/later", "/s/public")?
-        assert lines(read("/s", Options { }).messages) == ""
+        assert lines(read("/s", Options { writes: false }).messages) == ""
+        assert lines(read("/s", Options { }).messages).starts_with("public: error: the output folder /later is outside the source folder")
     }
 }
 

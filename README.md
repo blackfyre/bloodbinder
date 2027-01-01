@@ -5,7 +5,7 @@ A static site generator written in [Blood](https://github.com/anomalyco/blood), 
 
 ## Status
 
-**Version 0.1.1 corrects faults of the first release.** [What changed](https://blackfyre.github.io/bloodbinder/status/#changed-since-version-010) is in the documentation. `bloodbinder build FOLDER` turns a folder of Markdown into a complete site, and `bloodbinder help` names all
+**Version 0.1.2 is a security repair. Update if you build sites that you did not write.** [What changed](https://blackfyre.github.io/bloodbinder/status/#changed-since-version-011) is in the documentation. `bloodbinder build FOLDER` turns a folder of Markdown into a complete site, and `bloodbinder help` names all
 commands. The program is one file for Linux on x86-64. The [quick start](https://blackfyre.github.io/bloodbinder/quick-start/) goes from the download to a
 site in the browser with five commands. The [documentation](https://blackfyre.github.io/bloodbinder/) is a site that the program builds itself, from
 [`docs/site`](docs/site/index.md).
