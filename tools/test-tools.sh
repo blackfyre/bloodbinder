@@ -5,7 +5,7 @@
 # shellcheck disable=SC2059,SC2329 # the text to print holds the line breaks; functions are called by name
 set -eu
 # Each group with the number of its cases, written down so that a case that never ran is noticed.
-groups='sources:84 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 docs:10 trial:36 versions:5'
+groups='sources:87 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 docs:10 extensions:7 trial:36 versions:6'
 names=$(for group in $groups; do printf '%s ' "${group%:*}"; done)
 [ "${1:-}" != --list ] || { echo "$names"; exit 0; }
 # shellcheck disable=SC2086 # one word per group
@@ -128,6 +128,10 @@ runs sources && {
   mistake workflow "got 'contents: write'" "sed -i 's/contents: read/contents: write/' .github/workflows/check.yml"
   mistake workflow "got 'pull_request_target:'" "sed -i 's/^  pull_request:/  pull_request_target:/' .github/workflows/check.yml"
   mistake workflow "another name than that of the job 'check'" "sed -i 's/^  files:/  check:/' .github/workflows/release.yml"
+  mistake workflow "expected 'fetch-depth: 0'" "sed -i '/fetch-depth: 0/d' .github/workflows/check.yml"
+  # No result is no success.
+  mistake schemas 'found no tag vX.Y.Z of a release' "git init -q . && git add . && git -c user.name=test -c user.email=test@example.org -c commit.gpgsign=false commit -q -m test"
+  mistake schemas 'expected the top of a Git repository' "rm -rf .git"
   # The rows of the table in decision 4 of openspec/changes/extensions/design.md, first what a program gets, then what it gives.
   request=schemas/content-source-1/request.json answer=schemas/content-source-1/answer.json same='5 schemas and 59 examples; 5 of them compared with v9.0.0'
   # shellcheck disable=SC2016 # the changes are Perl
@@ -381,11 +385,11 @@ b"'
 } > "$work/trial.out" &
 runs versions && {
   # Complete trials with the pinned version. In one, the step that changes the copy also changes a template, so that one page comes out in another way, as
-  # a new version of Blood could do. All parts of the checks but one are left out: the other groups run them.
+  # a new version of Blood could do. Most parts of the checks are left out: the other groups run them.
   sum=$(sed -n 's/^ARG BLOOD_SHA256=//p' "$root/container/Containerfile")
   for name in same other pipe; do
     copy="$work/$name"; fresh "$copy"; git init -q "$copy"
-    sed -i "s/^parts=.*/parts='pins'/" "$copy/tools/check.sh"
+    sed -i "s/^parts=.*/parts='pins schemas'/" "$copy/tools/check.sh"
     printf '# Only this page\n' > "$copy/docs/site/only-this-page.md"
   done
   cat >> "$work/other/tools/licences.sh.new" <<'END'
@@ -397,13 +401,15 @@ END
   echo 'rm container/Containerfile && mkfifo container/Containerfile' >> "$work/pipe/tools/licences.sh"
   sed -i 's/^exit "$bad"$//' "$work/pipe/tools/licences.sh"
   tried() { env PATH="$work/bin:$PATH" XDG_CACHE_HOME="$work/cache-$1" ANSWER=200 SUMS="$sum  blood-$pin-linux-x86_64.tar.gz" "$work/$1/tools/try-blood.sh" "$pin"; }
-  expect 'a trial with the same site passes' 0 'status=passed' tried same &
+  said() { code=0; tried same > "$work/same.said" 2>&1 || code=$?; cat "$work/same.said"; return "$code"; }
+  expect 'a trial with the same site passes' 0 'status=passed' said &
   expect 'a trial in which one page changes says which' 3 'files=changed:only-this-page/index.html ' tried other &
   expect 'a trial in which the release leaves a pipe fails' 1 'the copy holds 1 things that are no file' tried pipe &
   mkdir "$work/elsewhere-site"; copy="$work/site"; fresh "$copy"; ln -s "$work/elsewhere-site" "$copy/out"
   expect 'an archive with another checksum gives no environment' 1 '/tmp/blood.tar.gz: FAILED' podman build --memory 6g --cpu-period 100000 --cpu-quota 600000 --build-arg "BLOOD_SHA256=$(printf '%064d' 0)" "$root/container"
   expect 'the documentation site is not made through a link' 1 'expected folders and files, without links' env BLOODBINDER_ROOT="$copy" "$root/tools/site.sh" "$root/docs/site"
   wait
+  expect 'the trial says which part it leaves out' 0 '== schemas: left out' cat "$work/same.said"
 } > "$work/versions.out" &
 runs docs && {
   mistake docs 'FAIL  the quick start' "sed -i 's/\"--out\"/\"--into\"/g' src/main.blood"
@@ -419,6 +425,27 @@ runs docs && {
   expect 'the documentation is not read through a link' 1 'docs/site: expected folders and files, without links' env BLOODBINDER_ROOT="$copy" "$root/tools/docs.sh"
   mistake docs 'leads nowhere' "echo '[x](nosuch.md)' >> docs/site/status.md"
 } > "$work/docs.out" &
+runs extensions && {
+  # Each mistake is in the program, and the part builds it.
+  mistake extensions "FAIL  a stranger's site: build stranger: a program ran" "sed -i 's/permission_for(e.name, p.allowed))?/agreement.Permission.Once)?/' src/gather.blood"
+  mistake extensions 'FAIL  an answer before the question does not count' "sed -i '/let mode = std.sys.Tty.raw_mode(fd)?/d; /std.sys.Tty.restore(fd, mode)?/d' src/terminal.blood"
+  mistake extensions 'FAIL  the administrator is not asked' "sed -i 's/current_euid() is .Some(id) \&\& id == 0/current_euid() is .Some(id) \&\& id == 99999/' src/agreement.blood"
+  # The program itself ends, and its child does not.
+  mistake extensions "FAIL  the failure 'timeout': 1 processes and 0 copies remain" "sed -i 's/if has_ended { (move child).abort() }/if false { (move child).abort() }/; s/let left = processes_of(.*/let left: Vec<u64> = []/' src/programs.blood"
+  mistake extensions 'FAIL  an answer before the question does not count: 0 processes and 1 copies remain' "sed -i 's/let is_ours = c.open.is_empty() .*/let is_ours = false/' src/agreement.blood"
+  # Report the failure only after writing the pages that could be made without the source.
+  mistake extensions "FAIL  the failure 'failed': the output has changed (new/index.html)" "sed -i '
+    /for f in g.failures { messages.push/d
+    s/if !g.failures.is_empty() || g.interrupted/if g.interrupted/
+    /if extra.interrupted is .*extra.failed.is_empty()/ { h; d; }
+    /let report = output.write/ {
+      s/$/\\n    for f in extra.failed { messages.push(f.message()) }/
+      G
+    }
+  ' src/build.blood"
+  copy="$work/extensions-link"; fresh "$copy"; mkdir -p "$copy/out/release"; ln -s /etc/hostname "$copy/out/release/bloodbinder-linux-x86_64"
+  expect 'the program for the part extensions is not read through a link' 1 'expected a file and not a link' env BLOODBINDER_ROOT="$copy" "$root/tools/check-extensions.sh"
+} > "$work/extensions.out" &
 wait
 failed=0
 for group in $groups; do

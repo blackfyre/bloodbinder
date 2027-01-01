@@ -136,7 +136,11 @@ step rewrite "$root/dev" env BLOOD_TOOLCHAIN=local sh -c '
 pipes=$(find "$work/b" ! -type f ! -type d ! -type l | wc -l)
 [ "$pipes" -eq 0 ] || fail rewrite "the copy holds $pipes things that are no file, folder or link"
 (cd "$work" && diff -ruN --no-dereference -x .blood -x out a b > migration.patch) || [ $? -eq 1 ] || stop "cannot compare the copies"
-for part in $("$root/tools/check.sh" --list); do step "$part" "$root/tools/check.sh" "$part"; done
+for part in $("$root/tools/check.sh" --list); do
+  # It compares files that no version of Blood changes with the tag of our last release, and the copy is no repository.
+  if [ "$part" = schemas ]; then echo '== schemas: left out, because it does not depend on Blood'; continue; fi
+  step "$part" "$root/tools/check.sh" "$part"
+done
 # Both programs get the same pages, those of the original.
 step site "$root/tools/site.sh" "$work/a/docs/site"
 code=0

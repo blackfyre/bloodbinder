@@ -236,8 +236,8 @@ test "the question is asked in a terminal, and only an answer to it counts" {
             (["type", "yes\\n", "wait", asks.clone(), "quiet", "type", "no\\n"], "Nothing was kept, and a build does not run the program.\nends with 1", false),
             (["type", "yes\\n", "wait", asks.clone(), "quiet", "close"], "Nothing was kept, and a build does not run the program.\nends with 1", false),
             (["wait", asks.clone(), "quiet", "type", "\\cC"], "code 130", false),
-            (["wait", asks.clone(), "type", "\\n"], "ends with 1", false),
-            (["wait", asks.clone(), "type", "yes\\n"], "ends with 0", true),
+            (["wait", asks.clone(), "quiet", "type", "\\n"], "ends with 1", false),
+            (["wait", asks.clone(), "quiet", "type", "yes\\n"], "ends with 0", true),
         ]
         for (steps, end, is_kept) in cases {
             let shown = at_terminal(root, ["allow", "books", "--source", "$root/site"], steps, started)?

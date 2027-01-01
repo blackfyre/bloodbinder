@@ -11,8 +11,8 @@ tools/try-blood.sh 0.0.29   # a given one, not older than the pin
 ```
 
 It needs what `tools/check.sh` needs, and the network. It copies the working tree, builds the container with that release, migrates the
-copy with `blood pkg update` and `blood rewrite --to`, and runs each part of `tools/check.sh` until one fails. When all pass, it
-builds the documentation site with both versions from the same pages and compares all files, byte by byte. Your working tree stays as it is.
+copy with `blood pkg update` and `blood rewrite --to`, and runs each part of `tools/check.sh` until one fails. It leaves out the part
+`schemas`, which does not depend on Blood, and says so. When all pass, it builds the documentation site with both versions from the same pages and compares all files, byte by byte. Your working tree stays as it is.
 
 | Exit code | Meaning |
 |---|---|
