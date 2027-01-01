@@ -1,5 +1,5 @@
 ---
-description: Change the HTML for an image, link, heading or quote without replacing the whole page.
+description: Change the HTML for an image, link, heading, quote or table without replacing the whole page.
 weight: 10
 ---
 # Templates for Markdown elements
@@ -40,6 +40,47 @@ Start the [local server](quick-start.md#5-look-at-it) with `--directory public`.
 You should see a red circle with **The record button** underneath. The alternative text is **A red circle**.
 The template adds a caption only to a picture with a title that stands alone.
 
+## A table with a caption
+
+Save these two files in an empty folder. Use a [build from source after version 0.2.0](status.md#shortcodes-and-table-templates).
+
+```markdown {file="index.md"}
+# Workshop supplies
+
+| Material | Length (millimetres) | Quantity | Where to find it |
+| :--- | ---: | :---: | --- |
+| *Oak* | 1,200 | 4 | Bottom shelf beside the workbench |
+| [Ash](#stock) | 850 | 2 | Storage rack beside the window |
+{#supplies .stock}
+
+## Stock
+
+Ask before taking the last board.
+```
+
+```jinja {file="templates/markdown/table.html"}
+<div class="table" tabindex="0">
+<table{% if element.id %} id="{{ element.id }}"{% endif %}{% if element.classes %} class="{{ element.classes | join(' ') }}"{% endif %}{{ element.html_attributes }}>
+<caption>Workshop supplies</caption>
+<thead><tr>{% for cell in element.head %}<th scope="col"{% if cell.align %} align="{{ cell.align }}"{% endif %}>{{ cell.content }}</th>{% endfor %}</tr></thead>
+{% if element.rows %}<tbody>{% for row in element.rows %}<tr>{% for cell in row %}<td{% if cell.align %} align="{{ cell.align }}"{% endif %}>{{ cell.content }}</td>{% endfor %}</tr>{% endfor %}</tbody>{% endif %}
+</table>
+</div>
+```
+
+Run this command in the folder.
+
+```sh
+bloodbinder build --strict
+```
+
+Start the [local server](quick-start.md#5-look-at-it) with `--directory public` and open `/`.
+The caption reads **Workshop supplies**. The first material is in italics. The link on **Ash** takes you to **Stock**.
+At a narrow width, press Tab until the table wrapper has focus. Press the right arrow to see the rest of the table.
+Keep `class="table"` and `tabindex="0"` on the wrapper to preserve scrolling with the built-in style and the keyboard.
+
+Bloodbinder uses this file for every Markdown table. If you already use `templates/markdown/table.html` as a helper, move it and update its includes.
+
 ## Choose a template
 
 Put the file in `templates/markdown/`. Bloodbinder uses it for every matching element, including those inside other elements.
@@ -51,9 +92,12 @@ Without a file, that element keeps its usual HTML. A warning names an unused fil
 | `link.html` | `url`, `title`, `content` and `external`. A relative link to a page has `external` set to `false` |
 | `heading.html` | `level` from 1 to 6, plain `text` and `content` |
 | `quote.html` | `content` and `kind`. An ordinary quote has an empty kind. An [alert](markdown.md#alerts) has a kind such as `note` |
+| `table.html` | `head` lists the header cells and `rows` lists the body rows. Each row lists its cells |
 
 Each template also gets [`page` and `site`](templates.md#the-data). The page text is still under construction, so `page.content` is unavailable.
-For a code block, use [`templates/code.html`](templates.md#code). Tables have no template of their own.
+For a code block, use [`templates/code.html`](templates.md#code).
+A table cell has `align` (`left`, `center`, `right` or empty text) and finished HTML in `content`.
+Missing cells have empty content. Bloodbinder warns about surplus cells and leaves them out.
 
 ## Keep the links and attributes
 
@@ -73,6 +117,6 @@ Every element has these four entries.
 - `element.html_attributes` gives you the attributes ready to put inside a tag, with a space before each.
   They include known picture sizes. Write the identifier and classes separately.
 
-The example leaves out identifiers and classes. Add them if your pictures use them.
+The picture example leaves out identifiers and classes. Add them if your pictures use them.
 Bloodbinder drops the last line break of an image or link template so that no space appears before punctuation.
 The usual [template limits](templates.md#limits) apply.

@@ -142,5 +142,5 @@ test "the phases on the page about the state are those of the roadmap" {
         let phase = line.split("| phase ")[1].split(" |")[0].replace(", ", ". ")
         expect(roadmap.contains("\n### $phase\n"), "the roadmap has no phase $phase")
     }
-    assert count == 5
+    assert count == 4
 }

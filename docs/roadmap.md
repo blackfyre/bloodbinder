@@ -9,7 +9,7 @@ gets its own OpenSpec change when it begins.
 | | |
 |---|---|
 | Done | Phase 1 with version 0.1.0: a program that makes a site from a folder of Markdown, a container image as a file, and the [documentation](https://blackfyre.github.io/bloodbinder/) on the web. Versions 0.1.1 and 0.1.2 correct faults and add nothing of a later phase. [What works and what does not yet](site/status.md) has the details |
-| In progress | Phase 2, [extensions](#2-extensions). Version 0.2.0 has experimental Lua filters, content sources and templates for images, links, headings and quotes. Shortcodes and a template for tables are next |
+| In progress | Phase 2, [extensions](#2-extensions). Version 0.2.0 has experimental Lua filters, content sources and templates for images, links, headings and quotes. Builds from source add site-defined shortcodes and a template for tables |
 | Not yet there | Points 2 and 3 of the [condition for announcing the project](#when-people-can-try-it): a trial of the image on macOS and Windows, and a person new to the project who follows the quick start without help. The maintainer decided to announce the project with both open |
 | Automatic | The workflow `check` for every pull request and for main. The workflow `blood-newest` for a daily trial of Blood releases. Its first run, started by hand on 31 December 2026, passed with Blood 0.0.28 |
 
@@ -66,11 +66,11 @@ places. Phase 6 can move forward if people ask for a preview server first.
 
 - **Result:** a site adds a template function in Lua and a content source in another language, and both work with the released program.
   A template file changes how one Markdown element looks. An example of each is in the documentation.
-- **State:** the first part is in version 0.2.0. Shortcodes and a template for tables are in no release.
+- **State:** the first part is in version 0.2.0. Builds from source support [site-defined shortcodes](site/shortcodes.md) and [a template for tables](site/elements.md#a-table-with-a-caption).
 - **Contains, in this order:**
   1. the interface and its schemas, the agreement of the person who builds, functions in Lua, content sources as programs, and templates for images,
      links, headings and quotes
-  2. shortcodes, with a second form for feeds, and a template for tables, in a change of its own before phase 3
+  2. shortcodes defined by the site and a template for tables. Template tests select a second shortcode form for feeds. Phase 3 will build the feeds.
 - **Waits for a real need:** checks and build steps as extensions
 - **Rules for the interface:**
   - one small interface for each kind of extension, and none that covers everything

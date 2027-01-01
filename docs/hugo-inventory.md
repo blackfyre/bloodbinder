@@ -102,9 +102,11 @@ add it without us.
 | Stand-alone image without a paragraph | Lets an image become a figure | take | | 1 |
 | Render hooks: heading, link, image, code block, block quote, table, passthrough | A template per element kind | take | Works in the Markdown trial. A template file per element is the simplest extension without a rebuild | 2 |
 | Hooks per code language and output format | `render-codeblock-mermaid.html`, `….rss.xml` | take | Diagrams and feeds need it | 2, 3 |
-| Shortcodes: named and positional arguments, nesting, inner content, two notations | Templates called from content | change | One notation; the result is HTML unless the shortcode says its content is Markdown | 2 |
+| Shortcodes: named and positional arguments, nesting, inner content, two notations | Templates called from content | change | Separate Markdown paragraphs, named text arguments and Markdown bodies. The site provides every template | 2 |
 | Inline shortcodes | A template written inside content | leave out | Content must not run code | – |
-| Embedded shortcodes: `details`, `figure`, `highlight`, `param`, `qr`, `ref`, `relref` | Ready-made | take | `ref`/`relref` become checked links; `qr` later | 2, later |
+| Embedded shortcodes: `details`, `figure` | Ready-made | change | A site can supply a disclosure shortcode. Image templates can add captions | 2 |
+| Embedded shortcodes: `highlight`, `param`, `ref`, `relref` | Ready-made | change | Use fenced code, template parameters and checked Markdown links | 1, 2 |
+| Embedded shortcode: `qr` | Ready-made QR images | later | No built-in shortcode | later |
 | Embedded shortcodes for `instagram`, `vimeo`, `x`, `youtube` | Third-party embeds | leave out | They follow other companies' interfaces; a site writes its own | – |
 | Mathematics (`transform.ToMath`, passthrough) | LaTeX to HTML and MathML at build time | later | Blood has a `math` package with a TeX part; not tried | later |
 | Diagrams: GoAT to SVG; Mermaid through a hook and a browser script | ASCII art drawing | later | Blood has a `mermaid` package; not tried by us. An extension can render diagrams | 2, later |

@@ -48,6 +48,7 @@ As on GitHub:
 The element around a table scrolls it when it is wider than the page. `tabindex="0"` there and at code lets the keyboard scroll too.
 
 A row with more cells than the table has columns gives a warning, because the cells that are too many are not shown.
+To change the HTML, use [a table template](elements.md#a-table-with-a-caption).
 
 ## Alerts
 

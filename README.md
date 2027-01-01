@@ -23,8 +23,8 @@ What it does, as specified in [`openspec/specs`](openspec/specs):
 - changes only its own files in the output folder, and leaves the old site as it was when a page has an error;
 - names the file and the line of a mistake in a page, and says what it expected.
 
-Shortcodes and a template for tables come next. Bloodbinder also lacks feeds, tags, image processing, several languages in one site and a preview
-server. It does not run on ARM processors, and nobody has tried it on macOS or Windows. The documentation has [the whole
+Builds from source after 0.2.0 can use [shortcodes](docs/site/shortcodes.md) and [a template for tables](docs/site/elements.md#a-table-with-a-caption).
+Feeds, tags, image processing, several languages in one site and a preview server are planned. It does not run on ARM processors, and nobody has tried it on macOS or Windows. The documentation has [the whole
 list](https://blackfyre.github.io/bloodbinder/status/), and the [roadmap](docs/roadmap.md) the order.
 
 AI agents write the code and the documentation of Bloodbinder; the maintainer decides what is built. Every change goes through a pull request

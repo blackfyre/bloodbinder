@@ -99,10 +99,17 @@ priv fn make(folder: str, options: content.Options, wishes: Wishes, shipped: [hi
     }
     if has_errors(colours.messages) { return .None }
     let texts = markdown.render_site(site, move colours.library)
+    for m in texts.messages { messages.push(m.clone()) }
+    if stops(texts.messages, wishes.strict) {
+        // Keep diagnostics that need no rendering. A template cannot repair a Markdown error.
+        for m in template.known_before(site, own.sources) { messages.push(m.clone()) }
+        if loading is .Some(l) { for m in l.messages { messages.push(m.clone()) } }
+        sort_messages(mut messages)
+        return .None
+    }
     let style = look.style(colours.theme)
     let pages: Vec<str> = []
     let not_found = ""
-    for m in texts.messages { messages.push(m.clone()) }
     if move loading is .Some(l) {
         let written = template.write_loaded(site, texts.contents, own.sources, style.address, move l)
         for m in written.messages { messages.push(m.clone()) }
