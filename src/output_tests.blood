@@ -62,7 +62,7 @@ test "a site is written, changed and shortened" {
         let less = build([("/", "home 2"), ("/guide/", "guide"), ("/404.html", "no")])?
         assert told(less) == "" && less.written == 1 && less.removed == 1 && less.unchanged == 2
         assert tree("/s/public") == "404.html: no\nguide/index.html: guide\nindex.html: home 2\n"
-        assert std.sys.Fs.list("/s/.bloodbinder")?.len() == 2
+        assert std.sys.Fs.list("/s/.bloodbinder")?.len() == 3
         assert std.sys.Fs.exists(LIST)?
     }
 }
@@ -313,6 +313,47 @@ test "files are copied, and only from the source folder" {
         let r = write("/s", "/s/public", copy, false)
         assert r.messages.len() == 1 && r.messages[0].file == "trip/Map.png" && r.messages[0].text.contains("leads outside the source folder")
         assert std.sys.Fs.read_text("/s/public/trip/Map.png")? == "\0map"
+    }
+}
+
+/// What makes Git leave out the folder with the lists.
+priv const IGNORE: str = "/s/.bloodbinder/.gitignore"
+
+test "the folder with the lists tells Git to leave it out" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        // Also when a foreign file stops the build: the folder is made by then.
+        put_file("/s/public/index.html", "by hand")?
+        assert bloodbinder.has_errors(build([("/", "home")])?.messages) && std.sys.Fs.read_text(IGNORE)? == "*\n"
+        std.sys.Fs.remove("/s/public/index.html")?
+        assert told(write("/s", "/s/public", site([("/", "home")]), true)) == "" && tree("/s/public") == "index.html: home\n"
+        // A folder from before this file, and a build that changes nothing else. It is neither a list nor a file of the site.
+        std.sys.Fs.remove(IGNORE)?
+        put_file("$IGNORE.new", "half")?
+        let r = write("/s", "/s/public", site([("/", "home")]), true)
+        assert told(r) == "" && r.written == 0 && r.unchanged == 1 && std.sys.Fs.read_text(IGNORE)? == "*\n" && !std.sys.Fs.exists("$IGNORE.new")?
+        let messages: Vec<bloodbinder.Message> = []
+        assert written_folders("/s", mut messages).len() == 1 && messages.is_empty()
+    }
+}
+
+test "what has the name .gitignore in the folder with the lists stays as it is" {
+    for what in ["file", "empty", "link", "lost link", "folder"] {
+        provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+            put_file("/docs/mine", "!lock\n")?
+            std.sys.Fs.make_dir_all("/s/.bloodbinder")?
+            match what {
+                "file" => put_file(IGNORE, "!lock\n")?,
+                "empty" => put_file(IGNORE, "")?,
+                "link" => std.sys.Fs.symlink("/docs/mine", IGNORE)?,
+                "lost link" => std.sys.Fs.symlink("/docs/none", IGNORE)?,
+                _ => put_file("$IGNORE/a", "a")?,
+            }
+            let before = "${tree("/s/.bloodbinder")}${tree("/docs")}"
+            for _ in 0..2 { assert told(write("/s", "/s/public", site([("/", "home")]), true)) == "" }
+            std.sys.Fs.remove(LIST)?
+            std.sys.Fs.remove("/s/.bloodbinder/lock")?
+            assert "${tree("/s/.bloodbinder")}${tree("/docs")}" == before
+        }
     }
 }
 

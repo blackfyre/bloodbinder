@@ -1,5 +1,7 @@
 # Blood's local state and build products
 .blood/
 out/
+# What a build of a folder here leaves, also by a program that does not hide it itself
+.bloodbinder/
 /bloodbinder
 node_modules/

@@ -86,7 +86,7 @@ publish() {
   in_image "$tools" "$work/git" sh -euc '
     git config --global user.name ann; git config --global user.email ann@example.org; git config --global init.defaultBranch main
     git init -q --bare host.git; cd notes; git init -q; git remote add origin ../host.git
-    echo .bloodbinder/ > .gitignore; echo notes.example.org > CNAME; git add .; git commit -qm "Write notes"; git push -q origin main
+    echo notes.example.org > CNAME; git add .; [ -d .bloodbinder ]; [ -z "$(git ls-files .bloodbinder)" ]; git commit -qm "Write notes"; git push -q origin main
     sh /docs/run.sh /pages/git 1 2
     echo "# Other notes" > index.md
     sh /docs/run.sh /pages/git 2

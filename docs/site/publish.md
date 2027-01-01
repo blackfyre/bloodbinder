@@ -74,7 +74,7 @@ git -C ../pages push origin pages
 ```
 
 - **`--orphan`** needs Git 2.42 or newer.
-- **Put `.bloodbinder/` into the file `.gitignore`** of the source folder.
+- **`.bloodbinder/` needs no entry in your `.gitignore`.** The build writes a file into that folder which makes Git leave it out.
 
 ### On another computer
 
