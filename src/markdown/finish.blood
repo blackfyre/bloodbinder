@@ -2,7 +2,7 @@
 namespace markdown
 
 /// A page whose links are not looked up yet: their places in the HTML are still open. `ids` are the identifiers in the page.
-priv struct Draft { priv content: pages.Content, priv messages: Vec<bloodbinder.Message>, priv links: Vec<Link>, priv ids: Ids }
+priv struct Draft { priv content: pages.Content, priv messages: Vec<bloodbinder.Message>, priv links: Vec<Link>, priv ids: Ids, priv missing: Option<(u64, str)> }
 
 /// The identifiers of a page, for the links to them. `by_form` has the first one of each form that `composed` gives, and `some` are the first that a message can name.
 priv struct Ids { priv all: Set<str>, priv by_form: Map<str, str>, priv some: Vec<str> }
@@ -52,6 +52,11 @@ priv fn count_references(s: State, text: [u8], mut n: Numbers) {
 
 priv fn reference_id(number: u64, use_: u64) -> str { if use_ == 1 { "fnref:$number" } else { "fnref:$number:$use_" } }
 
+/// A template part that is still open. Table cell ranges count parts inside the table.
+priv struct Boundary {
+    priv kind: u8, priv number: u64, priv before: Vec<pages.Part>, priv cells: Vec<pages.Cell> = [],
+}
+
 priv fn finish(mut s: State) -> Draft {
     let page = std.mem.take(mut s.out[0])
     let n = Numbers { order: [], of_note: Map.new<u64, u64>(), uses: [], count: Map.new<u64, u64>() }
@@ -91,8 +96,7 @@ priv fn finish(mut s: State) -> Draft {
     for k in 1..=n.order.len() { ids.push("fn:$k") }
     let parts: Vec<pages.Part> = []
     let html = std.bytes.Bytes.new()
-    // For each element that is open: its number, and the parts before it.
-    let around: Vec<(u64, Vec<pages.Part>)> = []
+    let around: Vec<Boundary> = []
     let text = page.view_of()
     let at: u64 = 0
     while find_place(text, at) is .Some(place) {
@@ -111,17 +115,32 @@ priv fn finish(mut s: State) -> Draft {
                 html.push_str("<sup id=\"$id\"><a href=\"#fn:$number\" class=\"footnote\" role=\"doc-noteref\">$number</a></sup>")
             },
             'L' | 'S' => html.push_bytes(text[place.start..place.end]),
-            'B' => {
+            'B' | 'Q' => {
                 push_html(mut parts, mut html)
-                if s.pieces[place.number].slot is .Some(slot) && !s.slots[slot].id.is_empty() { ids.push(s.slots[slot].id.clone()) }
-                around.push((place.number, std.mem.take(mut parts)))
+                if place.kind == 'B' && s.pieces[place.number].slot is .Some(slot) && !s.slots[slot].id.is_empty() { ids.push(s.slots[slot].id.clone()) }
+                around.push(Boundary { kind: place.kind, number: place.number, before: std.mem.take(mut parts) })
+            },
+            'T' => {
+                push_html(mut parts, mut html)
+                let cells = around.len() - 1
+                let start = if around[cells].cells.is_empty() { 0 } else { around[cells].cells[around[cells].cells.len() - 1].end }
+                around[cells].cells.push(pages.Cell { start, end: parts.len() })
             },
             'E' | 'I' => {
                 push_html(mut parts, mut html)
                 // Each end has its beginning.
-                let (number, before) = around.pop() ?? (0, [])
+                let boundary = around.pop() ?? continue
+                let Boundary { kind, number, before, cells } = move boundary
                 let inner = std.mem.replace(mut parts, move before)
-                parts.push(.Element { element: finished_element(s, number, move inner) })
+                if kind == 'Q' {
+                    let call = std.mem.replace(mut s.calls[number], pages.Shortcode { name: "", args: [], line: 0, parts: [] })
+                    call.parts = move inner
+                    parts.push(.Shortcode { call })
+                } else {
+                    let element = finished_element(s, number, move inner)
+                    if element.shape is .Table { align, .. } { element.shape = table_ranges(align, cells) }
+                    parts.push(.Element { element })
+                }
             },
             _ => {
                 push_html(mut parts, mut html)
@@ -140,7 +159,7 @@ priv fn finish(mut s: State) -> Draft {
         }
     }
     let messages = std.mem.take(mut s.messages)
-    Draft { content: pages.Content { parts, headings }, messages, links: std.mem.take(mut s.links), ids: ids_of(ids) }
+    Draft { content: pages.Content { parts, headings }, messages, links: std.mem.take(mut s.links), ids: ids_of(ids), missing: std.mem.take(mut s.missing) }
 }
 
 /// What was written since the last part becomes one.

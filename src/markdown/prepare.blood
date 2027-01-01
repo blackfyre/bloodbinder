@@ -118,18 +118,18 @@ priv fn prepare(body: str) -> Prepared {
     p.prefix = "$MARK${std.text.repeat("q", 1 + std.num.max(longest_run(text.view_of()), longest_run(resolved.view_of())))}"
     // A list of the page with the same sign would become one with the footnotes.
     p.item = if holds_item(text.view_of(), "+") && !holds_item(text.view_of(), ")") { "1)  " } else { "+   " }
-    p.text = with_names(text.view_of(), mut p)
-    for _ in 0..MAX_LEVELS {
-        let edits = definitions(p)
-        if edits.is_empty() { break }
-        let next = p.clone()
-        apply(mut next, edits)
-        let failed = settle(mut next)
-        if failed.is_empty() { p = next; continue }
-        // Without these, the others are tried again.
-        let known = p.kept.len()
-        for number in failed { p.kept.insert(number, true) }
-        if p.kept.len() == known { break }
+    p.text = with_names(text.view_of(), [], mut p)
+    prepare_notes(mut p)
+    // Resolve the footnote containers first. A line that looked like a root paragraph to
+    // CommonMark can be a lazy continuation of a definition here.
+    if !p.names.is_empty() && p.text.contains(":::") {
+        let spans = original_marker_spans(p.text, text.view_of())
+        if !spans.is_empty() {
+            let next = Prepared { text: "", prefix: p.prefix.clone(), item: p.item.clone(), names: [], notes: [], kept: Map.new<u64, bool>(), lists: [] }
+            next.text = with_names(text.view_of(), spans, mut next)
+            prepare_notes(mut next)
+            p = move next
+        }
     }
     let (edits, lists) = block_attributes(p)
     if edits.is_empty() { return p }
@@ -137,6 +137,21 @@ priv fn prepare(body: str) -> Prepared {
     next.lists = lists
     apply(mut next, edits)
     if settle(mut next).is_empty() { next } else { p }
+}
+
+priv fn prepare_notes(mut p: Prepared) {
+    for _ in 0..MAX_LEVELS {
+        let edits = definitions(p)
+        if edits.is_empty() { break }
+        let next = p.clone()
+        apply(mut next, edits)
+        let failed = settle(mut next)
+        if failed.is_empty() { p = move next; continue }
+        // Without these, the others are tried again.
+        let known = p.kept.len()
+        for number in failed { p.kept.insert(number, true) }
+        if p.kept.len() == known { break }
+    }
 }
 
 /// Sees to it that each definition is an item of a list, and each line of attributes a block of its own. One that is not has too much white space for the
@@ -246,11 +261,11 @@ priv fn name_at(text: [u8], at: u64) -> Option<str> {
 priv fn key(name: str) -> str { std.text.lower(name) }
 
 /// Replaces each `[^name]` with a mark.
-priv fn with_names(text: [u8], mut p: Prepared) -> str {
+priv fn with_names(text: [u8], spans: [(u64, u64)], mut p: Prepared) -> str {
     let defined: Map<str, bool> = Map.new<str, bool>()
-    let at: u64 = 0
+    let (at, span): (u64, u64) = (0, 0)
     loop {
-        at = std.bytes.find(text, at, text.len(), "[^")
+        at = next_note(text, at, spans, mut span)
         if at == text.len() { break }
         if name_at(text, at) is .Some(name) {
             let after = at + 3 + name.len()
@@ -261,8 +276,9 @@ priv fn with_names(text: [u8], mut p: Prepared) -> str {
     let out = std.bytes.Bytes.with_capacity(text.len())
     let done: u64 = 0
     at = 0
+    span = 0
     loop {
-        at = std.bytes.find(text, at, text.len(), "[^")
+        at = next_note(text, at, spans, mut span)
         if at == text.len() { break }
         let slashes: u64 = 0
         while slashes < at && text[at - slashes - 1] == '\\' { slashes += 1 }
@@ -285,6 +301,17 @@ priv fn with_names(text: [u8], mut p: Prepared) -> str {
     }
     out.push_bytes(text[done..])
     string(out.view_of())
+}
+
+/// The next possible footnote outside the reserved marker lines, which are ordered by source position.
+priv fn next_note(text: [u8], from: u64, spans: [(u64, u64)], mut span: u64) -> u64 {
+    let at = from
+    loop {
+        at = std.bytes.find(text, at, text.len(), "[^")
+        while span < spans.len() && spans[span].1 <= at { span += 1 }
+        if span == spans.len() || at < spans[span].0 { return at }
+        at = spans[span].1
+    }
 }
 
 /// How many lists are open after an event.

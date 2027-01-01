@@ -14,7 +14,7 @@ pub struct Rendered { pub content: pages.Content, pub messages: Vec<bloodbinder.
 
 /// Renders the text of a page by itself: its links stay as they are written, and its code has no colours. `file` and `first_line`, the line of the file at which `body` starts, are for messages.
 pub fn render(body: str, file: str, first_line: u64, options: Options) -> Rendered {
-    let d = draft(body, file, first_line, options, "")
+    let d = draft(body, file, first_line, options, "", template.shortcodes_of([]))
     let links = std.mem.take(mut d.links)
     fill_links(mut d.content) { kind, k => if kind == 'S' { .Sizes { width: "", height: "" } } else { .Address { url: encoded_address(links[k].address) } } }
     bloodbinder.sort_messages(mut d.messages)
@@ -23,11 +23,13 @@ pub fn render(body: str, file: str, first_line: u64, options: Options) -> Render
 }
 
 /// `source` is the content source that gave the page, or empty.
-priv fn draft(body: str, file: str, first_line: u64, options: Options, source: str) -> Draft {
+priv fn draft(body: str, file: str, first_line: u64, options: Options, source: str, index: template.Shortcodes) -> Draft {
     let p = prepare(body)
     let s = state(p, file, first_line, options)
     s.source = source.clone()
-    md.parse_events(p.text, .Gfm) { batch, mut inlines => write_blocks(mut s, batch, mut inlines) }
+    let starts = if body.contains(":::") { original_starts(body) } else { [] }
+    md.parse_events(p.text, .Gfm) { batch, mut inlines => write_blocks(mut s, batch, body, starts, index, mut inlines) }
+    close_calls(mut s)
     finish(mut s)
 }
 
@@ -38,7 +40,9 @@ pub struct Texts { pub contents: Vec<pages.Content>, pub messages: Vec<bloodbind
 /// `library` gives code its colours. It is made once for the whole site, see `colours`, and loads the grammars that the code needs.
 pub fn render_site(site: pages.Site, move library: highlight.Library) -> Texts {
     let options = Options { raw_html: site.settings.raw_html, own: template.elements_of(site.parts) }
-    let drafts = [draft(p.body, p.file, p.body_line, Options { raw_html: may_have_html(site, p), ..options }, p.extension) for p in site.pages]
+    let shortcodes = template.shortcodes_of(site.parts)
+    let drafts = [draft(p.body, p.file, p.body_line, Options { raw_html: may_have_html(site, p), ..options }, p.extension, shortcodes) for p in site.pages]
+    let hints = Map.new<str, str>()
     let (index, left_out) = (index_of(site), index_of_left_out(site))
     let contents: Vec<pages.Content> = []
     let messages: Vec<bloodbinder.Message> = []
@@ -66,7 +70,21 @@ pub fn render_site(site: pages.Site, move library: highlight.Library) -> Texts {
                 own.push(if is_given && k == sources.MAX_OF_PAGE { bloodbinder.Message { line: 0, text: MORE, ..list[k].clone() } } else { list[k].clone() })
             }
         }
-        for m in own { if is_given { told.add(mut messages, page.extension, m) } else { messages.push(m.clone()) } }
+        for k in 0..own.len() {
+            let m = own[k]
+            let name = if drafts[i].missing is .Some((at, name)) && at == k { name.clone() } else { "" }
+            if !is_given {
+                messages.push(with_shortcode_hint(m, name, shortcodes.names, mut hints))
+                continue
+            }
+            let at = messages.len()
+            let worded = sources.of_page(page.extension, m)
+            told.add_worded(mut messages, page.extension, worded)
+            // The suppression message can take this error's place. Only search for a displayed miss.
+            if !name.is_empty() && messages.len() > at && messages[at] == worded {
+                messages[at] = with_shortcode_hint(worded, name, shortcodes.names, mut hints)
+            }
+        }
     }
     bloodbinder.sort_messages(mut messages)
     Texts { contents, messages }
@@ -76,13 +94,18 @@ pub fn render_site(site: pages.Site, move library: highlight.Library) -> Texts {
 /// around it, is left out: whether it leads somewhere shows only with their pages. Code and pictures give warnings only, which need more work and count only when they are `wanted`.
 pub fn known_before(site: pages.Site, folders: [str], wanted: bool, mut library: highlight.Library) -> Vec<bloodbinder.Message> {
     let options = Options { raw_html: site.settings.raw_html, own: template.elements_of(site.parts) }
-    let drafts = [draft(p.body, p.file, p.body_line, options, "") for p in site.pages]
+    let shortcodes = template.shortcodes_of(site.parts)
+    let drafts = [draft(p.body, p.file, p.body_line, options, "", shortcodes) for p in site.pages]
+    let hints = Map.new<str, str>()
     let (index, left_out) = (index_of(site), index_of_left_out(site))
     let out: Vec<bloodbinder.Message> = []
     let broken = Set.new<str>()
     let places = [address_of_folder(site, f) for f in folders]
     for i in 0..drafts.len() {
-        for m in drafts[i].messages { out.push(m.clone()) }
+        for k in 0..drafts[i].messages.len() {
+            let name = if drafts[i].missing is .Some((at, name)) && at == k { name.clone() } else { "" }
+            out.push(with_shortcode_hint(drafts[i].messages[k], name, shortcodes.names, mut hints))
+        }
         for link in drafts[i].links {
             if !can_change(folder_of(site.pages[i].file), link.address, folders, places) { let _ = url_of(site, index, left_out, drafts, i, link, mut out) }
             if wanted { let _ = sizes_of(index, folder_of(site.pages[i].file), link, mut broken, mut out) }

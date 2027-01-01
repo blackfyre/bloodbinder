@@ -1,0 +1,213 @@
+/// Shortcode markers are reserved only at the start of root Markdown paragraphs.
+namespace markdown
+
+priv const MAX_MARKER_BYTES: u64 = 8192
+priv const MAX_ARGUMENTS: u64 = 32
+priv const MAX_OPEN_CALLS: u64 = 32
+priv const MAX_CALLS: u64 = 1000
+priv const CALL_FORM: str = "expected an opener such as :::note title=\"Title\" or :::note title=\"Title\" /, or ::: alone to close"
+
+priv enum Marker {
+    Close,
+    Call { name: str, args: Vec<pages.Attribute>, alone: bool },
+    Invalid { why: str },
+}
+
+priv fn marker_space(b: u8) -> bool { b == ' ' || b == '\t' }
+
+priv fn shortcode_at(text: [u8], at: u64) -> bool {
+    if at > 0 && text[at - 1] != '\n' && !(at == 3 && std.bytes.starts_with(text, "\u{FEFF}")) { return false }
+    std.bytes.starts_with(text[at..], ":::")
+}
+
+/// Exclude the reserved first line from footnote substitution. Other lines in the paragraph still count as Markdown.
+priv fn original_marker_spans(text: str, original: [u8]) -> Vec<(u64, u64)> {
+    let source: [u8] = text
+    let spans: Vec<(u64, u64)> = []
+    let depth: u64 = 0
+    let (done, raw): (u64, u64) = (0, 0)
+    md.parse_events(text, .Gfm) { batch, mut _ =>
+        for event in batch.events {
+            count_items(event, mut depth)
+            if event is .Quote { count } { depth += count }
+            if event is .EndQuote { count } { depth -= count }
+            if depth != 0 || !(event is .Para { .. }) { continue }
+            let .Para { text: span, .. } = event else { continue }
+            let at = batch.source_span(md.Span { start: span.start, end: span.start }).start
+            if !shortcode_at(source, at) { continue }
+            for _ in 0..std.bytes.count_byte(source[done..at], '\n') {
+                raw = std.bytes.find_byte(original, raw, original.len(), '\n') + 1
+            }
+            done = at
+            let end = std.bytes.find_byte(original, raw, original.len(), '\n')
+            if std.bytes.find(original, raw, end, "[^") < end { spans.push((raw, end)) }
+        }
+    }
+    spans
+}
+
+/// The original starts are needed when CommonMark's normalisation changes the length of a line.
+priv fn original_starts(body: str) -> Vec<u64> {
+    let starts: Vec<u64> = [0]
+    let text: [u8] = body
+    for i in 0..text.len() {
+        if text[i] == '\n' || (text[i] == '\r' && (i + 1 == text.len() || text[i + 1] != '\n')) { starts.push(i + 1) }
+    }
+    if std.bytes.starts_with(text, "\u{FEFF}") { starts[0] = 3 }
+    starts
+}
+
+priv fn read_marker(text: [u8]) -> Marker {
+    let end = text.len()
+    while end > 3 && marker_space(text[end - 1]) { end -= 1 }
+    if end == 3 { return .Close }
+    if marker_space(text[3]) { return .Invalid { why: "white space follows ::: before the name; expected :::note with no space" } }
+    if text[3] == ':' { return .Invalid { why: "more than three colons start the marker; expected :::note to open or ::: to close" } }
+    if text[3] == '/' { return .Invalid { why: "a named closer starts with :::/; expected ::: alone to close, and key=\"text\" arguments on openers" } }
+
+    let at: u64 = 3
+    while at < end && !marker_space(text[at]) && text[at] != '[' && text[at] != '{' && text[at] != '/' { at += 1 }
+    let name = string(text[3..at])
+    if !pages.is_shortcode_name(name) { return .Invalid { why: "invalid shortcode name ${std.text.fmt_quoted(name)}; expected a lower-case ASCII letter, then lower-case letters, digits or underscores, up to 64 bytes" } }
+    if at < end && !marker_space(text[at]) {
+        return .Invalid { why: "unexpected ${string(text[at..at + 1])} after the name; $CALL_FORM" }
+    }
+    let args: Vec<pages.Attribute> = []
+    let alone = false
+    while at < end {
+        while at < end && marker_space(text[at]) { at += 1 }
+        if at == end { break }
+        if text[at] == '/' {
+            if at + 1 != end { return .Invalid { why: "unexpected text after /; expected a separate final / for a call without a body" } }
+            alone = true
+            break
+        }
+        if args.len() == MAX_ARGUMENTS { return .Invalid { why: "more than $MAX_ARGUMENTS arguments in this marker; expected at most $MAX_ARGUMENTS" } }
+        let start = at
+        while at < end && !marker_space(text[at]) && text[at] != '=' && text[at] != '"' { at += 1 }
+        let key = string(text[start..at])
+        if !pages.is_shortcode_name(key) || at + 1 >= end || text[at] != '=' || text[at + 1] != '"' {
+            return .Invalid { why: "invalid argument ${std.text.fmt_quoted(key)}; expected key=\"text\" with a valid key and no spaces around =, or ::: alone to close" }
+        }
+        if args.find_index({ a => a.name == key }) is .Some(_) { return .Invalid { why: "argument `$key` is repeated; expected each key once" } }
+        at += 2
+        let value = std.bytes.Bytes.new()
+        while at < end && text[at] != '"' {
+            if text[at] == '\\' {
+                at += 1
+                if at >= end || (text[at] != '"' && text[at] != '\\') {
+                    return .Invalid { why: "invalid backslash escape in argument `$key`; expected \\\" for a quote or \\\\ for a backslash" }
+                }
+            }
+            value.push_byte(text[at])
+            at += 1
+        }
+        if at == end { return .Invalid { why: "argument `$key` has no closing quote; expected a double quote on this line" } }
+        at += 1
+        if at < end && !marker_space(text[at]) { return .Invalid { why: "unexpected text after argument `$key`; expected a space or tab before another argument or the final /" } }
+        args.push(pages.Attribute { name: key, value: string(value.view_of()) })
+    }
+    args.sort_by { a, b => a.name.cmp(b.name) }
+    .Call { name, args, alone }
+}
+
+priv fn shortcode_error(mut s: State, line: u64, text: str) {
+    s.bad_shortcode = true
+    s.messages.push(bloodbinder.Message { level: .Error, file: s.file.clone(), line, text: text.clone() })
+}
+
+/// A marker has no attribute target. Its boundaries share the element stream so body checks still run.
+priv fn write_marker(mut s: State, text: [u8], whole: bool, line: u64, index: template.Shortcodes) {
+    set_last(mut s, .None)
+    if s.bad_shortcode { return }
+    if text.len() > MAX_MARKER_BYTES {
+        shortcode_error(mut s, line, "shortcode marker starting with ::: is longer than $MAX_MARKER_BYTES UTF-8 bytes; expected at most $MAX_MARKER_BYTES")
+        return
+    }
+    if !whole {
+        shortcode_error(mut s, line, "shortcode marker starting with ::: shares its paragraph; expected a separate paragraph of one line")
+        return
+    }
+    let marker = read_marker(text)
+    match move marker {
+        .Invalid { why } => shortcode_error(mut s, line, "invalid shortcode marker: $why"),
+        .Close => {
+            if s.calls_open.is_empty() {
+                shortcode_error(mut s, line, "unmatched :::; expected an opener such as :::note first, or write \\::: for a literal separator")
+            } else {
+                let _ = s.calls_open.pop() ?? 0
+                end_block(mut s)
+            }
+        },
+        .Call { name, args, alone } => {
+            if s.calls.len() == MAX_CALLS {
+                shortcode_error(mut s, line, "shortcode `$name` exceeds $MAX_CALLS calls on this page; expected at most $MAX_CALLS")
+                return
+            }
+            if !alone && s.calls_open.len() == MAX_OPEN_CALLS {
+                shortcode_error(mut s, line, "shortcode `$name` exceeds $MAX_OPEN_CALLS open calls; expected a ::: closer before opening another")
+                return
+            }
+            if index.lookup(name, .Page) is .None {
+                s.missing = .Some((s.messages.len(), name.clone()))
+                shortcode_error(mut s, line, "unknown shortcode `$name`; expected `templates/shortcodes/$name.html`")
+                return
+            }
+            new_line(mut s)
+            let number = s.calls.len()
+            s.calls.push(pages.Shortcode { name, args, line, parts: [] })
+            put_place(mut s, "Q", number)
+            if alone { end_block(mut s) } else { s.calls_open.push(number) }
+        },
+    }
+}
+
+priv fn close_calls(mut s: State) {
+    if !s.bad_shortcode && !s.calls_open.is_empty() {
+        let missing: Vec<str> = []
+        let n = s.calls_open.len()
+        for i in 0..n {
+            let call = s.calls[s.calls_open[n - 1 - i]]
+            missing.push("`${call.name}` opened on line ${call.line}")
+        }
+        let line = s.calls[s.calls_open[n - 1]].line
+        shortcode_error(mut s, line, "unclosed shortcodes: ${std.text.join(missing, ", ")}; expected ::: to close each block")
+    }
+    // Even on an error, keep the internal part stream balanced for link and code checks.
+    for _ in s.calls_open { end_block(mut s) }
+}
+
+/// Add a suggestion only after the caller decides to display the diagnostic.
+priv fn with_shortcode_hint(m: bloodbinder.Message, name: str, names: [str], mut hints: Map<str, str>) -> bloodbinder.Message {
+    if name.is_empty() || names.len() == 0 { return m.clone() }
+    let nearest = if hints.lookup(name) is .Some(known) { known.clone() } else {
+        let found = nearest_shortcode(name, names)
+        hints.insert(name.clone(), found.clone())
+        found
+    }
+    bloodbinder.Message { text: "${m.text}. Did you mean `$nearest`?", ..m.clone() }
+}
+
+/// Names are in ASCII order. Reuse one row for all candidates, and keep the first name at an equal distance.
+priv fn nearest_shortcode(name: str, names: [str]) -> str {
+    let a: [u8] = name
+    let row = [i for i in 0..(a.len() + 1)]
+    let best = ""
+    let distance = std.u64.MAX
+    for candidate in names {
+        let b: [u8] = candidate
+        for i in 0..row.len() { row[i] = i }
+        for j in 0..b.len() {
+            let diagonal = row[0]
+            row[0] = j + 1
+            for i in 0..a.len() {
+                let above = row[i + 1]
+                let replace = diagonal + (if a[i] == b[j] { 0 } else { 1 })
+                row[i + 1] = std.num.min(replace, 1 + std.num.min(above, row[i]))
+                diagonal = above
+            }
+        }
+        if row[a.len()] < distance { distance = row[a.len()]; best = candidate.clone() }
+    }
+    best
+}
