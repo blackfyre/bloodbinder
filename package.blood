@@ -1,6 +1,6 @@
 Package {
     name: "bloodbinder"
-    version: "0.2.0"
+    version: "0.3.0"
     entry: "bloodbinder.main"
     // For the owner of a folder, which Blood shows to nothing else. It names no function of our own, and only `Owners.System` in `src/agreement.blood` uses it.
     ffi: Ffi { }

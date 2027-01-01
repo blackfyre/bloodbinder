@@ -3,7 +3,7 @@
 What can go wrong in Bloodbinder, what prevents it, and which test shows that. A change that adds a new way in or out updates this page. How to
 report a fault privately is in [SECURITY.md](../SECURITY.md).
 
-The page describes version 0.2.0 as of 1 January 2027.
+The page describes version 0.3.0 as of 1 January 2027.
 
 | State | Meaning |
 |---|---|
@@ -230,7 +230,7 @@ Blood's policy advises using `std.SecureMap` for untrusted keys because the hash
 
 ## Extensions, phase 2
 
-Extensions are experimental in version 0.2.0. A content source can run a program with all the rights of the account that builds the site.
+Extensions are experimental in version 0.3.0. A content source can run a program with all the rights of the account that builds the site.
 The agreement controls what Bloodbinder starts. The text and fields of pages returned by a program are another way into the build.
 Bloodbinder treats them as untrusted input. Lua functions run inside Bloodbinder with a limited set of operations.
 

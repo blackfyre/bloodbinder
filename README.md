@@ -7,7 +7,9 @@ A static site generator written in [Blood](https://github.com/anomalyco/blood), 
 
 Versions 0.1.0 and 0.1.1 have a [security fault](https://github.com/blackfyre/bloodbinder/security/advisories/GHSA-w28f-mhj4-85h2), so update if you use either version.
 
-**Version 0.2.0 adds experimental extensions.** [What changed for existing sites](docs/site/status.md#changed-since-version-012) is in the documentation. `bloodbinder build FOLDER` turns a folder of Markdown into a complete site, and `bloodbinder help` names all
+**Version 0.3.0 adds [shortcodes](docs/site/shortcodes.md) and [a template for tables](docs/site/elements.md#a-table-with-a-caption).**
+Extensions remain experimental. The documentation explains [what changed for existing sites](docs/site/status.md#changed-since-version-020).
+`bloodbinder build FOLDER` turns a folder of Markdown into a complete site, and `bloodbinder help` names all
 commands. The program is one file for Linux on x86-64. The [quick start](https://blackfyre.github.io/bloodbinder/quick-start/) goes from the download to a
 site in the browser with five commands. The [documentation](https://blackfyre.github.io/bloodbinder/) is a site that the program builds itself, from
 [`docs/site`](docs/site/index.md).
@@ -23,7 +25,6 @@ What it does, as specified in [`openspec/specs`](openspec/specs):
 - changes only its own files in the output folder, and leaves the old site as it was when a page has an error;
 - names the file and the line of a mistake in a page, and says what it expected.
 
-Builds from source after 0.2.0 can use [shortcodes](docs/site/shortcodes.md) and [a template for tables](docs/site/elements.md#a-table-with-a-caption).
 Feeds, tags, image processing, several languages in one site and a preview server are planned. It does not run on ARM processors, and nobody has tried it on macOS or Windows. The documentation has [the whole
 list](https://blackfyre.github.io/bloodbinder/status/), and the [roadmap](docs/roadmap.md) the order.
 
@@ -36,6 +37,7 @@ with automatic checks.
 | [openspec/specs](openspec/specs) | The specifications: what Bloodbinder has to do |
 | [openspec/changes/archive/2027-01-01-folder-to-site](openspec/changes/archive/2027-01-01-folder-to-site) | Proposal, design and tasks of the first release |
 | [Archived extensions change](openspec/changes/archive/2027-01-01-extensions/proposal.md) | Proposal and design for extensions in version 0.2.0 |
+| [Archived shortcodes change](openspec/changes/archive/2027-01-01-shortcodes/proposal.md) | Proposal and design for shortcodes and table templates in version 0.3.0 |
 | [docs/threats.md](docs/threats.md) | What can go wrong, what prevents it, and which test shows that |
 | [SECURITY.md](SECURITY.md) | How to report a fault privately |
 | [docs/hugo-inventory.md](docs/hugo-inventory.md) | Hugo's features, and which of them we take, change or leave out |

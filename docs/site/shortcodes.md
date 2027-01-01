@@ -6,7 +6,7 @@ weight: 11
 
 A shortcode is a block that you can call from Markdown. Its template gives the block its HTML.
 Bloodbinder comes with no ready-made shortcodes. Your site supplies every shortcode template.
-The examples here need a [build from source after version 0.2.0](status.md#shortcodes-and-table-templates).
+Use [version 0.3.0](status.md#shortcodes-and-table-templates) or later for these examples.
 
 ## A note and a badge
 

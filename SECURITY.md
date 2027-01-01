@@ -21,7 +21,7 @@ If you do not know which of the two is at fault, report it here.
 
 ## Versions that get corrections
 
-Only the newest release, which is 0.2.0 at present. A correction goes to the branch `main` and comes out with a new version.
+Only the newest release, which is 0.3.0 at present. A correction goes to the branch `main` and comes out with a new version.
 
 ## What counts
 
