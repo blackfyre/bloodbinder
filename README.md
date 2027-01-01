@@ -24,6 +24,9 @@ What it does not do yet: extensions as programs or scripts (they come next), fee
 server. It does not run on ARM processors, and nobody has tried it on macOS or Windows. The documentation has [the whole
 list](https://blackfyre.github.io/bloodbinder/status/), and the [roadmap](docs/roadmap.md) the order.
 
+AI agents write the code and the documentation of Bloodbinder; the maintainer decides what is built. Every change goes through a pull request
+with automatic checks.
+
 | Document | Content |
 |---|---|
 | [docs/roadmap.md](docs/roadmap.md) | Where the project stands, the phases, and which points for its announcement are still open |
