@@ -15,24 +15,21 @@ Keep one collection for now. Language selection belongs to phase 5. The generato
 
 ### What an author writes
 
-For example, put this in `bloodbinder.toml` for posts below `news/`.
+For posts below `news/`, these two lines in `bloodbinder.toml` suffice.
 
 ```toml
-title = "Field notes"
-description = "Notes from the orchard"
-base_url = "https://example.org/garden/"
-
 [blog]
 section = "news"
-archive = "/reading/"
-page_size = 8
-
-[blog.taxonomies.tags]
-path = "/subjects/"
-
-[blog.feed]
-path = "/updates.xml"
 ```
+
+This gives the archive at `/archive/` and tags at `/tags/` when a visible post has tags.
+Both paths stay the same if the source folder moves. Separate directories also keep a tag named `page` away from archive pagination.
+An unused taxonomy claims no path. If a tag page conflicts with an existing file, change `path` under `[blog.taxonomies.tags]`.
+Use `[blog.taxonomies.NAME]` with a path for another taxonomy. The built-in tags count towards the limit of 16.
+
+For RSS, add `feed = true` under `[blog]`. Set the site's `base_url` above the table or use `--base-url`.
+The feed uses `/feed.xml` so that moving or renaming the section leaves subscriptions intact.
+For RSS the site title falls back to the home title. An absent description uses that title to keep the channel complete.
 
 A post can start like this.
 
@@ -49,18 +46,45 @@ params:
 ---
 ```
 
-The archive links to the post. Its term links to `/garden/subjects/apple-trees/`.
-Another taxonomy needs another table and a list under the same name. An empty table without a path fails.
+The archive links to the post. Its term links to `/tags/apple-trees/` before adding the base path.
 Use the archive alongside the section so nested posts can appear together without changing section order or replacing an author's introduction.
+
+### Site settings independent of posts
+
+A documentation site can use the following settings without a blog. Each is optional.
+
+```toml
+base_url = "https://example.org/manual/"
+sitemap = true
+aliases = true
+markdown = true
+data = true
+menu = [{ label = "Guide", path = "/guide/" }]
+```
+
+Read the site switches before matching posts. For any visible local page, including home and section files, read
+`params.blog.aliases` only with `aliases` enabled and `params.blog.markdown` only with `markdown` enabled.
+These page fields do not activate blog behaviour. The site switch permits an output. The page selects its old paths or consents to exposing its body.
+A menu targets the whole site. Expose it as `site.menu` and data as `site.data`.
+The sitemap uses the published tree even when there are no posts. Apply the shared output limits once across the site.
+
+### One spelling for each setting
+
+- Keep site options at the top level only. Reject `blog.sitemap`, `blog.aliases`, `blog.markdown`, `blog.menu` and `blog.data`.
+- Use `blog.feed` as a boolean only. A `[blog.feed]` table would give a second way to enable RSS.
+  Only `feed_path` and `feed_limit` under `[blog]` change the address and count. Neither enables the feed.
+- Use only `[blog.taxonomies.tags]` to override the built-in taxonomy. A separate `blog.tags` switch or `blog.tags_path` would duplicate that configuration.
+  Read post labels through the same `params.blog.terms.NAME` collection for every taxonomy.
+- Keep `date` as the publication date and `--clock` as the time for previews. A second publication field or future switch would need precedence rules.
 
 ### Compatibility and migration
 
-Without `[blog]`, preserve file bytes, messages, template name checks and copying, including `data/`.
-Do not warn about `params.blog` as a misplaced setting. Reserve the new built-in names only when the feature uses them.
-Keep all optional switches off, with no menu, pattern, taxonomy or feed until requested.
+Without any new settings, preserve file bytes, messages, template name checks and copying, including `data/`.
+Keep the old list of misplaced settings for warnings below `[params]`. Reserve the new built-in names only when the feature uses them.
+Default all new site switches to off. A site without `[blog]` keeps ordinary date and section rules.
 Reject settings for parts that the installed version does not yet support.
 
-On opting in, check dates and move any unrelated page parameters out of `params.blog`.
+When enabling the blog, check dates and move any unrelated post parameters out of `params.blog`.
 Quote expiry as text in both front matter forms. Keep `updated` independent of publication.
 A normal build now changes visibility at date boundaries. A fixed clock gives a repeatable snapshot with the same source answers.
 A preview can publish private text, including in raw Markdown. Build previews separately.
@@ -76,13 +100,13 @@ Unsupported identifiers need an explicit migration decision. Removing a post als
 1. In `src/build.blood`, choose the instant once before `content.read`. Pass it to local selection and `gather`.
    Compare `pages.Date.seconds` directly. Keep the existing clock range check for content sources, which receive a nanosecond timestamp.
 2. In `src/content/`, match the section by exact source components before slug or URL changes.
-   Validate metadata before filtering, including dates on drafts. Use the same path for `content.with_pages`.
+   Validate metadata before filtering. Require dates only on posts without their own draft flag. Use the same path for `content.with_pages`.
    Preserve the source name and line, or extension and page path. Extend `Site.left_out` with reasons for link checks.
 3. Build the ordinary tree from visible pages. Keep the archive even when the last post disappears.
    An ordinary section without visible children follows existing rules. A section with its own file keeps that file.
-   Maintain a second selection excluding drafts and their descendants for RSS and sitemap membership, even in preview.
-4. Sort post indices once with a total comparison. Append each index once per distinct term, in that order.
-   Use ranges over indices for pagers. Never make a copy of every post for every term.
+   Exclude drafts and their descendants from RSS and the sitemap even in preview. Reuse the same publication decision.
+4. Sort post indices once. Put undated drafts last in preview, in official path order. Append each index once per distinct term, in that order.
+   Use ranges over indices for pagers. Leave the date empty on an undated draft. Never make a copy of every post for every term.
    For related posts, accumulate scores only for members of shared terms. Count visits before looping. Keep the best requested candidates.
 5. Give generated pages addresses before `src/markdown/links.blood` indexes targets. Add them by address only.
    Pass generated files through `known_of_output` and the same final `output.write` call as ordinary pages.
@@ -90,6 +114,7 @@ Unsupported identifiers need an explicit migration decision. Removing a post als
    Recheck after merging. Do not start a program twice.
 
 Use `src/pages.blood` for shared values. Keep parsing in content and rendering in templates.
+When a preview pattern needs a missing date, keep the ordinary address so it stays independent of the clock.
 Add generated kinds to exhaustive matches. Give them home as ancestor and term pages their overview when present.
 Use the archive word, taxonomy name or term label as title. Add the page number after page one.
 Link the archive to enabled overviews. Give all new built-in words entries under `params.words`.

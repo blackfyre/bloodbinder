@@ -7,17 +7,29 @@ Let readers subscribe to complete posts without receiving them again after an ad
 ## ADDED Requirements
 
 ### Requirement: One optional RSS feed
-Only `[blog.feed]` SHALL enable RSS 2.0. Require an absolute HTTP or HTTPS base without credentials, query or fragment,
-non-empty site title and description, and a safe site path `path` ending in `.xml`.
-Use the blog path checks with a final filename. Write UTF-8 XML with channel title, description, absolute archive link and
+Only `feed = true` under `[blog]` SHALL enable RSS 2.0. Require a public base as for the sitemap.
+Use `feed_path` (default `/feed.xml`) with the shared path checks and an XML filename ending in `.xml`.
+Use the site title or home title, and the site description or that title. Write UTF-8 XML with channel title, description, absolute archive link and
 an Atom self link to the feed. Advertise the feed on the built-in archive and posts as `application/rss+xml`.
+
+#### Scenario: Default address
+- **WHEN** a site with a public base sets only `section` and `feed = true` under `[blog]` and its posts have identifiers
+- **THEN** the archive advertises `/feed.xml` below the base path
+
+#### Scenario: Only one switch
+- **WHEN** a site sets only `feed_path` and `feed_limit` beside `section`
+- **THEN** no feed appears
+
+#### Scenario: Second spelling
+- **WHEN** a site uses a `[blog.feed]` table
+- **THEN** the build fails and names the expected boolean
 
 #### Scenario: No public base
 - **WHEN** the site asks for a feed without an absolute base
 - **THEN** the build fails with the missing setting
 
 ### Requirement: RSS entries
-The feed SHALL take the first `limit` posts in archive order across all slices (default 25, range 1 to 100), always excluding drafts and their descendants.
+The feed SHALL take the first `feed_limit` posts in archive order across all slices (default 25, range 1 to 100), always excluding drafts and their descendants.
 Allow an empty channel. Give each item its title, absolute official link, guid, pubDate and full body HTML in description.
 
 #### Scenario: One item
@@ -25,7 +37,7 @@ Allow an empty channel. Give each item its title, absolute official link, guid, 
 - **THEN** the description contains the full body
 
 #### Scenario: Below a prefix
-- **WHEN** the base is `https://example.org/notes/`, path is `/news.xml`, page size is 1 and limit is 2
+- **WHEN** the base is `https://example.org/notes/`, `feed_path` is `/news.xml`, page size is 1 and `feed_limit` is 2
 - **THEN** the feed at `https://example.org/notes/news.xml` links to itself and contains the two newest eligible posts when at least two exist
 
 #### Scenario: Preview
