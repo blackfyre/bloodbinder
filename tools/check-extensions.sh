@@ -24,7 +24,12 @@ image=$("$here/dev" --image)
 inside() {
   who=$1; shift
   podman run --rm --init --network none --read-only --tmpfs /tmp --security-opt label=disable --memory 3g --cpus 4 --timeout 300 "$@" -e HOME=/home/ann -e XDG_CACHE_HOME= -e XDG_STATE_HOME= \
-    -v "$work/$who:/home/ann" -w /home/ann -v "$work/bin:/usr/local/bin:ro" -v "$here/tools:/tools:ro" "$image" sh /tools/extensions/inside.sh "$who" > "$work/$who.log" 2>&1 || echo "$who" >> "$work/failed"
+    -v "$work/$who:/home/ann" -w /home/ann -v "$work/bin:/usr/local/bin:ro" -v "$here/tools:/tools:ro" "$image" sh -c '
+      status=0
+      sh /tools/extensions/inside.sh "$1" || status=1
+      if [ "$1" = user ]; then sh /tools/extensions/shortcodes.sh || status=1; fi
+      exit "$status"
+    ' sh "$who" > "$work/$who.log" 2>&1 || echo "$who" >> "$work/failed"
 }
 inside user --userns keep-id &
 inside administrator &

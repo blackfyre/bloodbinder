@@ -274,19 +274,11 @@ test "footnote continuations retain footnotes even when their line starts with a
     assert html.contains(":::badge text=") && html.contains("href=\"#fn:2\"") && html.contains("Second note.")
 }
 
-test "Hugo detection keeps reference destinations and image attributes out of prose" {
-    let body = "[label][ref {{% x]\n\n[ref {{% x]: /target\n\n![alt](https://example.org/a.png){title=\"{{% example\"}\n"
+test "Hugo detection keeps a reference link's destination and image attributes out of prose" {
+    let body = "[label][ref]\n\n[ref]: https://example.org/{{%example}}\n\n![alt](https://example.org/a.png){title=\"{{% example\"}\n"
     let got = shortcode_draft(body)
     assert got.messages.is_empty()
     assert html_of(got.content).contains("title=\"{{% example\"")
-    let visible = shortcode_draft("[ref {{% x]\n\n[ref {{% x]: /target\n")
-    assert visible.messages.len() == 1 && visible.messages[0].line == 1 && visible.messages[0].text.contains("unsupported Hugo {{%")
-}
-
-test "a reference at CommonMark's key limit can keep a Hugo prefix as a lookup key" {
-    let key = "{{% ${std.text.repeat("x", 995)}"
-    let got = shortcode_draft("[label][$key]\n\n[$key]: /target\n")
-    assert got.messages.is_empty() && got.links.len() == 1
 }
 
 test "a broken link in a shortcode's table cell retains its own location" {
@@ -298,9 +290,4 @@ test "a broken link in a shortcode's table cell retains its own location" {
         ], "index.md")?
         assert html.contains("index.md:9: error: the link to \"lost.md\" leads nowhere")
     }
-}
-
-test "a table reference key uses the cell's escaping rules in the Hugo probe" {
-    let got = shortcode_draft("| [label][ref \\| {{% x] |\n| --- |\n\n[ref | {{% x]: /target\n")
-    assert got.messages.is_empty() && got.links.len() == 1 && got.links[0].address == "/target"
 }

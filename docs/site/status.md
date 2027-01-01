@@ -29,6 +29,15 @@ Version 0.2.0 includes these features. Their interfaces are experimental and may
 - [Add a filter in Lua](functions.md) or draw a chart from a code block.
 - [Make pages with a program](content-sources.md). Read the program before you agree to run it. Bloodbinder does not limit what it can do.
 
+## Shortcodes and table templates
+
+[Builds from source](https://github.com/blackfyre/bloodbinder#build) after version 0.2.0 can use [shortcodes](shortcodes.md) and [a template for tables](elements.md#a-table-with-a-caption).
+The site supplies every shortcode template. Feeds are still planned for [phase 3](#what-does-not-work-yet).
+
+At the start of a top-level paragraph, unescaped `:::` now begins or ends a shortcode marker. Write `\:::` for literal colons.
+Check any `templates/markdown/table.html` you already have. Bloodbinder now uses it for every Markdown table.
+The [migration table](shortcodes.md#move-calls-from-hugo) shows how to move Hugo calls.
+
 ## Changed since version 0.1.2
 
 - **A template in `templates/markdown/` can now change your pages.** Check any `image.html`, `link.html`, `heading.html` or `quote.html` already there. An unknown name in that folder gives a warning, which fails a build with `--strict`.
@@ -76,7 +85,6 @@ The phases are those of the [plan](https://github.com/blackfyre/bloodbinder/blob
 
 | Missing | Planned for |
 |---|---|
-| Shortcodes and a template for tables | phase 2, Extensions |
 | Tags and categories; feeds; a sitemap; lists on several pages; related pages; data files; menus of your own | phase 3, Blog |
 | Smaller copies of pictures and other image processing; preview pictures for links; joining and shrinking style sheets | phase 4, Assets and images |
 | One site in several languages; titles of alerts, and names of months and days, in other languages than English | phase 5, Languages |

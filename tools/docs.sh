@@ -108,10 +108,12 @@ check 'the commands to publish a site, also into a branch of Git' publish || :
 extensions() {
   page functions.md words '^A filter' && blocks words 1 &&
     page functions.md chart '^A picture' && blocks chart 1 &&
-    page elements.md elements '.' && blocks elements 1 &&
+    page elements.md elements '^A picture' && blocks elements 1 &&
+    page elements.md tables '^A table' && blocks tables 1 &&
+    page shortcodes.md shortcodes '^A note' && blocks shortcodes 1 &&
     page content-sources.md books '.' && blocks books 4 &&
     mkdir "$work/extensions" &&
     in_image "$("$here/dev" --image)" "$work/extensions" sh /docs/extensions.sh
 }
-check 'the examples of functions, Markdown elements and content sources' extensions || :
+check 'the examples of functions, Markdown elements, shortcodes and content sources' extensions || :
 exit "$failed"

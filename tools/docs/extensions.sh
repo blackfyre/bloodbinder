@@ -1,7 +1,7 @@
 #!/bin/sh
 # The examples as printed, with each site in an empty folder in the container of tools/docs.sh.
 set -eu
-for site in words chart elements books; do
+for site in words chart elements tables shortcodes books; do
   cp -r "/pages/$site/files" "$site"
 done
 
@@ -13,6 +13,20 @@ cd ../elements
 sh /docs/run.sh /pages/elements 1
 grep -F '<figure><img src="/dot.svg" alt="A red circle" width="32" height="32">' public/index.html
 grep -F '<figcaption>The record button</figcaption>' public/index.html
+
+cd ../tables
+sh /docs/run.sh /pages/tables 1
+grep -Fx '<div class="table" tabindex="0">' public/index.html
+grep -Fx '<table id="supplies" class="stock">' public/index.html
+grep -Fx '<caption>Workshop supplies</caption>' public/index.html
+grep -F '<td align="left"><em>Oak</em></td><td align="right">1,200</td>' public/index.html
+grep -F '<a href="#stock">Ash</a>' public/index.html
+
+cd ../shortcodes
+sh /docs/run.sh /pages/shortcodes 1
+grep -F '<aside><strong>Before cutting</strong>' public/index.html
+grep -F '<p>Check <strong>both</strong> measurements.</p>' public/index.html
+grep -Fx '<span class="badge">Metric</span>' public/index.html
 
 cd ../books
 perl /terminal.pl wait 'Type `yes` to agree: ' quiet type 'yes\n' -- sh -eu /pages/books/1.sh > ../agreement || { cat ../agreement; exit 1; }
