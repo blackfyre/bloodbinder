@@ -266,11 +266,14 @@ message for that form shows the right one. Filters are the only form, because a 
   page is written would take its memory once for every page of the site.
 - **At most 8 extensions with functions,** because the 64 MiB count for each extension on a page: a shared state would let one script change the functions of another. Without a limit for their number, a site from a stranger would choose how much memory a build takes. One extension can hold many functions.
   Pages are written one after the other, so these are the states of one page. Measured on 1 January 2027 on the machine named under
-  Context, with Blood 0.0.29 and a program that connects the parts for this trial only: eight scripts that each kept 60 MB of texts took 466 MiB in all. With 55 MB each, and results of 3,120,000 small maps that the template
-  kept, near the limit for its names, the largest amount in use was 1,113 MiB. A call that did nothing took about 5.5 ms while its script kept 350,000 functions, because the state is cleaned after each call.
+  Context, with Blood 0.0.29 and a program that connects the parts for this trial only: eight scripts that each kept 60 MB of texts took 466 MiB in all. With 55 MB each, and results of 1,152,000 small maps that the template
+  kept, just below the limit for the results of a page, the largest amount in use was 694 MiB. A call that did nothing took about 5.5 ms while its script kept 350,000 functions, because the state is cleaned after each call.
 - **Limits:** 10,000,000 steps, a depth of 200 and 64 MiB for each call, which are the package's own values. They were enough to count the words of a text of 4 MB, while 1,000,000 were not enough to go through such a text once with other functions. The state is cleaned between calls, because the package only counts memory up:
   without that, a call with a new text of 7 KB met the limit after 3,166 calls.
 - **Limit that we state:** each call counts as 1,000 of the 10,000,000 steps of a page, because the package does not tell how many a call used. The calls of all parts of a page count together. Functions written to waste time can therefore keep one page busy for many minutes before it fails.
+- **Limits for a page as a whole,** because its code blocks and elements are templates of their own, and each would otherwise start to count again: the steps, and 100,000,000 bytes for all results of functions. The value and the arguments of one call count as one value, at most 32,000,000 bytes,
+  because each is copied for the call. A map from a function can have very many names, so each search in one counts as steps once a page has called a function. Two pages that only searched in maps of 20,000 and 100,000 names failed after 8.4 s and 12.6 s.
+- **No limit for a whole site:** many pages can each stay just below theirs. The same holds for templates without functions.
 - **No line for an error in Lua.** The package gives none for errors while a script runs. The message names the function and the line of the template.
 
 ### 4. The conversation with a program

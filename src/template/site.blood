@@ -33,20 +33,20 @@ pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source], st
     let found = Findings { list: [], known: Map.new<str, u64>(), failed: false, chosen: [] }
     let data = Data { names: [], shared: shared_data(site, contents, style) }
     let texts: Vec<str> = []
-    // What the calls for the text of a page count as counts for its template too. Scripts start anew for that one: the texts of all pages are written first, and to keep
+    // The steps and the size of results that functions took for the text of a page count for its template too. Scripts start anew for that one: the texts of all pages are written first, and to keep
     // what each script has until then would take its memory once for every page.
-    let steps: Vec<u64> = []
+    let spent: Vec<Work> = []
     for i in 0..contents.len() {
         found.work = Work { }
         texts.push(content_html(t, mut data, i, site.pages[i].file, contents[i].parts, mut found))
-        steps.push(found.work.steps)
+        spent.push(Work { steps: found.work.steps, size: found.work.size })
     }
     // Only now, so that a template for code cannot find the content of some pages and not of others.
     for i in 0..texts.len() { data.shared[i + 1].push(entry("content", .Marked { text: std.mem.take(mut texts[i]), form: .Html })) }
     let out: Vec<str> = []
     for i in 0..site.pages.len() {
         data.names = [entry("page", page_at(i)), entry("site", .Shared(0))]
-        found.work = Work { steps: steps[i] }
+        found.work = std.mem.replace(mut spent[i], Work { })
         out.push(rendered_page(t, choices[i].name, data, i, "page ${bloodbinder.shown(site.pages[i].file)}", names, mut found))
     }
     let not_found = ""

@@ -75,7 +75,7 @@ A function SHALL give the same result for the same arguments on the same page in
 - **THEN** the blocks show 1 and 2, and the template of the page shows 1
 
 ### Requirement: Functions always end
-A call of a function, and the loading of its file, SHALL be ended by a limit of steps, of memory and of depth, which the script cannot catch. Each call SHALL also count towards the steps of the page, and the calls for the text of a page SHALL count together with those of its template. Reaching a limit SHALL fail the build with the category `limit`, the extension, the function, and the file and line of the template.
+A call of a function, and the loading of its file, SHALL be ended by a limit of steps, of memory and of depth, which the script cannot catch. Each call SHALL also count towards the steps of the page, and the calls for the text of a page SHALL count together with those of its template. So SHALL, on a page that called a function, all its other steps and each search for a name in a map. The value before the sign `|` and all arguments of one call together SHALL be no larger than one value of a template may be, and all results for one page together SHALL have a limit of their size. Reaching a limit SHALL fail the build with the category `limit`, the extension, the function, and the file and line of the template. Reaching a limit of the page itself, for its steps or the size of values and results, SHALL fail the build with the file and line of the template and the limit.
 
 #### Scenario: Endless loop
 - **WHEN** a function has `while true do pcall(f) end`
@@ -88,6 +88,14 @@ A call of a function, and the loading of its file, SHALL be ended by a limit of 
 #### Scenario: Many calls in many parts of a page
 - **WHEN** a page has three code blocks, and the template for code calls a function 4,000 times for each
 - **THEN** the build fails, because the page takes more steps than it may, with the file and line of the template
+
+#### Scenario: Large results in many parts of a page
+- **WHEN** the template for code gets a text of 21 MB from a function, and a page has five code blocks
+- **THEN** the build fails with the file and line of the template and the limit of 100,000,000 bytes for a page
+
+#### Scenario: Many large arguments
+- **WHEN** a template gives a text of 7 MB to a function as five arguments
+- **THEN** the build fails with the file and line of the template, because together they are larger than one value may be
 
 ### Requirement: Mistakes in a script name their place
 A script that cannot be read SHALL fail the build with its file and line. A function that raises an error SHALL fail the build with the extension, the function, its message, and the file and line of the template that called it. When the line in the script is not known, the message SHALL NOT invent one.

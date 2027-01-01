@@ -68,6 +68,7 @@ pub fn Templates.render(t: Templates, name: str, data: Data, move work: Work = W
     let done = try { run_template(t, data, mut run, first, 0)?; true } catch {
         Fault { line, text } => { run.messages.push(error(t.list[run.file].file, line, text)); false },
     }
+    if run.work.steps > 0 { run.work.steps = run.steps }
     let Run { page, messages, chosen, work: done_work, .. } = move run
     let Page { out, .. } = move page
     Rendering { html: if done { .Some(out) } else { .None }, messages, chosen, work: move done_work }
@@ -450,6 +451,10 @@ priv fn find(t: Templates, data: Data, mut run: Run, e: Expr, line: u64, hint: b
                 if a is .At(place) { charge(mut run, size_of(a.look(data, run)), place.line)? }
                 if b is .At(place) { charge(mut run, size_of(b.look(data, run)), place.line)? }
             }
+            if how is .In {
+                let search = steps_to_search(run, b.look(data, run), a.look(data, run))
+                charge(mut run, search, at)?
+            }
             .Here(.Made(.Flag(compared(data, how, a.look(data, run), b.look(data, run), at)?)))
         },
         .Defined { value } => match find(t, data, mut run, value, line, false)? {
@@ -519,17 +524,17 @@ priv fn find_chain(t: Templates, data: Data, mut run: Run, start: Expr, steps: [
             taken += 1
         }
         found = find_name(data, run, name, at, is_reported(steps, wanted))
-        for reach in path { found = reached(data, run, move found, reach, is_reported(steps, wanted))? }
+        for reach in path { found = reached(data, mut run, move found, reach, is_reported(steps, wanted))? }
     } else { found = find(t, data, mut run, start, line, is_reported(steps, wanted))? }
     let next = taken
     for step in steps[taken..] {
         let hint = is_reported(steps[next..], wanted)
         next += 1
         match step {
-            .Key { name, line: at } => found = reached(data, run, move found, Reach { index: .Text(name.clone()), by_name: true, line: at }, hint)?,
+            .Key { name, line: at } => found = reached(data, mut run, move found, Reach { index: .Text(name.clone()), by_name: true, line: at }, hint)?,
             .At { index, line: at } => {
                 let i = index_of(t, data, mut run, index, at)?
-                found = reached(data, run, move found, Reach { index: i, by_name: false, line: at }, hint)?
+                found = reached(data, mut run, move found, Reach { index: i, by_name: false, line: at }, hint)?
             },
             .Filter { name, args, line: at } => {
                 if name == "default" {
@@ -540,7 +545,15 @@ priv fn find_chain(t: Templates, data: Data, mut run: Run, start: Expr, steps: [
                 }
                 if found is .Missing(fault) { fail Fault { line: fault.line, text: fault.text.clone() } }
                 let values: Vec<Value> = []
-                for a in args { values.push(value_of(t, data, mut run, a, at)?) }
+                // A function can have any number of arguments, and each is copied for it. So all together may be as large as one value.
+                let is_function = t.functions is .Some(f) && f.has(name)
+                let size: u64 = 0
+                if is_function && found is .Here(held) { measure(held.look(data, run), 0, mut size, at)? }
+                for a in args {
+                    let v = value_of(t, data, mut run, a, at)?
+                    if is_function { measure(v, 0, mut size, at)? }
+                    values.push(move v)
+                }
                 let warnings: Vec<str> = []
                 found = match move found {
                     .Here(held) => .Here(applied(t, data, mut run, name, move held, values, at, mut warnings)?),
@@ -591,12 +604,24 @@ priv fn called(f: functions.Functions, mut run: Run, name: str, values: [pages.V
         },
     }
     run.work.state = .Some(move state)
-    from_page_value(result)
+    let value = from_page_value(result)
+    run.work.size += size_of(value)
+    if run.work.size > MAX_RESULTS_SIZE { fail Fault { line, text: "functions gave more than about $MAX_RESULTS_SIZE bytes to this page; expected fewer or smaller results" } }
+    value
+}
+
+/// The steps that the search for a name in a map counts as. Only on a page that called a function: from there a map with very many names costs its site nothing.
+priv fn steps_to_search(run: Run, v: Value, index: Value) -> u64 {
+    if run.work.steps == 0 { return 0 }
+    if v is .Map(entries) && words_of(index) is .Some(name) { return entries.len() * (1 + name.len() / 50) }
+    0
 }
 
 /// One step on: from `page` to the title in `page.title`. What is missing stays missing.
-priv fn reached(data: Data, run: Run, move found: Found, step: Reach, hint: bool) -> Found fails { Fault } {
+priv fn reached(data: Data, mut run: Run, move found: Found, step: Reach, hint: bool) -> Found fails { Fault } {
     let held = match move found { .Here(h) => h, .Missing(fault) => return .Missing(fault) }
+    let search = steps_to_search(run, held.look(data, run), step.index)
+    charge(mut run, search, step.line)?
     let at = position_of(data, held.look(data, run), step.index)
     if at is .Some(k) { return .Here(part_of(data, run, move held, k, step.line)) }
     .Missing(why_missing(data, held.look(data, run), step, hint)?)
@@ -619,14 +644,14 @@ priv fn no_entry(data: Data, v: Value, name: str, line: u64, hint: bool) -> Faul
     match v {
         .Map(entries) => unknown_entry(entries, name, line, hint),
         .Shared(at) => unknown_entry(data.shared[at], name, line, hint),
-        .Nothing => Fault { line, text: "`${bloodbinder.shown(name)}` is looked for in an empty value; expected a map, or a default as in `value | default(\"\")`" },
-        _ => fail Fault { line, text: "`${bloodbinder.shown(name)}` is looked for in ${described(v)}; expected a map" },
+        .Nothing => Fault { line, text: "`${bloodbinder.shown(extension.shortened(name))}` is looked for in an empty value; expected a map, or a default as in `value | default(\"\")`" },
+        _ => fail Fault { line, text: "`${bloodbinder.shown(extension.shortened(name))}` is looked for in ${described(v)}; expected a map" },
     }
 }
 
 priv fn unknown_entry(entries: [Entry], name: str, line: u64, hint: bool) -> Fault {
     if !hint { return Fault { line, text: "" } }
-    Fault { line, text: "unknown name `${bloodbinder.shown(name)}`${nearest_hint(name, [e.name.clone() for e in entries])}" }
+    Fault { line, text: "unknown name `${bloodbinder.shown(extension.shortened(name))}`${nearest_hint(name, [e.name.clone() for e in entries])}" }
 }
 
 /// Empty values, `false` and 0 count as no.

@@ -43,9 +43,14 @@ pub struct Loading { pub templates: Option<Templates>, pub messages: Vec<bloodbi
 /// `html` is there unless a message is an error.
 pub struct Rendering { pub html: Option<str>, pub messages: Vec<bloodbinder.Message>, priv chosen: Vec<str> = [], priv work: Work = Work { } }
 
-/// What the functions of extensions did for one page: what their scripts keep, and the steps that their calls count as. A page is written in several parts, each by a
-/// template of its own, and the limit of steps is there for all of their calls together.
-priv struct Work { priv state: Option<functions.State> = .None, priv steps: u64 = 0 }
+/// What goes from one part of a page to the next once a function of an extension was called: what the scripts keep, all steps, and the size of all results. A page is written
+/// in several parts, each by a template of its own, and the limits are there for all of them together. Without such a call nothing is counted here.
+priv struct Work { priv state: Option<functions.State> = .None, priv steps: u64 = 0, priv size: u64 = 0 }
+
+/// About the bytes that functions may give to one page, in all of their results together.
+priv const MAX_RESULTS_SIZE: u64 = 100_000_000
+/// So much work may the search for the nearest name take, in pairs of letters. Names can come from a function, and be many and long.
+priv const MAX_HINT_WORK: u64 = 10_000_000
 
 /// Something wrong in a template. What finds it knows the line; the file is added where it is reported.
 priv struct Fault { priv line: u64, priv text: str }
@@ -150,6 +155,9 @@ priv fn no_template(name: str, known: [str]) -> str {
 
 /// `; the nearest known name is ...`, or that there is none.
 priv fn nearest_hint(name: str, known: [str]) -> str {
+    let letters: u64 = 0
+    for k in known { letters += k.len() }
+    if letters > MAX_HINT_WORK / std.num.max(name.len(), 1) { return "" }
     let best: Option<str> = .None
     let distance = std.u64.MAX
     for k in known {
