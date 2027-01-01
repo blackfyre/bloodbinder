@@ -13,6 +13,8 @@ priv const MAX_OUTPUT: u64 = 100_000_000
 priv const MAX_NAMES_SIZE: u64 = 256_000_000
 /// Work with a large value counts as one more step for so many bytes.
 priv const BYTES_PER_STEP: u64 = 1000
+/// The search for a name in a map counts as one more step for so many names. To compare them takes about as long as a step of a loop.
+priv const NAMES_PER_STEP: u64 = 100
 
 /// A name that a template gave to a value: one of its own, or the place of one in the data, see `kept`. `size` is the memory for it.
 priv struct Local { priv name: str, priv held: Held, priv size: u64 }
@@ -453,7 +455,8 @@ priv fn find(t: Templates, data: Data, mut run: Run, e: Expr, line: u64, hint: b
             }
             if how is .In {
                 let search = steps_to_search(run, b.look(data, run), a.look(data, run))
-                charge(mut run, search, at)?
+                run.steps += search
+                check_steps(run, at)?
             }
             .Here(.Made(.Flag(compared(data, how, a.look(data, run), b.look(data, run), at)?)))
         },
@@ -613,7 +616,7 @@ priv fn called(f: functions.Functions, mut run: Run, name: str, values: [pages.V
 /// The steps that the search for a name in a map counts as. Only on a page that called a function: from there a map with very many names costs its site nothing.
 priv fn steps_to_search(run: Run, v: Value, index: Value) -> u64 {
     if run.work.steps == 0 { return 0 }
-    if v is .Map(entries) && words_of(index) is .Some(name) { return entries.len() * (1 + name.len() / 50) }
+    if v is .Map(entries) && words_of(index) is .Some(name) { return entries.len() * (1 + name.len() / 50) / NAMES_PER_STEP }
     0
 }
 
@@ -621,7 +624,8 @@ priv fn steps_to_search(run: Run, v: Value, index: Value) -> u64 {
 priv fn reached(data: Data, mut run: Run, move found: Found, step: Reach, hint: bool) -> Found fails { Fault } {
     let held = match move found { .Here(h) => h, .Missing(fault) => return .Missing(fault) }
     let search = steps_to_search(run, held.look(data, run), step.index)
-    charge(mut run, search, step.line)?
+    run.steps += search
+    check_steps(run, step.line)?
     let at = position_of(data, held.look(data, run), step.index)
     if at is .Some(k) { return .Here(part_of(data, run, move held, k, step.line)) }
     .Missing(why_missing(data, held.look(data, run), step, hint)?)
