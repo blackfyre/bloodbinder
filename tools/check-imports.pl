@@ -12,6 +12,7 @@ my %allowed = (
     toml  => qr{^src/content[._/]},
     regex => qr{^packages/highlight/},
     xml   => qr{^packages/highlight/},
+    lua   => qr{^src/functions[._/]},
 );
 # The tools for our own checks are not part of the program. What the program tells people goes through one file, which replaces signs that could change the terminal.
 my $terminal = 'src/terminal.blood';

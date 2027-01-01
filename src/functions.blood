@@ -1,0 +1,297 @@
+/// Functions in Lua that a site adds to its templates. A script gets values and gives one back, and reaches nothing else: no function here needs a service for
+/// files, the network, the environment, the clock or processes, which the compiler checks, and a test holds the list of all names that exist in a script.
+/// Who calls this reads the files and knows the template.
+namespace functions
+
+/// What the loading of a script and each call may take. They are written here and not left to the package, so that a new version cannot move them unseen.
+/// The memory is that of one extension on one page: a page that calls functions of several extensions can take so much for each.
+/// Work inside the library of Lua counts as steps too, and a script cannot catch the end.
+pub const MAX_STEPS: u64 = 10_000_000
+pub const MAX_DEPTH: u64 = 200
+pub const MAX_MEMORY: u64 = 67_108_864
+priv const MAX_TABLES: u64 = 262_144
+
+/// The largest file of a script, for who reads it.
+pub const MAX_FILE: u64 = 1_048_576
+
+/// So many steps of its page each call counts as, because the package does not say how many it used.
+pub const PAGE_STEPS: u64 = 1000
+
+/// Lists and maps in a result may be nested this deep, as in the values that a template makes.
+priv const MAX_VALUE_DEPTH: u64 = 100
+
+/// The largest number up to which Lua has every whole number.
+priv const MAX_WHOLE: i64 = 9_007_199_254_740_992
+
+/// What the package says about a result that holds itself. It says it in the same way as an error of a script, so a script that raises an error with just this
+/// text gets the message for such a result.
+priv const CYCLE: str = "cannot convert cyclic table"
+
+/// Before the names under which functions that Lua has itself are kept while a script is checked.
+priv const ORIGINAL: str = "_bloodbinder_original_"
+
+priv const EXPECTED: str = "expected text, a number, true or false, a list or a map"
+
+/// An extension of the kind `functions`, and the content of its file.
+pub struct Script { pub extension: extension.Extension, pub text: Vec<u8> }
+
+/// The functions of a site. They keep nothing: what a script keeps is in `State`.
+pub struct Functions { priv scripts: Vec<Loaded>, priv places: Map<str, u64>, priv limits: lua.Limits }
+
+priv struct Loaded { priv extension: str, priv file: str, priv chunk: lua.Chunk }
+
+/// `functions` is there when nothing failed.
+pub struct Loading { pub functions: Option<Functions>, pub failures: Vec<extension.Failure> }
+
+/// What the scripts keep while one page is written. Each page gets a new one, so that nothing reaches another page.
+pub struct State { priv machines: Vec<Machine> }
+
+/// The Lua of one script. Scripts do not share one, because each would see and could replace the functions of the others.
+priv struct Machine { priv script: u64, priv vm: lua.Vm }
+
+/// An argument that no function can get. This is a mistake in the template and not in the extension, so it has no category.
+pub struct Refused { pub text: str }
+
+/// What is wrong with a result, and where in it, such as `["a"][2]`.
+priv struct Wrong { priv category: extension.Category, priv at: str, priv text: str }
+
+/// Reads the scripts and runs each once, which shows whether it defines its functions. `filters` are the names that Bloodbinder has itself.
+pub fn load(scripts: [Script], filters: [str]) -> Loading {
+    load_within(scripts, filters, lua.Limits { max_steps: MAX_STEPS, max_depth: MAX_DEPTH, max_tables: MAX_TABLES, max_mem_bytes: MAX_MEMORY })
+}
+
+/// The tests give smaller limits.
+priv fn load_within(scripts: [Script], filters: [str], limits: lua.Limits) -> Loading {
+    let failures: Vec<extension.Failure> = []
+    let places: Map<str, u64> = Map.new()
+    // Whose each name is. Those of Bloodbinder have no extension.
+    let owners: Map<str, str> = Map.new()
+    for name in filters { owners.insert(name.clone(), "") }
+    let loaded: Vec<Loaded> = []
+    for s in scripts {
+        let .Functions { file, functions: names } = s.extension.description.work else { continue }
+        for name in names {
+            if owners.lookup(name) is .Some(other) {
+                let why = if other.is_empty() { "Bloodbinder has a filter of this name" } else { "the extension `$other` has a function of this name" }
+                failures.push(of_names(s.extension, "the function `$name` cannot be used, because $why; expected another name"))
+            } else { owners.insert(name.clone(), s.extension.name.clone()); places.insert(name.clone(), loaded.len()) }
+        }
+        let path = "${s.extension.folder()}/$file"
+        let chunk = try compiled(s.text, limits)
+        match chunk {
+            .Ok(chunk) => {
+                let l = Loaded { extension: s.extension.name.clone(), file: path, chunk }
+                match try undefined(l, names, limits) {
+                    .Ok(missing) => { for name in missing { failures.push(of_names(s.extension, "the file `$file` does not define the function `$name`; expected `function $name(value)` in it")) } },
+                    .Err(f) => failures.push(move f),
+                }
+                loaded.push(move l)
+            },
+            .Err(e) => failures.push(unreadable(s.extension.name, path, e)),
+        }
+    }
+    if !failures.is_empty() { return Loading { functions: .None, failures } }
+    Loading { functions: .Some(Functions { scripts: loaded, places, limits }), failures }
+}
+
+/// The names of all functions, in order.
+pub fn Functions.names(f: Functions) -> Vec<str> {
+    let out = [name.clone() for name in f.places.keys()]
+    out.sort()
+    out
+}
+
+pub fn Functions.has(f: Functions, name: str) -> bool { f.places.contains(name) }
+
+/// What a page starts with. Nothing runs before its first call, and only the script of that function.
+pub fn Functions.state(_f: Functions) -> State { State { machines: [] } }
+
+/// Calls a function that `has` knows. `args` has the value before the sign `|` first. A `Failure` names no place, because the template has it: who calls this adds
+/// its file and line. After a failure the page cannot be written, and its state is not used again.
+pub fn Functions.call(f: Functions, mut state: State, name: str, args: [pages.Value]) -> pages.Value fails { Refused, extension.Failure } {
+    let .Some(place) = f.places.lookup(name) else { fail Refused { text: "there is no function `$name`; expected one that an extension defines" } }
+    let given: Vec<lua.Value> = []
+    for a in args { given.push(into_lua(a, 0)?) }
+    let script = f.scripts[place]
+    let at: u64 = 0
+    while at < state.machines.len() && state.machines[at].script != place { at += 1 }
+    if at == state.machines.len() {
+        let vm = started(script, f.limits)?
+        state.machines.push(Machine { script: place, vm: move vm })
+    }
+    let answer = try state.machines[at].vm.call(name, given)
+    tidied(mut state.machines[at].vm)
+    let result = match answer {
+        .Ok(v) => v,
+        .Err(e) => {
+            if e.kind is .Runtime && e.message == CYCLE { fail failure(script.extension, .Answer, "the function `$name` returned a table that holds itself; $EXPECTED") }
+            fail stopped(script.extension, "the function `$name`", e)
+        },
+    }
+    out_of_lua(result, 0) catch {
+        Wrong { category, at, text } => {
+            let where = if at.is_empty() { "" } else { " at `$at`" }
+            fail failure(script.extension, category, "the function `$name` returned $text$where; $EXPECTED")
+        },
+    }
+}
+
+// Scripts ---------------------------------------------------------------------------------------------------------------------------------------------------------
+
+/// Some editors put a mark at the start of a file, which is no part of the script.
+priv fn compiled(text: [u8], limits: lua.Limits) -> lua.Chunk fails { lua.Error } {
+    let marked = text.len() >= 3 && text[0] == 0xEF && text[1] == 0xBB && text[2] == 0xBF
+    lua.compile(if marked { text[3..] } else { text }, limits)?
+}
+
+/// A new state in which the script ran.
+priv fn started(script: Loaded, limits: lua.Limits) -> lua.Vm fails { extension.Failure } {
+    let vm = lua.Vm.with_limits(limits) catch { e => fail while_loading(script, e) }
+    let _ = vm.run(script.chunk) catch { e => fail while_loading(script, e) }
+    tidied(mut vm)
+    vm
+}
+
+/// Forgets what the script printed, and what it does not need any more: without this, the package counts the memory of all calls together.
+priv fn tidied(mut vm: lua.Vm) {
+    let _ = vm.take_output()
+    vm.collect()
+}
+
+/// The names that the script does not define as functions. Lua has functions of its own, such as `select`, and these do not count.
+priv fn undefined(script: Loaded, names: [str], limits: lua.Limits) -> Vec<str> fails { extension.Failure } {
+    let vm = started(script, limits)?
+    let own = kept_from_lua(script, names, limits)?
+    [name.clone() for name in names if !is_function(mut vm, name) || own.contains(name)]
+}
+
+/// The package copies a value to show it. A function takes next to nothing, and anything that takes more is none: without this small limit, a large table under
+/// many names would be copied for each.
+priv fn is_function(mut vm: lua.Vm, name: str) -> bool {
+    vm.set_limits(lua.Limits { max_steps: 1000, max_depth: MAX_DEPTH, max_tables: MAX_TABLES, max_mem_bytes: MAX_MEMORY })
+    match try vm.get_global(name) { .Ok(v) => v is .Function, .Err(_) => false }
+}
+
+/// The names that still have the function of Lua after the script ran. This needs a state of its own, because it keeps these functions under names that a script
+/// could see.
+priv fn kept_from_lua(script: Loaded, names: [str], limits: lua.Limits) -> Vec<str> fails { extension.Failure } {
+    let vm = lua.Vm.with_limits(limits) catch { e => fail while_loading(script, e) }
+    let of_lua = [name.clone() for name in names if is_function(mut vm, name)]
+    if of_lua.is_empty() { return [] }
+    vm.set_limits(limits)
+    let out: Vec<str> = []
+    try {
+        for name in of_lua { let _ = vm.eval(std.bytes.of_str("$ORIGINAL$name = $name"))? }
+        let _ = vm.run(script.chunk)?
+        for name in of_lua { if vm.eval(std.bytes.of_str("return $name == $ORIGINAL$name"))? is .Bool(true) { out.push(name.clone()) } }
+    } catch { e => fail while_loading(script, e) }
+    out
+}
+
+// Failures --------------------------------------------------------------------------------------------------------------------------------------------------------
+
+priv fn failure(name: str, category: extension.Category, text: str) -> extension.Failure { extension.Failure { extension: name.clone(), category, text: text.clone() } }
+
+/// A mistake in `functions` of `extension.toml`.
+priv fn of_names(e: extension.Extension, text: str) -> extension.Failure {
+    extension.Failure { extension: e.name.clone(), category: .Settings, text: text.clone(), file: "${e.folder()}/${extension.DESCRIPTION_FILE}", line: extension.line_of(e.description.lines, "functions") }
+}
+
+/// The package writes `[string]:3: what is wrong`.
+priv fn unreadable(name: str, path: str, e: lua.Error) -> extension.Failure {
+    let text = e.message.clone()
+    let line: u64 = 0
+    let parts = text.split(":")
+    if parts.len() > 2 && parts[0] == "[string]" {
+        line = parts[1].parse_u64() ?? 0
+        text = text[parts[0].len() + parts[1].len() + 2..].trim().clone()
+    }
+    let said = extension.shortened(text)
+    let (category, why) = if e.kind is .Limit { (extension.Category.Limit, "the script is too large to be read: $said") } else { (extension.Category.Start, "the script cannot be read: $said; expected Lua 5.1") }
+    extension.Failure { extension: name.clone(), category, text: why, file: path.clone(), line }
+}
+
+priv fn while_loading(script: Loaded, e: lua.Error) -> extension.Failure {
+    let f = stopped(script.extension, "the script", e)
+    f.file = script.file.clone()
+    f
+}
+
+/// The package gives no line for what happens while a script runs.
+priv fn stopped(name: str, what: str, e: lua.Error) -> extension.Failure {
+    let said = extension.shortened(e.message)
+    if e.kind is .Limit { return failure(name, .Limit, "$what was ended: $said; expected less work, at most $MAX_STEPS steps, ${MAX_MEMORY / 1_048_576} MiB, $MAX_TABLES tables and a depth of $MAX_DEPTH") }
+    failure(name, .Failed, "$what failed: $said")
+}
+
+// Values --------------------------------------------------------------------------------------------------------------------------------------------------------
+
+priv fn into_lua(v: pages.Value, depth: u64) -> lua.Value fails { Refused } {
+    if depth > MAX_VALUE_DEPTH { fail Refused { text: "a value for a function is nested more than $MAX_VALUE_DEPTH deep; expected less" } }
+    match v {
+        .Nothing => fail Refused { text: "a function cannot get an empty value; expected a value, or `default` before the function" },
+        .Flag { on } => .Bool(on),
+        .Whole { n } => {
+            // At 2^63 the conversion back stops at the largest number and would hide the change.
+            if n.to_f64() >= 9223372036854775808.0 || n.to_f64().to_i64() != n { fail Refused { text: "a function cannot get the number $n, because Lua would change it; expected one between -$MAX_WHOLE and $MAX_WHOLE, or text" } }
+            .Num(n.to_f64())
+        },
+        .Decimal { n } => .Num(n),
+        .Text { text } => lua.Value.from_str(text),
+        .Moment { date } => lua.Value.from_str(date.written()),
+        .List { items } => {
+            let out: Vec<lua.Entry> = []
+            for i in 0..items.len() { out.push(lua.Entry { key: .Num((i + 1).to_f64()), value: into_lua(items[i], depth + 1)? }) }
+            .Table(out)
+        },
+        .Map { entries } => {
+            let out: Vec<lua.Entry> = []
+            for e in entries { out.push(lua.Entry { key: lua.Value.from_str(e.name), value: into_lua(e.value, depth + 1)? }) }
+            .Table(out)
+        },
+    }
+}
+
+priv fn wrong(text: str) -> Wrong { Wrong { category: .Answer, at: "", text: text.clone() } }
+
+priv fn out_of_lua(v: lua.Value, depth: u64) -> pages.Value fails { Wrong } {
+    if depth > MAX_VALUE_DEPTH { fail Wrong { category: .Limit, at: "", text: "a table that is nested more than $MAX_VALUE_DEPTH deep" } }
+    match v {
+        .Nil => fail wrong("nothing"),
+        .Function => fail wrong("a function"),
+        .Bool(b) => .Flag { on: b },
+        .Num(x) => {
+            if !std.f64.is_finite(x) { fail wrong(if x == x { "an infinite number" } else { "a number that is none (`nan`)" }) }
+            match v.as_i64() { .Some(n) => .Whole { n }, .None => .Decimal { n: x } }
+        },
+        .Str(_) => match v.to_str() { .Some(text) => .Text { text }, .None => fail wrong("text that is not UTF-8") },
+        .Table(entries) => table(entries, depth)?,
+    }
+}
+
+/// The keys 1 to n make a list, in whatever order they were written, and names make a map in the order of its names.
+priv fn table(entries: [lua.Entry], depth: u64) -> pages.Value fails { Wrong } {
+    if entries.is_empty() { return .List { items: [] } }
+    if entries[0].key is .Num(_) {
+        let n = entries.len()
+        let order: Vec<u64> = [0u64 for _ in 0..n]
+        for i in 0..n {
+            let .Some(key) = entries[i].key.as_i64() else { fail wrong("a table with keys that are neither those of a list, 1 to $n, nor all text") }
+            if key < 1 || key > n.to_i64() { fail wrong("a table with the key $key and $n values, which is no list: its keys would be 1 to $n") }
+            order[(key - 1).to_u64()] = i
+        }
+        return .List { items: [out_of_lua(entries[order[i]].value, depth + 1) catch { w => fail within("[${i + 1}]", w) } for i in 0..n] }
+    }
+    let out: Vec<pages.Entry> = []
+    for e in entries {
+        if e.key is .Str(_) {} else { fail wrong("a table with keys that are neither those of a list nor all text") }
+        let .Some(name) = e.key.to_str() else { fail wrong("a table with a key that is not UTF-8") }
+        let value = out_of_lua(e.value, depth + 1) catch { w => fail within("[${std.text.fmt_quoted(extension.shortened(name))}]", w) }
+        out.push(pages.Entry { name, value })
+    }
+    out.sort_by { (a: pages.Entry, b: pages.Entry) -> Ordering => a.name.cmp(b.name) }
+    .Map { entries: out }
+}
+
+/// What is wrong with a value in a table, with the place of that value. It stays short, because names can be as large as the memory of Lua.
+priv fn within(key: str, w: Wrong) -> Wrong { Wrong { category: w.category, at: extension.shortened("$key${w.at}"), text: w.text.clone() } }
