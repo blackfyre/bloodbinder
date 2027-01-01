@@ -3,7 +3,7 @@
 What can go wrong in Bloodbinder, what prevents it, and which test shows that. A change that adds a new way in or out updates this page. How to
 report a fault privately is in [SECURITY.md](../SECURITY.md).
 
-The page describes the state of 1 January 2027. It is that of version 0.1.2, except for [extensions](#extensions-phase-2), which are in no release yet.
+The page describes version 0.2.0 as of 1 January 2027.
 
 | State | Meaning |
 |---|---|
@@ -218,13 +218,9 @@ The specification
 
 ## Gaps in Blood's memory safety
 
-Bloodbinder is written in safe Blood, but Blood is early pre-alpha. [Its security
-policy](https://github.com/anomalyco/blood/blob/v0.0.29/.github/SECURITY.md)
-for version 0.0.29 says:
-
-- "the ownership checker is early pre-alpha and still accepts some unsafe programs"
-- safety "also depends on the compiler, the runtime, `std`, LLVM and any native code you link"
-- "`std.Map` has a predictable hash", and `std.SecureMap` is for keys that are not trusted
+Bloodbinder is written in safe Blood. The ownership checker in Blood 0.0.30 can still accept unsafe programs.
+Memory safety also depends on the compiler, the runtime, `std`, LLVM and any linked native code.
+Blood's policy advises using `std.SecureMap` for untrusted keys because the hash in `std.Map` is predictable. [Blood 0.0.30 security policy](https://github.com/anomalyco/blood/blob/v0.0.30/.github/SECURITY.md).
 
 | What happens, and who could cause it | What prevents it | Test or check | State |
 |---|---|---|---|
@@ -234,7 +230,7 @@ for version 0.0.29 says:
 
 ## Extensions, phase 2
 
-Extensions are in no release yet. A content source can run a program with all the rights of the account that builds the site.
+Extensions are experimental in version 0.2.0. A content source can run a program with all the rights of the account that builds the site.
 The agreement controls what Bloodbinder starts. The text and fields of pages returned by a program are another way into the build.
 Bloodbinder treats them as untrusted input. Lua functions run inside Bloodbinder with a limited set of operations.
 

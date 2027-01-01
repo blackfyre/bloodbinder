@@ -1,7 +1,7 @@
 /// Entry point: reads the command line and runs a command.
 namespace bloodbinder
 
-pub const VERSION: str = "0.1.2"
+pub const VERSION: str = "0.2.0"
 
 priv const HELP: str = "Makes a website from a folder of Markdown files.
 

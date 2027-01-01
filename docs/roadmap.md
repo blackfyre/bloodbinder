@@ -9,7 +9,7 @@ gets its own OpenSpec change when it begins.
 | | |
 |---|---|
 | Done | Phase 1 with version 0.1.0: a program that makes a site from a folder of Markdown, a container image as a file, and the [documentation](https://blackfyre.github.io/bloodbinder/) on the web. Versions 0.1.1 and 0.1.2 correct faults and add nothing of a later phase. [What works and what does not yet](site/status.md) has the details |
-| Next | Phase 2, [extensions](#2-extensions). Its OpenSpec change [`extensions`](../openspec/changes/extensions/proposal.md) is mostly built on main and is in no release. The tests of the finished program, an independent review, the measurements and the documentation are still to come |
+| In progress | Phase 2, [extensions](#2-extensions). Version 0.2.0 has experimental Lua filters, content sources and templates for images, links, headings and quotes. Shortcodes and a template for tables are next |
 | Not yet there | Points 2 and 3 of the [condition for announcing the project](#when-people-can-try-it): a trial of the image on macOS and Windows, and a person new to the project who follows the quick start without help. The maintainer decided to announce the project with both open |
 | Automatic | The workflow `check` for every pull request and for main. The workflow `blood-newest` for a daily trial of Blood releases. Its first run, started by hand on 31 December 2026, passed with Blood 0.0.28 |
 
@@ -35,7 +35,7 @@ and all 25 minimum languages have a grammar and pass their test files, see
 
 ```mermaid
 flowchart LR
-  p1[1 First release, done]:::done --> p2[2 Extensions, next]:::focus
+  p1[1 First release, done]:::done --> p2[2 Extensions, in progress]:::focus
   p1 --> p3[3 Blog]
   p2 --> p3
   p2 --> p4[4 Assets and images]
@@ -66,6 +66,7 @@ places. Phase 6 can move forward if people ask for a preview server first.
 
 - **Result:** a site adds a template function in Lua and a content source in another language, and both work with the released program.
   A template file changes how one Markdown element looks. An example of each is in the documentation.
+- **State:** the first part is in version 0.2.0. Shortcodes and a template for tables are in no release.
 - **Contains, in this order:**
   1. the interface and its schemas, the agreement of the person who builds, functions in Lua, content sources as programs, and templates for images,
      links, headings and quotes
@@ -75,7 +76,7 @@ places. Phase 6 can move forward if people ask for a preview server first.
   - one small interface for each kind of extension, and none that covers everything
   - one shared set of tests for each kind, which every extension of that kind must pass
   - a name that is unknown or used twice stops the build
-  - messages have a schema, and a check says whether a change to it is compatible with the last release
+  - messages have a schema. A check compares changes with the schemas in the last release when that release has them
   - a failure has a category and not only a text
 - **Threats** that the design must answer are listed in [threats.md](threats.md#extensions-phase-2)
 - **Depends on:** phase 1, because the interface publishes its data model

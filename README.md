@@ -5,7 +5,7 @@ A static site generator written in [Blood](https://github.com/anomalyco/blood), 
 
 ## Status
 
-**Version 0.1.2 is a security repair. Update if you build sites that you did not write.** [What changed](https://blackfyre.github.io/bloodbinder/status/#changed-since-version-011) is in the documentation. `bloodbinder build FOLDER` turns a folder of Markdown into a complete site, and `bloodbinder help` names all
+**Version 0.2.0 adds experimental extensions.** [What changed for existing sites](docs/site/status.md#changed-since-version-012) is in the documentation. `bloodbinder build FOLDER` turns a folder of Markdown into a complete site, and `bloodbinder help` names all
 commands. The program is one file for Linux on x86-64. The [quick start](https://blackfyre.github.io/bloodbinder/quick-start/) goes from the download to a
 site in the browser with five commands. The [documentation](https://blackfyre.github.io/bloodbinder/) is a site that the program builds itself, from
 [`docs/site`](docs/site/index.md).
@@ -17,10 +17,11 @@ What it does, as specified in [`openspec/specs`](openspec/specs):
 - reads CommonMark with tables, footnotes, alerts and attributes, and stops when a link between pages leads nowhere;
 - highlights code in 241 languages, and keeps the same line structure for languages that it does not know;
 - takes a new language as a grammar file, other colours as a theme file, and changed pages as template files, without a rebuild;
+- uses Lua functions as template filters, takes pages from programs you agree to run, and lets templates write images, links, headings and quotes;
 - changes only its own files in the output folder, and leaves the old site as it was when a page has an error;
 - names the file and the line of a mistake in a page, and says what it expected.
 
-What it does not do yet: extensions as programs or scripts (they come next), feeds, tags, image processing, several languages in one site, a preview
+Shortcodes and a template for tables come next. Bloodbinder also lacks feeds, tags, image processing, several languages in one site and a preview
 server. It does not run on ARM processors, and nobody has tried it on macOS or Windows. The documentation has [the whole
 list](https://blackfyre.github.io/bloodbinder/status/), and the [roadmap](docs/roadmap.md) the order.
 
