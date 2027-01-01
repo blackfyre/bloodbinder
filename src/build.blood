@@ -76,7 +76,11 @@ priv fn make(folder: str, options: content.Options, wishes: Wishes, shipped: [hi
         if loading is .Some(l) { for m in l.messages { known.push(m.clone()) } }
         if !has_errors(messages) && !has_errors(known) {
             let folders = [e.table.folder.clone() for e in sources_of(site.extensions)]
-            for m in markdown.known_before(site, folders, wishes.strict, mut colours.library) { known.push(m.clone()) }
+            let checked = markdown.known_before(site, folders, wishes.strict, mut colours.library)
+            for m in checked.messages { known.push(m.clone()) }
+            if loading is .Some(l) {
+                for m in template.known_in(site, checked.contents, own.sources, l) { known.push(m.clone()) }
+            }
             if !has_errors(known) { for m in known_of_output(folder, site, look.style(colours.theme), folders) { known.push(m.clone()) } }
         }
         // What is known now and stops nothing is said again with the pages.

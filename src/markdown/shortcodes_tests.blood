@@ -190,6 +190,27 @@ test "Hugo prefixes in prose report their original lines and show the new form" 
     assert shortcode_draft("| Head |\n|---|\n| {{% |\n").messages[0].line == 3
 }
 
+test "Hugo prefixes inside a shortcode body report the original line" {
+    let got = shortcode_draft(":::note\r\n\r\nText {{% example %}}\r\n\r\n:::", pages.SHORTCODE_FILES, 7)
+    assert got.messages.len() == 1
+    assert got.messages[0].line == 9 && got.messages[0].text.contains("unsupported Hugo {{%")
+}
+
+test "local Hugo errors stop at the same per-page limit as source errors" {
+    let extra = std.text.repeat("{{<", sources.MAX_OF_PAGE)
+    let body = "${extra}\n\n{{%\n\n{{<"
+    let local = shortcode_draft(body)
+    let source = draft(body, "part.md", 1, Options { }, "books", template.shortcodes_of([]))
+    assert local.messages.len() == sources.MAX_OF_PAGE + 1
+    assert local.messages.len() == source.messages.len()
+    for i in 0..local.messages.len() {
+        assert local.messages[i].level == .Error
+        assert local.messages[i].line == source.messages[i].line && local.messages[i].text == source.messages[i].text
+    }
+    assert local.messages[sources.MAX_OF_PAGE].line == 0 && local.messages[sources.MAX_OF_PAGE].text == MORE
+    assert shortcode_draft(extra).messages.len() == sources.MAX_OF_PAGE
+}
+
 test "Hugo literals in HTML, code, escaped text and destinations remain ordinary Markdown" {
     let body = r#"
 a <i data-x="{{% {{<">b</i> [url](https://example.org/{{%foo}} "x {{%") `{{%`.
