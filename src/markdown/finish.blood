@@ -2,7 +2,24 @@
 namespace markdown
 
 /// A page whose links are not looked up yet: their places in the HTML are still open. `ids` are the identifiers in the page.
-priv struct Draft { priv content: pages.Content, priv messages: Vec<bloodbinder.Message>, priv links: Vec<Link>, priv ids: Vec<str> }
+priv struct Draft { priv content: pages.Content, priv messages: Vec<bloodbinder.Message>, priv links: Vec<Link>, priv ids: Ids }
+
+/// The identifiers of a page, for the links to them. `by_form` has the first one of each form that `composed` gives, and `some` are the first that a message can name.
+priv struct Ids { priv all: Set<str>, priv by_form: Map<str, str>, priv some: Vec<str> }
+
+/// How many identifiers a message about a broken link names.
+priv const NAMED_IDS: u64 = 8
+
+priv fn ids_of(list: [str]) -> Ids {
+    let ids = Ids { all: Set.new<str>(), by_form: Map.new<str, str>(), some: [] }
+    for id in list {
+        if ids.some.len() < NAMED_IDS && !id.starts_with("fn") { ids.some.push(id.clone()) }
+        if !ids.all.insert(id.clone()) { continue }
+        let form = bloodbinder.composed(id)
+        if ids.by_form.lookup(form) is .None { ids.by_form.insert(form, id.clone()) }
+    }
+    ids
+}
 
 /// The numbers of footnotes: the notes in their order, the number of each note, and for each reference which one of its note it is.
 priv struct Numbers { priv order: Vec<u64>, priv of_note: Map<u64, u64>, priv uses: Vec<u64>, priv count: Map<u64, u64> }
@@ -110,7 +127,7 @@ priv fn finish(mut s: State) -> Draft {
         }
     }
     let messages = std.mem.take(mut s.messages)
-    Draft { content: pages.Content { parts, headings }, messages, links: std.mem.take(mut s.links), ids }
+    Draft { content: pages.Content { parts, headings }, messages, links: std.mem.take(mut s.links), ids: ids_of(ids) }
 }
 
 priv fn finished_code(mut s: State, number: u64) -> pages.CodeBlock {

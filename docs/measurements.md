@@ -83,6 +83,19 @@ the program copied the whole list to answer. A build with nothing to do, with pa
 
 The load was 7 at the beginning and 23 at the end. The last row is from other runs shortly before, three of each program, at a falling load that was 7 at the end.
 
+## Odd pages
+
+A page that somebody wrote badly, or to do harm, can hold one thing thousands of times. In these cases the time grew with the square of their number. Each case is one page that holds nothing else; the
+program before is that of commit `634215b`, both were made with Blood 0.0.29 on 1 January 2027, and the cases ran one after the other, each once.
+The load was 19 at the beginning and 7 at the end. The numbers are processor time, in the program and in the system:
+
+| One page with | Before | After |
+|---|---|---|
+| 5,000, 10,000 and 20,000 lines of attributes, each with another name | 0.50 s, 2.25 s, 8.10 s | 0.02 s, 0.02 s, 0.04 s |
+| 1,250, 2,500 and 5,000 headings, and as many links to headings that are not there | 0.24 s, 1.09 s, 4.42 s | 0.01 s, 0.02 s, 0.04 s |
+| a block of HTML with 1,000, 2,000 and 4,000 times `<a><script>` in one line | 0.70 s, 2.76 s, 11.24 s | 0.01 s, 0.01 s, 0.01 s |
+| 10,000, 20,000 and 40,000 times `draft: x,` in its first line | 1.12 s, 3.98 s, 14.81 s | 0.01 s, 0.01 s, 0.02 s |
+
 ## Not measured
 
 Other machines and disks, a machine without other work, the program in its container image, sites with many pictures or other files, templates and grammars of a

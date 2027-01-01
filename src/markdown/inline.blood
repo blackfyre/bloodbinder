@@ -277,7 +277,7 @@ priv fn write_event(mut s: State, ev: md.Inline, can_skip: bool) {
             if !quiet && !refused {
                 let k = new_slot(mut s, .Image, s.cursor.line)
                 slot = .Some(k)
-                if title is .Some(_) { s.slots[k].others.push(pages.Attribute { name: "title", value: title_text(s, title) }) }
+                if title is .Some(_) { let written = title_text(s, title); let _ = add_other(mut s.slots[k], "title", written) }
                 put(mut s, "<img src=\"")
                 link = put_address(mut s, address, slot)
                 put(mut s, "\" alt=\"")

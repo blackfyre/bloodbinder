@@ -269,7 +269,7 @@ test "text that only resembles front matter stays text" {
         "----\nText\n", "----\n\nText with a colon: here\n\n----\n", "--\n", "-- a\n", "- - -\n\n# Title\n", "***\n\ndate: 3 May\n", "***\ntitle: T\n***\n", "Title: a story\n\nText\n", "Note: this\n---\nText\n", "Title: a story\n==============\n", "Title: a story\n--------------\n",
         "Date: 3 May\nand more words\n---\n", "\u{2014} said Ann\nurl: no\nmore\n", "```yaml\n---\ndraft: true\n---\n```\n", "# Title\n\nText\n\ndraft: true\n", "# Title\n\n## Part\n\n1. One\n   draft: true\n", "- draft: true\n", "a: b\n\nc", "<!-- draft: true",
         "----\n# Title\n\ntitle: T\n", "Drafts: true\n\nText", "Date: 3 May 2026\n\n# Minutes\n\n- One\n- Two\n\n---\n\nMore", "Date: 3 May 2026\n\n---\n\nText", "Description: what it does\n---\nText", "Note: see\n\n```\ndraft: true\n```\n", "Note: see\n\n    draft: true\n",
-        "The draft: true or not\n", "url: x\ntext\n---\n", "Draft: version one\n\nText", "Draft: yes, it is one\n", "----\nDate: 3 May\nDear Ann,\n",
+        "The draft: true or not\n", "url: x\ntext\n---\n", "Draft: version one\n\nText", "Draft: yes, it is one\n", "draft: \u{E9}\u{E9}\u{20AC}\n", "----\nDate: 3 May\nDear Ann,\n",
     ] { assert "$text ${said(text)}" == "$text " }
 }
 
@@ -312,4 +312,11 @@ test "text between horizontal lines stays text" {
         // A page with front matter of its own has said what it is.
         "---\ntitle: T\n---\n# T\n---\ndraft: true\n---\n",
     ] { assert "$text ${said(text)}" == "$text " }
+}
+
+/// Each word was compared with a copy of the rest of the line: 20,000 took four seconds in a release build, and four times as long for twice as many.
+@timeout(ms: 20000)
+test "a line that holds the word draft very often" {
+    let long = "Key: ${std.text.repeat("draft: x, ", 400000)}"
+    assert said("$long\n\nText") == "" && said("${long}draft: true\n\nText").starts_with("a.md:1: error: `draft` looks like")
 }

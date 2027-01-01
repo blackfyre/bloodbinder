@@ -4,8 +4,8 @@
 /// other pages. Their places in the output hold a zero byte, a letter, a number and a zero byte until `finish` fills them. No other zero byte reaches the output.
 namespace markdown
 
-/// The attributes of one element. `line` is where the last of them are written and `mark_line` where `mark` is, for messages.
-priv struct Slot { priv id: str, priv classes: Vec<str>, priv others: Vec<pages.Attribute>, priv element: Element, priv line: u64, priv mark_line: u64 = 0 }
+/// The attributes of one element. `names` are those of `others`; `add_other` keeps both. `line` is where the last of them are written and `mark_line` where `mark` is, for messages.
+priv struct Slot { priv id: str, priv classes: Vec<str>, priv others: Vec<pages.Attribute>, priv names: Set<str>, priv element: Element, priv line: u64, priv mark_line: u64 = 0 }
 
 /// A quote, list or item whose end has not come. A footnote's item collects its text apart from the page.
 @derive(Copy)
@@ -131,8 +131,15 @@ priv fn new_line(mut s: State) {
 }
 
 priv fn new_slot(mut s: State, element: Element, line: u64) -> u64 {
-    s.slots.push(Slot { id: "", classes: [], others: [], element, line })
+    s.slots.push(Slot { id: "", classes: [], others: [], names: Set.new<str>(), element, line })
     s.slots.len() - 1
+}
+
+/// Whether the attribute is new to the element. The first one of a name stays.
+priv fn add_other(mut slot: Slot, name: str, value: str) -> bool {
+    if !slot.names.insert(name.clone()) { return false }
+    slot.others.push(pages.Attribute { name: name.clone(), value: value.clone() })
+    true
 }
 
 /// Remembers the block that a following line of attributes belongs to.
@@ -151,8 +158,6 @@ priv fn go_out(mut s: State) -> Open {
 priv fn give(mut s: State, slot: u64, list: [pages.Attribute], line: u64) {
     s.slots[slot].line = line
     let element = s.slots[slot].element
-    let names: Set<str> = Set.new<str>()
-    for other in s.slots[slot].others { let _ = names.insert(other.name.clone()) }
     for a in list {
         if a.name == "id" {
             if a.value.is_empty() { continue }
@@ -172,12 +177,11 @@ priv fn give(mut s: State, slot: u64, list: [pages.Attribute], line: u64) {
             warn(mut s, line, "the attribute `${a.name}` is left out, because it $why. Attributes of any kind need `raw_html = true` in bloodbinder.toml")
             continue
         }
-        if !names.insert(a.name.clone()) { warn(mut s, line, "the attribute `${a.name}` is given twice; expected it once. The first one is used"); continue }
+        if !add_other(mut s.slots[slot], a.name, a.value) { warn(mut s, line, "the attribute `${a.name}` is given twice; expected it once. The first one is used"); continue }
         if a.name == "mark" { s.slots[slot].mark_line = line }
         if !s.raw_html && element is .Code && a.name.starts_with("data-") {
             warn(mut s, line, "the attribute `${a.name}` is not written to the page, because it $DATA. A template for code can still use it. To write it, set `raw_html = true` in bloodbinder.toml")
         }
-        s.slots[slot].others.push(a.clone())
     }
 }
 
@@ -308,7 +312,7 @@ priv fn write_item(mut s: State, kind: md.ListKind, first: bool, task: md.TaskSt
         s.open[top] = .List { slot: .Some(slot), ordered }
         new_line(mut s)
         put(mut s, if ordered { "<ol" } else { "<ul" })
-        if kind is .Ordered { start } { if start != 1 { s.slots[slot].others.push(pages.Attribute { name: "start", value: "$start" }) } }
+        if kind is .Ordered { start } { if start != 1 { let _ = add_other(mut s.slots[slot], "start", "$start") } }
         put_place(mut s, "A", slot)
         put(mut s, ">\n")
     }

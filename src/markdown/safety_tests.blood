@@ -226,3 +226,13 @@ test "very many attributes" {
     assert render("```x {$all}\ny\n```\n", "p.md", 1, Options { }).messages.is_empty()
     assert notices("```x {$all k7=2}\ny\n```\n").contains("the attribute `k7` is given twice")
 }
+
+/// Each line made the list of all earlier names again: 10,000 lines took two and a half seconds in a release build, and four times as long for twice as many.
+@timeout(ms: 20000)
+test "very many lines of attributes" {
+    let lines = std.text.join(["{aria-a$i=1}" for i in 0..30000], "\n")
+    let r = render("Text\n$lines\n{aria-a7=2}\n", "p.md", 1, Options { })
+    assert r.messages.len() == 1 && r.messages[0].text.starts_with("the attribute `aria-a7` is given twice") && html_of(r.content).contains(" aria-a29999=\"1\">Text")
+    // What Markdown gives counts as well.
+    assert page("![a](b \"c\"){title=d}\n").contains("the attribute `title` is given twice") && page("3. a\n{start=4}\n").starts_with("<ol start=\"3\"")
+}

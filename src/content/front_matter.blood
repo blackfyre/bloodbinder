@@ -313,29 +313,53 @@ priv fn begins_like_key(line: str) -> bool {
 priv fn ends_key(line: str, sign: u64) -> bool { line.byte(sign) == '=' || sign + 1 == line.len() || std.text.is_ascii_space(line.byte(sign + 1)) }
 
 /// Whether the line says `draft: true` in any form: with `=`, quotation marks or another yes, also beside other keys in braces. "Draft: yes, it is one" does not.
+/// Nothing is copied that grows with the line, because a line can hold the word very often.
 priv fn makes_draft(line: str) -> bool {
     let small = std.text.ascii_lower_str(line)
     let from: u64 = 0
+    // The last place of a sign that more data can hold, which decides about a comma behind the value.
+    let last_sign: u64 = 0
+    for i in 0..small.len() { let c = small.byte(i); if c == ':' || c == '=' || c == '}' { last_sign = i } }
     loop {
         let at = small.find_from("draft", from) ?? return false
         from = at + 5
-        let before = small[0..at].trim_end()
-        for mark in ["\"", "'"] { if before.ends_with(mark) { before = before[0..before.len() - 1].trim_end(); break } }
-        if !(before.is_empty() || before.ends_with("{") || before.ends_with(",")) { continue }
-        let rest = small[from..].clone()
-        for mark in ["\"", "'"] { if rest.starts_with(mark) { rest = rest[1..].clone(); break } }
-        rest = rest.trim()
-        if !rest.starts_with(":") && !rest.starts_with("=") { continue }
-        rest = rest[1..].trim()
-        for mark in ["\"", "'"] { if rest.starts_with(mark) { rest = rest[1..].clone(); break } }
+        let before = end_of_words(small, at)
+        if before > 0 && is_quote(small, before - 1) { before = end_of_words(small, before - 1) }
+        if before > 0 && small.byte(before - 1) != '{' && small.byte(before - 1) != ',' { continue }
+        let i = after_space(small, if is_quote(small, from) { from + 1 } else { from })
+        if i == small.len() || (small.byte(i) != ':' && small.byte(i) != '=') { continue }
+        i = after_space(small, i + 1)
+        if is_quote(small, i) { i += 1 }
         for word in ["true", "yes", "on"] {
-            if !rest.starts_with(word) { continue }
-            let last = rest[word.len()..].clone()
-            for mark in ["\"", "'"] { if last.starts_with(mark) { last = last[1..].clone(); break } }
-            last = last.trim()
-            if last.is_empty() || last.starts_with("}") || last.starts_with("#") || last == "," || (last.starts_with(",") && (last.contains(":") || last.contains("=") || last.contains("}"))) { return true }
+            if !has_at(small, i, word) { continue }
+            let last = i + word.len()
+            last = after_space(small, if is_quote(small, last) { last + 1 } else { last })
+            if last == small.len() || small.byte(last) == '}' || small.byte(last) == '#' { return true }
+            if small.byte(last) == ',' && (last_sign > last || after_space(small, last + 1) == small.len()) { return true }
         }
     }
+}
+
+priv fn is_quote(text: str, at: u64) -> bool { at < text.len() && (text.byte(at) == '"' || text.byte(at) == '\'') }
+
+/// Compares bytes, because `at + word.len()` can be inside a letter.
+priv fn has_at(text: str, at: u64, word: str) -> bool {
+    if at + word.len() > text.len() { return false }
+    for i in 0..word.len() { if text.byte(at + i) != word.byte(i) { return false } }
+    true
+}
+
+priv fn after_space(text: str, from: u64) -> u64 {
+    let at = from
+    while at < text.len() && std.text.is_ascii_space(text.byte(at)) { at += 1 }
+    at
+}
+
+/// Where the text before `to` ends without the white space behind it.
+priv fn end_of_words(text: str, to: u64) -> u64 {
+    let at = to
+    while at > 0 && std.text.is_ascii_space(text.byte(at - 1)) { at -= 1 }
+    at
 }
 
 priv fn use_field(mut front: Front, file: str, f: Field, mut messages: Vec<bloodbinder.Message>) fails { Fault } {

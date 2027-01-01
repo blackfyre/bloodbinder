@@ -226,16 +226,15 @@ priv fn url_of(site: pages.Site, index: Index, left_out: Index, drafts: [Draft],
 priv fn broken(file: str, line: u64, text: str) -> bloodbinder.Message { bloodbinder.Message { level: .Error, file: file.clone(), line, text: text.clone() } }
 
 /// `fragment` as it has to be written so that a browser finds its target among `ids`.
-priv fn fragment_of(goal: pages.Page, ids: [str], fragment: str, what: str, file: str, line: u64, mut messages: Vec<bloodbinder.Message>) -> str {
+priv fn fragment_of(goal: pages.Page, ids: Ids, fragment: str, what: str, file: str, line: u64, mut messages: Vec<bloodbinder.Message>) -> str {
     // What follows `:~:` is for the browser alone.
     let end = fragment.find(":~:") ?? fragment.len()
     let written = encoded_address(fragment)
     if end <= 1 { return written }
     let name = decoded_address(fragment[1..end])
     // A browser first compares what is written.
-    for id in ids { if id == name || id == fragment[1..end] { return written } }
-    for id in ids {
-        if bloodbinder.composed(id) != bloodbinder.composed(name) { continue }
+    if ids.all.contains(name) || ids.all.contains(fragment[1..end].clone()) { return written }
+    if ids.by_form.lookup(bloodbinder.composed(name)) is .Some(id) {
         let out = "#"
         std.url.encode_component(mut out, id)
         out.push(encoded_address(fragment[end..]))
@@ -243,9 +242,8 @@ priv fn fragment_of(goal: pages.Page, ids: [str], fragment: str, what: str, file
     }
     // A browser goes to the top of the page.
     if std.text.ascii_lower_str(name) == "top" { return written }
-    let some: Vec<str> = []
-    for id in ids { if some.len() < 8 && !id.starts_with("fn") { some.push("#$id") } }
-    let expected = if some.is_empty() { "a link without `#`, because that page has no headings" } else if some.len() < 8 { "one of ${std.text.join(some, ", ")}" } else { "an identifier of that page, such as ${std.text.join(some, ", ")}" }
+    let some = ["#$id" for id in ids.some]
+    let expected = if some.is_empty() { "a link without `#`, because that page has no headings" } else if some.len() < NAMED_IDS { "one of ${std.text.join(some, ", ")}" } else { "an identifier of that page, such as ${std.text.join(some, ", ")}" }
     messages.push(broken(file, line, "$what leads to no heading: ${bloodbinder.shown(goal.file)} has no identifier ${std.text.fmt_quoted(name)}; expected $expected"))
     written
 }

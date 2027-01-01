@@ -163,3 +163,14 @@ test "a broken picture gives one warning, and only when a page shows it" {
         assert twice.split("this picture cannot be shown").len() == 2
     }
 }
+
+/// Each link went through all identifiers of its page: 2,500 links and headings took almost two seconds in a release build, and four times as long for twice as many.
+@timeout(ms: 20000)
+test "very many links to headings, also to missing ones" {
+    let n: u64 = 10000
+    let body = std.text.join(["# h$i\n\n[x](#z$i) [y](#h$i)\n" for i in 0..n], "\n")
+    provide { std.sys.MemFs } {
+        let told = [line.clone() for line in in_site([("index.md", body)], "")?.lines()]
+        assert told.len() == n && told[n - 1] == "index.md:${n * 4 - 1}: error: the link to \"#z${n - 1}\" leads to no heading: index.md has no identifier \"z${n - 1}\"; expected an identifier of that page, such as #h0, #h1, #h2, #h3, #h4, #h5, #h6, #h7"
+    }
+}
