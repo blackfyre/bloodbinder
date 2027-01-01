@@ -22,8 +22,11 @@ begins with who agrees to what, and offers few extension points that work comple
 
 Everything here is marked as experimental until phase 4 uses it for a real task. Sites of version 0.1.0 are built as before.
 
-**Left for later**, each until a real site needs it: shortcodes, checks and build steps as extensions, functions and highlighting by separate programs, content sources in Lua, files such as pictures
-from content sources, templates for tables, limiting a program with the means of the system. `design.md` has the reasons and says what each needs.
+**In the next change, before phase 3:** shortcodes and a template for tables. The first user, a multilingual personal site, needs both for its move in phase 7: it has shortcodes of its own with a second form for feeds, and its own look
+for tables.
+
+**Left for later**, each until a real site needs it: checks and build steps as extensions, functions and highlighting by separate programs, content sources in Lua, files such as pictures from content sources, limiting a program with the
+means of the system. `design.md` has the reasons and says what each needs.
 
 ## Capabilities
 
@@ -46,4 +49,4 @@ from content sources, templates for tables, limiting a program with the means of
 - **Commands:** `allow` and `test-extension` are new, and `build` gets `--allow-run`.
 - **Files outside the site:** records of agreements, and a private copy of a program's folder while it runs.
 - **Threats:** each question in `docs/threats.md` under "Extensions, phase 2" gets a requirement or a stated limit, and a test. `design.md` has the table.
-- **Not in this change:** `docs/roadmap.md` still lists shortcodes, checks and build steps under phase 2. The maintainer decides whether they follow as changes of their own.
+- **Not in this change:** `docs/roadmap.md` still lists shortcodes, checks and build steps under phase 2. The maintainer decides whether they leave it.

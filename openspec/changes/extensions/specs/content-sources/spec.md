@@ -98,11 +98,15 @@ The build SHALL fail with the category `timeout` when no whole line arrives for 
 - **THEN** the build succeeds, and only the end of that output was kept
 
 ### Requirement: Nothing of a program remains
-After success, a failure or a limit, Bloodbinder SHALL end the program and every process of its group before it goes on, and wait for its end. The documentation SHALL say that a process that left the group on purpose, or a build that was itself ended by force, can leave a process behind.
+After success, a failure, a limit, or when the person ends the build, Bloodbinder SHALL end the program and every process of its group, wait for its end and remove the copy. Ctrl-C, SIGTERM and SIGHUP count as ending the build. The documentation SHALL say that a process that left the group on purpose goes on, and that SIGKILL or a crash of Bloodbinder can leave the program and the copy behind.
 
 #### Scenario: Program with a child
 - **WHEN** a program starts another one, reports `done` and does not end
 - **THEN** after the build neither of the two runs
+
+#### Scenario: Ctrl-C
+- **WHEN** a person presses Ctrl-C, or the build gets SIGTERM or SIGHUP, while a program runs
+- **THEN** the program and its child have ended and the copy is gone before the command ends, and no file of the output has changed
 
 ### Requirement: Sources run after the site is read
 Programs SHALL start only when the settings, all descriptions of extensions, the templates and the files of the source folder were read without an error, one after the other in the order of their names. A file that a program writes into the source folder SHALL NOT become a page or a published file of this build when it was not there before.
@@ -116,8 +120,16 @@ Programs SHALL start only when the settings, all descriptions of extensions, the
 - **THEN** this build does not publish it
 
 ### Requirement: Files that a program leaves in the site are named
-When a program ran, and a file that a build publishes appeared or changed in the source folder meanwhile, the build SHALL give a warning that names the file and says that the next build publishes it.
+When a file that a build publishes appeared or changed in the source folder while programs ran, the build SHALL fail with the category `files` before it writes anything, and name each such file. When the build fails for another reason, the message SHALL name these files too. A later build cannot tell where a file came from, and the documentation SHALL say so.
 
 #### Scenario: Cache in the site
 - **WHEN** a program writes `cache/response.json` into the source folder
-- **THEN** a warning names this file, and the documentation says where a cache and data belong that nobody should read
+- **THEN** the build fails, names this file, and says that it would be published unless it is removed. The documentation says where a cache and data belong that nobody should read
+
+#### Scenario: Cache that was there before
+- **WHEN** `cache/response.json` was there before the build, and a program changes it
+- **THEN** the build fails and no file of the output has changed
+
+#### Scenario: Page saved meanwhile
+- **WHEN** the person saves a page in an editor while a program runs
+- **THEN** the build fails, names the page, and says to build again if the person made the change

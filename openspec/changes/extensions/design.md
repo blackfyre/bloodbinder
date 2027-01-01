@@ -187,9 +187,9 @@ The list in `tools/check-imports.pl` gets `lua` for `functions`, and the use of 
 | Template functions in Lua | **yes** | Part of the result of phase 2 |
 | Content source as a program | **yes** | Part of the result |
 | Template per element: image, link, heading, quote | **yes** | Part of the result. Once one element can go through a template, each further one costs its data and a test |
-| Template for tables | later | Its data are rows, cells and their alignment. No site has asked |
+| Template for tables | in the next change, before phase 3 | The first user, a multilingual personal site, has its own look for tables and needs this for its move in phase 7. The data are rows, cells and their alignment, which is a larger shape than that of the other four |
 | Elements and code blocks in Lua | no need | A template gives `element.url` or `code.source` to a function. One way less to learn and to keep stable |
-| Shortcodes | later, as a change of its own before phase 3 | They are new syntax in page text and no foreign code, so none of the questions of this change is about them |
+| Shortcodes | in the next change, before phase 3 | The same user has shortcodes of its own, with a second form for feeds. They are new syntax in page text and no foreign code, so none of the questions of this change is about them. Phase 3 brings the feeds |
 | Functions by a program | later | A call costs more: 1,000 small ones took 52 ms with the start of Python, and 0.5 ms in Lua. A site with such a need can prepare the values in a source |
 | Content source in Lua | later | Without files and network a script has only what its settings hold |
 | Checks | later | A program that reads the output folder after the build does this today without an interface. What is missing is the line of the page |
@@ -214,7 +214,7 @@ The settings come with the site, so `run = true` was written by whoever made the
 
 **Recommended: B, with A for automatic jobs.** *Open: the maintainer decides.* The specifications describe this choice.
 
-The record has the real path of the source folder, the real path of the program, and SHA-256 of: each file of the extension's folder with its path and whether it can be executed; the table in `bloodbinder.toml`, with the settings
+The record has the real path of the source folder, the path of the program as found and its real path, and SHA-256 of: each file and folder of the extension with its path, and for files whether they can be executed; the table in `bloodbinder.toml`, with the settings
 and the granted variables; `base_url` and `language`. It keeps the table and the list of files as well, so that the next `allow` can show what is different. Reasons:
 
 - **The table counts**, because an honest program can be turned against the person by its settings: `file = "../../.ssh/id_ed25519"` makes a program that publishes a file publish that one.
@@ -228,10 +228,14 @@ and the granted variables; `base_url` and `language`. It keeps the table and the
 repository at that moment: everybody who can change the repository can then run code in the job and read its secrets. That is right while an author works on an extension at their own computer, and wrong for a job with secrets. The fingerprint helps only when
 those who can change the extension cannot change the description of the job as well.
 
-Records are in `$XDG_STATE_HOME/bloodbinder/allowed/`, or `~/.local/state/...`, in a folder that only the account can read. A folder that others can write to, or that lies in the project folder, is not used. The *project folder* is the nearest
-folder from the source folder upwards that holds `.git`, because a site is often only the part `docs/` of what was downloaded. A `.git` in the home folder itself does not count: some people keep their own settings that way, and everything would be inside.
+Records are in `$XDG_STATE_HOME/bloodbinder/allowed/`, or `~/.local/state/...`, in a folder that only the account can read. A folder that belongs to another account, or that lies in the project folder, is not used. The *project folder* is the outermost
+folder from the source folder upwards that holds `.git`, because a site is often only the part `docs/` of what was downloaded, and a download can hold a second `.git` in that part. A `.git` in the home folder itself does not count: some people keep their own settings that way,
+and everything would be inside.
 
-**What is checked is what runs.** The folder is copied to a new private folder outside the site, in `$XDG_CACHE_HOME/bloodbinder/` or `~/.cache/...`, the copy is compared with the record, and the program starts in
+**The question is asked of a person who can see it.** `allow` needs a terminal for its input and for its output, drops what was typed before the question, and shows the command and the warning last. Otherwise two pasted lines, `bloodbinder allow books` and `yes`, would answer
+a question that nobody had read.
+
+**What is checked is what runs.** The folder is copied to a new private folder outside the site, in `$XDG_CACHE_HOME/bloodbinder/` or `~/.cache/...`, `extension.toml` is read again from the copy, the copy is compared with the record, and the program starts in
 the copy. Nobody can change a file between the comparison and the start, a program finds no module of the site by searching upwards, and what it writes beside itself does not end the agreement. Copying and hashing
 1,000 files of 50 KB took 0.09 s with `cp` and `sha256sum`; three files of 3 KB could not be measured. A program with a large `node_modules` has to be put into one file first.
 
@@ -241,13 +245,15 @@ the copy. Nobody can change a file between the comparison and the start, a progr
 - a `Makefile` or a job description that came with the site and says `--allow-run`, because starting those already ran a stranger's program;
 - other programs of the same account, which can write the records;
 - another site at the same path with the same extension and settings, such as in a container where every site is at `/site`. Records do not belong in such a container;
-- a download without `.git` of which the site is a part: what lies beside the site then counts as outside;
+- a download without `.git` of which the site is a part, or a home folder that is itself the download: what lies beside the site then counts as outside;
+- code of the project whose path is hidden in the settings or inside a longer part of `run`, such as `--plugin=/work/site/x.js`. A part that is such a path by itself is refused, and `allow` marks every part that names no file of the extension;
+- a folder above the records that a group can write to. Some systems give each account a group of its own, so refusing it would refuse their normal setup. Who replaces the folder of the records that way does not get further, because theirs belongs to another account;
 - a link to a private file below a name with a dot, such as `.data/books.json`. Visible links that lead out of the site stop a build before any program starts. Hidden ones are not looked at, because folders such as `.venv` are full of them.
 
 ### 3. A function is a filter
 
 `{{ page.title | shout }}` is what templates already have, also with arguments: `| shout("!")`. The parser stays as it is, and there is one way to write it. People who know Twig may expect `shout(page.title)` as well; the
-message for that form shows the right one. *Open: the maintainer may prefer calls.*
+message for that form shows the right one. Filters are the only form, because a second one would have to be explained and kept stable as well.
 
 - **Values, not HTML.** A result is escaped as any text. Only the template can say `raw`, and whoever writes the template is trusted. No extension can hand over finished HTML by itself.
 - **No pages.** `page` and `site` are references to everything. Passing one would copy the site for each call and make its whole shape part of the interface.
@@ -295,8 +301,8 @@ sequenceDiagram
 as well, for a program that serves several. Fields that a program does not know are to be ignored by it. Fields that we do not know are an error with the nearest name, because a misspelt field would otherwise
 be lost in silence; a program that uses a newer optional field therefore needs a newer Bloodbinder, and the message says that this may be the reason.
 
-**Failure** has one of ten categories: `settings`, `version`, `not-allowed`, `start`, `failed` (the extension says so), `ended` (too early or with a code), `timeout`, `limit`, `answer` (not what the interface says),
-`secret`. A message looks like this:
+**Failure** has one of eleven categories: `settings`, `version`, `not-allowed`, `start`, `failed` (the extension says so), `ended` (too early or with a code), `timeout`, `limit`, `answer` (not what the interface says),
+`secret`, `files` (a program left files in the site that would be published). A message looks like this:
 
 ```text
 error: extension books: timeout: no line for 60 seconds, after 112 pages; expected a line at least every 60 seconds
@@ -341,7 +347,10 @@ such as `bwrap` or more code, and some systems forbid it to normal accounts. Rul
 **Recommended: a.** *Open: the maintainer decides.* Way b can follow without breaking the messages: it adds keys to `extension.toml`. A person who wants a fence today can build in a container.
 
 What a program gets is small in any case: `PATH` without relative folders and folders of the project, the granted variables, one message, and a session of its own without the terminal. This keeps secrets from honest programs and from their error messages. It does not stop a
-program from reading the same secrets elsewhere. **Limit:** a file that was already open in whatever started Bloodbinder, beyond input, output and error output, stays open in the program. The trial saw this with Blood 0.0.29, and its way to start a program has no option against it.
+program from reading the same secrets elsewhere. **Limit:** a file that was already open in whatever started Bloodbinder, beyond input, output and error output, stays open in the program. The trial saw this with Blood 0.0.29, and its way to start a program has no option against it. **Limit:** such a program cannot open `/dev/tty`, but one that finds the device
+of the terminal by its own name can write there.
+
+**Ctrl-C** does not reach a program with a session of its own. Bloodbinder therefore has to take these signals itself, end the group and remove the copy. Only when Bloodbinder is ended by force or crashes does a program stay.
 
 ### 6. Pages of a source have fewer rights than files
 
@@ -364,7 +373,7 @@ A source that reads something that changes is right to give other pages. A progr
 | b. Keep a hash of the last answers and report a difference in each build | A line in nearly every build with live data, which people stop reading |
 | c. Keep the answers in a file of the site and use them until the person asks for new ones | Repeatable and works without the network. But a second copy of all content, and a command more |
 
-**Recommended: a.** *Open: the maintainer decides.* The promise of repeatable output is limited in the specification to sources that give the same pages. Lua functions cannot differ: they have no clock, a fixed start for random numbers, and
+**Chosen: a.** A mistake is found where it can be corrected, and live data cause no line in each build. The promise of repeatable output is limited in the specification to sources that give the same pages. Lua functions cannot differ: they have no clock, a fixed start for random numbers, and
 a fresh state for each page.
 
 ### 8. Templates for elements
@@ -391,6 +400,7 @@ Measured on 1 January 2027 with the machine and the version of Blood named under
 With `lua` and a command that uses it, the program grew from 5,242,152 to 5,562,408 bytes. `build` for `docs/site` took 32.2 ms of the processor's time with it and 33.1 ms without (median of 40 builds each, in turns), and the output had the same bytes. The feature itself
 is not written, so what the finished program costs is not known yet.
 
+What follows for the speed of a build, and how it is checked:
 
 - Nothing is prepared for a site whose settings name no extension: no script language, no search for records, no process.
 - With functions, a page costs one fresh state, and each call its own work.
@@ -427,9 +437,28 @@ Questions that the trials and a reading of this design from the side of an attac
 | An update hides a dangerous setting behind a harmless change | `allow` shows each value old and new, and the warning last | `src/allow_tests.blood`: "a changed value of the table is shown old and new", "the warning is the last thing before the question" |
 | The files change while the person reads | What was shown is what is recorded | `src/agreement_tests.blood`: "what was shown is what is recorded" |
 | A script in Lua lies outside its folder, or is a pipe | Refused before it is opened | `src/content_tests.blood`: "the file of an extension is an ordinary file in its folder" |
-| A program writes a cache or private data into the site | A warning names the file. The documentation names better places: beside the program for data, a folder outside the site for a cache | `src/sources_tests.blood`: "a file that a program left in the site is named" |
+| A program writes a cache or private data into the site, where it would be published | The build fails before it writes and names the file. The documentation names better places: beside the program for data, a folder outside the site for a cache. **Limit:** a later build cannot tell where the file came from, and publishes it if it was left there | `src/sources_tests.blood`: "a file that a program left or changed in the site stops the build" |
+| `yes` is typed or pasted before the question appears, or the output goes to a file | Earlier input is dropped, and both have to be terminals | Check `extensions` in a terminal made by the check: "an answer before the question does not count" |
+| The command names a script of the repository, which can change without a new agreement | Such a path is refused | `src/programs_tests.blood`: "a part of the command that leads into the project is refused" |
+| The person presses Ctrl-C | The group is ended and the copy removed | Check `extensions`: "nothing is left after SIGINT, SIGTERM and SIGHUP" |
 | A program asks for a password at the terminal | It has a session of its own | `src/programs_tests.blood`: "a program cannot open the terminal" |
 | Text from elsewhere goes through a function and `raw` | The example escapes, and the documentation says why. **Limit:** `raw` on `params` or on the text of a block trusts the pages of sources too | The tests of `docs/site`: "a label with a script is text" |
+
+### What Blood 0.0.29 offers for this
+
+Read in its source, and tried where the table says so. Nothing here needs native code or the capability for foreign functions.
+
+| Need | How | Tried |
+|---|---|---|
+| Show that a folder belongs to the account | Blood gives the owner of a file only with the capability for foreign functions. Setting the rights of an open folder with `std.sys.set_file_mode` succeeds only for its owner, and the folder is to have the rights 700 in any case | yes: own folder set, folders of the administrator refused |
+| Drop what was typed before the question | `std.sys.Tty.raw_mode` and then `restore` on `/dev/tty` | yes: an earlier `yes` was gone, a later line was read |
+| Copy, and tell links and pipes apart | `Fs.copy_file_with`, `Fs.stat`, `Fs.read_regular_bounded_nofollow`, `Fs.create_dir_mode`. `Fs.list` leaves out names that are not UTF-8, `Fs.list_lossless` gives them | yes, except the lists |
+| Remove the copy | `Fs.remove_tree` failed on a folder without the right to write, so the rights have to be set again first | yes |
+| A session of its own, and the end of the group | `std.sys.spawn_io` with `detached`, `IoChild.abort` | yes |
+| Ctrl-C | `std.sys.Signals`, opened before any other thread starts | yes, but not together with the threads that Bloodbinder uses |
+| Write the request | `write_all` waits for a program that reads nothing. `write_some` has to be used, and a closed input is no error | the first only |
+| Read both outputs | `read_stdout_within` and `read_stderr_within`. A read of one keeps up to 128 MiB of the other in memory, so both have to be emptied in short turns, or the limits of this design do not hold | yes |
+| Hash, variables, real path, terminal | `std.crypto.sha256`, `Env.var_bytes`, `Fs.resolve`, `Stdio.is_tty` | yes, except the variables |
 
 ## Corrections to the earlier design
 
@@ -439,8 +468,8 @@ The section "Extensibility" of the change `folder-to-site` stays as it was archi
 |---|---|---|
 | "The configuration says so in words (`run = true`)" as the statement of trust | The line is still needed and is no agreement | Whoever made the site wrote the line |
 | An extension lists the points it uses, its name and its form | One kind for each extension; the folder is the name; the form follows from the kind | One small interface for each kind, and each fact in one place |
-| Markdown elements and shortcodes in Lua or as programs | Elements are templates, which can call functions. Shortcodes come in a change of their own | One way fewer to keep stable |
-| Ten points, seven of them for phase 2 | Two kinds and the templates for elements | No real site has asked for the others |
+| Markdown elements and shortcodes in Lua or as programs | Elements are templates, which can call functions. Shortcodes come in the next change | One way fewer to keep stable |
+| Ten points, seven of them for phase 2 | Two kinds and the templates for elements. Shortcodes and a template for tables come in the next change | Shortcodes need no foreign code. No real site has asked for the rest |
 | A content source gets its "last state" and gives files | It gets neither and gives pages | A cache and files need rules of their own. A program that needs a cache can use a folder outside the site |
 | A separate program for calls, "started once per build", one answer for each message | One request, many answers | Fits a source, and the smallest program needs no loop. A later kind can have another form |
 | An empty environment | `PATH` and granted variables | A program that starts another one, such as `git`, needs `PATH` |
@@ -465,7 +494,6 @@ Nothing has to be changed in a site of version 0.1.0. Going back means removing 
 
 ## Open Questions
 
-For the maintainer, each with its recommendation above: how the person agrees (2), whether functions are filters only (3), whether a program is fenced in (5), what happens with other answers (7), and whether shortcodes, checks and build steps
-leave phase 2 (1).
+For the maintainer, each with its recommendation above: how the person agrees (2), whether a program is fenced in (5), and whether shortcodes, checks and build steps leave phase 2 (1).
 
 Not known: how any of this behaves on macOS, on a kernel other than the one named, and with an interpreter other than those in the trials.
