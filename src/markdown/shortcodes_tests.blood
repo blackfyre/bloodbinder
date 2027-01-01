@@ -1,0 +1,306 @@
+namespace markdown
+
+priv fn shortcode_draft(body: str, parts: [str] = pages.SHORTCODE_FILES, first: u64 = 1, raw_html: bool = false) -> Draft {
+    draft(body, "guide.md", first, Options { raw_html, own: template.elements_of(parts) }, "", template.shortcodes_of(parts))
+}
+
+test "shortcodes and tables produce the shared part fixture" {
+    let parsed = shortcode_draft(pages.SHORTCODE_BODY)
+    assert parsed.messages.is_empty()
+    let expected = pages.shortcode_content()
+    assert parsed.content.headings.is_empty() && parsed.content.parts.len() == 1
+    let .Shortcode { call: note } = parsed.content.parts[0] else { assert false; return }
+    let .Shortcode { call: want } = expected.parts[0] else { assert false; return }
+    assert note.name == want.name && note.args == want.args && note.line == want.line && note.parts.len() == 2
+    let .Shortcode { call: badge } = note.parts[0] else { assert false; return }
+    let .Shortcode { call: want_badge } = want.parts[0] else { assert false; return }
+    assert badge.name == want_badge.name && badge.args == want_badge.args && badge.line == want_badge.line && badge.parts.is_empty()
+    let .Element { element: table } = note.parts[1] else { assert false; return }
+    let .Element { element: want_table } = want.parts[1] else { assert false; return }
+    assert table.id == want_table.id && table.classes == want_table.classes && table.line == want_table.line
+    let .Table { align, head, rows } = table.shape else { assert false; return }
+    let .Table { align: want_align, head: want_head, rows: want_rows } = want_table.shape else { assert false; return }
+    assert align == want_align && head == want_head && rows == want_rows && table.parts.len() == want_table.parts.len()
+    assert html_of_parts(table.parts) == html_of_parts(want_table.parts)
+    let .Element { element: link } = table.parts[3] else { assert false; return }
+    assert link.line == 7 && link.shape is .Link { url, title, external } && url == "https://example.org/" && title == "" && external
+}
+
+test "shortcode arguments preserve literal text and unquote only two escapes" {
+    let marker = r#":::note z="  &amp; [^none]: {{% {#id} \"quote\" \\ é  " a="<script>javascript:x</script>" /"#
+    let got = shortcode_draft("$marker\t  \r\n", pages.SHORTCODE_FILES, 12)
+    assert got.messages.is_empty() && got.content.parts.len() == 1
+    let .Shortcode { call } = got.content.parts[0] else { assert false; return }
+    assert call.line == 12 && call.parts.is_empty()
+    assert call.args == [
+        pages.Attribute { name: "a", value: "<script>javascript:x</script>" },
+        pages.Attribute { name: "z", value: r#"  &amp; [^none]: {{% {#id} "quote" \ é  "# },
+    ]
+    // An apparent definition in a marker cannot change a reference elsewhere.
+    let other = shortcode_draft("[^n](target)\n\n:::note a=\"[^n]: fake\" /\n")
+    assert other.messages.is_empty() && other.links.len() == 1 && other.links[0].address == "target"
+}
+
+test "shortcode marker paragraphs exclude code and container text" {
+    let body = r#"
+\:::
+
+\:::note
+
+Type ::: here.
+:::note
+
+  :::note
+
+```
+:::note
+:::
+```
+
+    :::note
+
+`a
+:::note
+:::`
+
+- :::note
+  :::
+
+> :::note
+> :::
+
+Text[^note].
+
+[^note]: :::note
+
+    :::
+
+<div>
+:::note
+:::
+</div>
+"#
+    let found = shortcode_draft(body, pages.SHORTCODE_FILES, 1, true)
+    assert found.messages.is_empty() && found.content.parts.len() > 0
+    assert found.content.parts.find_index({ p => p is .Shortcode { .. } }) is .None
+    let html = html_of(found.content)
+    assert html.contains("<p>:::</p>") && html.contains("Type ::: here.\n:::note")
+    assert html.contains("<code>a :::note :::</code>") && html.contains("<div>\n:::note\n:::\n</div>")
+}
+
+test "shortcode syntax errors precede name lookup" {
+    let bad: Vec<(str, str)> = [
+        ("::: note", "expected :::note with no space"), (":::\tnote", "expected :::note with no space"),
+        ("::::", "expected :::note to open or ::: to close"), ("::::note", "expected :::note to open or ::: to close"),
+        (":::/note", "expected ::: alone"), (":::close note", "expected key=\"text\""),
+        (":::note[Title]", "title=\"Title\""), (":::note{.wide}", "title=\"Title\""), (":::note/", "expected an opener"),
+        (":::NOTE", "invalid shortcode name"), (":::é", "invalid shortcode name"), (":::note Key=\"x\"", "invalid argument"),
+        (":::unknown label=\"a\" label=\"b\" /", "argument `label` is repeated"),
+        (":::note label=\"open", "has no closing quote"), (r#":::note label="\n""#, "invalid backslash escape"),
+        (":::note label =\"x\"", "no spaces around ="), (r#":::note label="x"/"#, "expected a space or tab"),
+        (":::note / extra", "unexpected text after /"), (":::note\nprose", "expected a separate paragraph"),
+        (":::note value=\"x\ncontinued\"", "expected a separate paragraph"),
+    ]
+    for (body, why) in bad {
+        let found = shortcode_draft(body, pages.SHORTCODE_FILES, 9)
+        assert found.messages.len() == 1 && found.messages[0].level == .Error && found.messages[0].line == 9
+        assert found.messages[0].file == "guide.md" && found.messages[0].text.contains(why)
+    }
+}
+
+test "shortcode closers pair from the inside and report all remaining opening lines" {
+    let files = ["templates/shortcodes/box.html", "templates/shortcodes/note.html", "templates/shortcodes/tip.html"]
+    let missing = shortcode_draft(":::box\n\n:::note\n\n:::tip\n\n:::", files)
+    assert missing.messages.len() == 1 && missing.messages[0].line == 3
+    assert missing.messages[0].text.contains("`note` opened on line 3, `box` opened on line 1; expected :::")
+    let repeated = shortcode_draft(":::note\r\n\r\n```\r\n:::\r\n```\r\n\r\n:::note", pages.SHORTCODE_FILES, 5)
+    assert repeated.messages.len() == 1 && repeated.messages[0].line == 11
+    assert repeated.messages[0].text.contains("`note` opened on line 11, `note` opened on line 5")
+    let excess = shortcode_draft(":::\t\r\r:::note", pages.SHORTCODE_FILES, 9)
+    assert excess.messages.len() == 1 && excess.messages[0].line == 9 && excess.messages[0].text.contains("write \\:::")
+}
+
+test "shortcode bodies share headings, references, checked links, highlighting and block attributes" {
+    let body = "Before\n{.before}\n\n:::note\n## Part\n\nFirst[^a], [link](#part).\n\n:::note\n\nSecond.\n\n```css\na { color: red }\n```\n\n:::\n\n:::\n\nAfter[^a].\n\n[^a]: The note.\n"
+    let parsed = shortcode_draft(body)
+    assert parsed.messages.is_empty() && parsed.content.headings.len() == 1 && parsed.content.headings[0].id == "part"
+    assert parsed.links.len() == 1 && parsed.links[0].line == 7
+    let .Shortcode { call } = parsed.content.parts[1] else { assert false; return }
+    let .Shortcode { call: inner } = call.parts[3] else { assert false; return }
+    assert call.line == 4 && inner.line == 9
+    let content = parsed.content.clone()
+    let messages: Vec<bloodbinder.Message> = []
+    let library = highlight.Library.open(built_in.grammars(), [])
+    colour(mut content, "guide.md", mut library, mut messages)
+    let html = html_of(content)
+    assert messages.is_empty() && html.starts_with("<p class=\"before\">Before</p>\n<h2 id=\"part\">")
+    assert html.contains("id=\"fnref:1\"") && html.contains("id=\"fnref:1:2\"") && html.contains("class=\"tok-")
+    let attrs = shortcode_draft("Before.\n\n:::note /\n{#orphan}\n")
+    assert attrs.messages.len() == 1 && attrs.messages[0].line == 4 && attrs.messages[0].text.contains("follow no element")
+    assert !html_of(attrs.content).contains("id=\"orphan\"")
+}
+
+test "shortcode limits accept the boundary and reject its first excess" {
+    let calls = std.text.repeat(":::badge /\n\n", 1000)
+    assert shortcode_draft(calls).messages.is_empty()
+    let extra = shortcode_draft("$calls:::badge /")
+    assert extra.messages.len() == 1 && extra.messages[0].line == 2001 && extra.messages[0].text.contains("1000 calls")
+
+    let opens = std.text.repeat(":::note\n\n", 32)
+    let closes = std.text.repeat(":::\n\n", 32)
+    assert shortcode_draft("$opens:::badge /\n\n$closes").messages.is_empty()
+    let deep = shortcode_draft("$opens:::note\n\n$closes")
+    assert deep.messages.len() == 1 && deep.messages[0].line == 65 && deep.messages[0].text.contains("32 open calls")
+
+    let args = std.text.join(["k$i=\"v\"" for i in 0..32], " ")
+    assert shortcode_draft(":::badge\t$args /").messages.is_empty()
+    let many = shortcode_draft(":::badge $args over=\"x\" /")
+    assert many.messages.len() == 1 && many.messages[0].text.contains("32 arguments")
+
+    let value = std.text.repeat("é", 4088)
+    let marker = ":::badge a=\"$value\" / "
+    assert marker.len() == 8192
+    assert shortcode_draft("$marker\r\n").messages.is_empty()
+    let long = shortcode_draft("$marker \r")
+    assert long.messages.len() == 1 && long.messages[0].text.contains("8192 UTF-8 bytes")
+}
+
+test "unknown shortcode suggestions use Levenshtein distance and ASCII tie breaking" {
+    let paths = ["templates/shortcodes/now.html", "templates/shortcodes/noa.html", "templates/shortcodes/note.html"]
+    let found = shortcode_draft(":::not /", paths, 7)
+    assert found.messages[0].line == 7 && found.messages[0].text.contains("unknown shortcode `not`")
+    let hints = Map.new<str, str>()
+    let index = template.shortcodes_of(paths)
+    let message = with_shortcode_hint(found.messages[0], "not", index.names, mut hints)
+    assert message.text.contains("Did you mean `noa`?")
+    // A transposition costs two edits, so a substitution wins.
+    assert nearest_shortcode("ab", ["ba", "cb"]) == "cb"
+    let absent = shortcode_draft(":::card /", ["templates/shortcodes/card.feed.html"])
+    assert absent.messages[0].text.contains("`templates/shortcodes/card.html`") && !absent.messages[0].text.contains("Did you mean")
+}
+
+test "Hugo prefixes in prose report their original lines and show the new form" {
+    let body = "Start `code\r\n{{% here` &amp; \\{{< then **{{< item\r\n\r> next {{%\r"
+    let got = shortcode_draft(body, pages.SHORTCODE_FILES, 8)
+    assert got.messages.len() == 2
+    assert got.messages[0].line == 9 && got.messages[0].text.contains("unsupported Hugo {{<")
+    assert got.messages[1].line == 11 && got.messages[1].text.contains("unsupported Hugo {{%")
+    for m in got.messages { assert m.text.contains(":::note") && m.text.contains("backticks") }
+    assert shortcode_draft("# Title {{% #").messages[0].line == 1
+    assert shortcode_draft("| Head |\n|---|\n| {{% |\n").messages[0].line == 3
+}
+
+test "Hugo literals in HTML, code, escaped text and destinations remain ordinary Markdown" {
+    let body = r#"
+a <i data-x="{{% {{<">b</i> [url](https://example.org/{{%foo}} "x {{%") `{{%`.
+
+<div>
+{{< and {{%
+</div>
+
+```
+{{%
+```
+
+    {{<
+
+\{{% and \{{<, &#123;{&lt; and {{&percnt;.
+"#
+    assert shortcode_draft(body, pages.SHORTCODE_FILES, 1, true).messages.is_empty()
+    let safe = shortcode_draft(body)
+    for m in safe.messages { assert m.level == .Warning }
+}
+
+test "a templated table keeps cells, attributes and nested inline parts in order" {
+    let body = "> | A | B | C | D |\n> | :--- | :---: | ---: | --- |\n> | *one* | [two](target) | ![three](picture.svg) |\n> | x | y | z | w | surplus |\n> {#grid .wide}\n"
+    let files = ["templates/markdown/quote.html", "templates/markdown/table.html", "templates/markdown/link.html", "templates/markdown/image.html"]
+    let got = shortcode_draft(body, files, 3)
+    assert got.messages.len() == 1 && got.messages[0].line == 6 && got.messages[0].text.contains("has 5 cells")
+    let .Element { element: quote } = got.content.parts[0] else { assert false; return }
+    let .Element { element: table } = quote.parts[0] else { assert false; return }
+    let .Table { align, head, rows } = table.shape else { assert false; return }
+    assert align == ["left", "center", "right", ""] && table.line == 3 && table.id == "grid" && table.classes == ["wide"]
+    assert head.len() == 4 && rows.len() == 2 && rows[0].len() == 4 && rows[1].len() == 4
+    assert rows[0][3].start == rows[0][3].end && rows[0][3].end == rows[1][0].start
+    assert rows[1][3].end == table.parts.len() && !html_of(got.content).contains("surplus")
+    assert table.parts[rows[0][1].start] is .Element { element } && element.shape is .Link { .. }
+    assert table.parts[rows[0][2].start] is .Element { element } && element.shape is .Image { alone, .. } && !alone
+
+    let only = shortcode_draft("| A |\n| --- |", files)
+    let .Element { element } = only.content.parts[0] else { assert false; return }
+    assert element.shape is .Table { head, rows, .. } && head.len() == 1 && rows.is_empty()
+}
+
+test "a wide templated table charges padding before making cells" {
+    let header = "|${std.text.repeat(" h |", 1000)}"
+    let delimiter = "|${std.text.repeat(" --- |", 1000)}"
+    let rows = std.text.repeat("| x |\n", 250)
+    let got = shortcode_draft("$header\n$delimiter\n$rows", pages.SHORTCODE_FILES, 4)
+    assert got.messages.len() == 1 && got.messages[0].line == 4 && got.messages[0].level == .Error
+    assert got.messages[0].text.contains("including padding") && got.content.parts.is_empty()
+}
+
+test "a shortcode body and table obey the content source's own HTML setting" {
+    let body = ":::note title=\"<script>javascript:x</script>\"\n\n<kbd>Esc</kbd>\n\n| [a](javascript:x) |\n| --- |\n{onclick=x}\n\n:::\n"
+    let p = pages.Page {
+        kind: .Home, file: "books/index.md", has_file: false, extension: "books", address: "/", url: "/", title: "Books", title_in_body: false,
+        description: "", date: .None, updated: .None, weight: .None, template: "", template_line: 0, params: [], body, body_line: 1,
+        files: [], parent: .None, pages: [], sections: [],
+    }
+    let e = extension.Extension { name: "books", description: extension.Description { work: .Source { run: [], env: [] }, lines: [] }, table: extension.Table { folder: "books" } }
+    let site = pages.Site { settings: pages.Settings { raw_html: true }, base_path: "/", pages: [p], files: [], parts: ["templates/shortcodes/note.html", "templates/markdown/table.html"], drafts_left_out: 0, extensions: [e] }
+    for allowed in [false, true] {
+        site.settings.raw_html = !allowed
+        site.extensions[0].table.raw_html = allowed
+        let library = highlight.Library.open([], [])
+        let got = render_site(site, move library)
+        let .Shortcode { call } = got.contents[0].parts[0] else { assert false; return }
+        assert call.args[0].value == "<script>javascript:x</script>"
+        let .Element { element } = call.parts[1] else { assert false; return }
+        assert element.html_attributes.is_empty() == !allowed
+        let html = html_of(got.contents[0])
+        assert html.contains("<kbd>") == allowed && html.contains("javascript:") == allowed
+        if allowed { assert got.messages.is_empty() } else {
+            assert got.messages.len() == 3
+            for m in got.messages { assert m.text.contains("extension books") && m.text.contains("books/index.md") }
+        }
+    }
+}
+
+test "footnote continuations retain footnotes even when their line starts with a marker" {
+    let got = shortcode_draft("See[^n].\n\n[^n]: note\n:::badge text=\"[^also]\" /\n\n[^also]: Second note.\n")
+    assert got.messages.is_empty()
+    let html = html_of(got.content)
+    assert html.contains(":::badge text=") && html.contains("href=\"#fn:2\"") && html.contains("Second note.")
+}
+
+test "Hugo detection keeps reference destinations and image attributes out of prose" {
+    let body = "[label][ref {{% x]\n\n[ref {{% x]: /target\n\n![alt](https://example.org/a.png){title=\"{{% example\"}\n"
+    let got = shortcode_draft(body)
+    assert got.messages.is_empty()
+    assert html_of(got.content).contains("title=\"{{% example\"")
+    let visible = shortcode_draft("[ref {{% x]\n\n[ref {{% x]: /target\n")
+    assert visible.messages.len() == 1 && visible.messages[0].line == 1 && visible.messages[0].text.contains("unsupported Hugo {{%")
+}
+
+test "a reference at CommonMark's key limit can keep a Hugo prefix as a lookup key" {
+    let key = "{{% ${std.text.repeat("x", 995)}"
+    let got = shortcode_draft("[label][$key]\n\n[$key]: /target\n")
+    assert got.messages.is_empty() && got.links.len() == 1
+}
+
+test "a broken link in a shortcode's table cell retains its own location" {
+    provide { std.sys.MemFs } {
+        let html = in_site([
+            ("index.md", "---\ntitle: Index\n---\n\n:::note\n\n| H |\n| --- |\n| [missing](lost.md) |\n\n:::\n"),
+            ("templates/shortcodes/note.html", "<aside></aside>"),
+            ("templates/markdown/table.html", "<table></table>"),
+        ], "index.md")?
+        assert html.contains("index.md:9: error: the link to \"lost.md\" leads nowhere")
+    }
+}
+
+test "a table reference key uses the cell's escaping rules in the Hugo probe" {
+    let got = shortcode_draft("| [label][ref \\| {{% x] |\n| --- |\n\n[ref | {{% x]: /target\n")
+    assert got.messages.is_empty() && got.links.len() == 1 && got.links[0].address == "/target"
+}

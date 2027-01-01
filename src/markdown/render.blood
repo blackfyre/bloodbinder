@@ -51,6 +51,13 @@ priv struct State {
     priv heading_ids: bool,
     priv own: template.Elements,
     priv pieces: Vec<Piece>,
+    priv calls: Vec<pages.Shortcode>,
+    priv calls_open: Vec<u64>,
+    priv bad_shortcode: bool = false,
+    priv missing: Option<(u64, str)> = .None,
+    priv table_cells: u64 = 0,
+    priv bad_table: bool = false,
+    priv hugo_errors: u64 = 0,
     /// How many quotes are open, when the site has a template for them.
     priv quotes: u64,
     /// Where the lines of `p.text` start, and the number of the first line in the file.
@@ -106,7 +113,7 @@ priv fn state(p: Prepared, file: str, first_line: u64, options: Options) -> Stat
     let starts: Vec<u64> = [0]
     for i in 0..p.text.len() { if p.text.byte(i) == '\n' { starts.push(i + 1) } }
     let s = State {
-        p: p.clone(), file: file.clone(), raw_html: options.raw_html, source: "", heading_ids: options.heading_ids, own: options.own, pieces: [], quotes: 0, starts, first_line,
+        p: p.clone(), file: file.clone(), raw_html: options.raw_html, source: "", heading_ids: options.heading_ids, own: options.own, pieces: [], calls: [], calls_open: [], quotes: 0, starts, first_line,
         out: [std.bytes.Bytes.new()], open: [], last: [.None], slots: [], headings: [], codes: [], code_slots: [], references: [], notes: [],
         note_of: Map.new<str, u64>(), note_at: Map.new<u64, u64>(), cursor: Cursor { text: "", at: 0, line: 0, last_break: 0 }, targets: [], in_link: 0, in_image: 0,
         waiting: [], image: .None, box: "", task: "", alone: .None, links: [], raw_ids: [], own_ids: [], text_only: "", after_alert: false, plain: "", skipping: "", html_line: 0, messages: [],
@@ -163,7 +170,7 @@ priv fn new_line(mut s: State) {
 priv fn is_edge(text: [u8]) -> bool {
     let start = text.len() - 1
     while text[start - 1] != 0 { start -= 1 }
-    text[start] == 'B' || text[start] == 'E'
+    text[start] == 'B' || text[start] == 'E' || text[start] == 'Q'
 }
 
 /// Where an element for a template begins.
@@ -228,7 +235,7 @@ priv fn give(mut s: State, slot: u64, list: [pages.Attribute], line: u64) {
     }
 }
 
-priv fn write_blocks(mut s: State, batch: md.Batch, mut inlines: md.Inlines) {
+priv fn write_blocks(mut s: State, batch: md.Batch, original: [u8], starts: [u64], index: template.Shortcodes, mut inlines: md.Inlines) {
     for i in 0..batch.events.len {
         let line = line_at(s, batch.sources[i].start)
         match batch.events[i] {
@@ -259,7 +266,15 @@ priv fn write_blocks(mut s: State, batch: md.Batch, mut inlines: md.Inlines) {
             .Heading { level, text } => write_heading(mut s, level, text.slice(batch.text), line, mut inlines),
             .Para { text, .. } => {
                 let bytes = text.slice(batch.text)
-                let first = line_at(s, batch.source_span(md.Span { start: text.start, end: text.start }).start)
+                let start = batch.source_span(md.Span { start: text.start, end: text.start }).start
+                let first = line_at(s, start)
+                if s.open.is_empty() && !starts.is_empty() && shortcode_at(s.p.text, start) {
+                    let at = starts[first - s.first_line]
+                    let end = std.bytes.find_byte2(original, at, original.len(), '\r', '\n')
+                    let whole = std.bytes.find_byte(bytes, 0, bytes.len(), '\n') == bytes.len()
+                    write_marker(mut s, original[at..end], whole, first, index)
+                    continue
+                }
                 let in_note = s.open.len() > 0 && s.open[s.open.len() - 1] is .Note { .. }
                 if find_mark(s.p.prefix, bytes, 0) is .Some(m) && m.kind == 'e' && m.end == bytes.len() { continue }
                 if s.after_alert {
@@ -450,7 +465,7 @@ priv fn write_raw(mut s: State, text: [u8], line: u64, mut inlines: md.Inlines) 
     s.out.push(std.bytes.Bytes.new())
     let end = text.len()
     while end > 0 && std.text.is_ascii_space(text[end - 1]) { end -= 1 }
-    write_inline(mut s, text[0..end], line, false, mut inlines)
+    write_inline(mut s, text[0..end], line, false, mut inlines, false)
     let words = string((s.out.pop() ?? std.bytes.Bytes.new()).view_of()).trim()
     if !words.is_empty() { put(mut s, "<p>$words</p>\n") }
 }
@@ -481,36 +496,55 @@ priv fn decoded(word: str, mut inlines: md.Inlines) -> str {
 priv fn write_table(mut s: State, batch: md.Batch, text: md.Span, layout: md.TableLayout, mut inlines: md.Inlines) {
     let table = text.slice(batch.text)
     let first = line_at(s, batch.source_span(md.Span { start: text.start, end: text.start }).start)
-    let slot = new_slot(mut s, .Table, first)
     let columns = batch.columns[layout.start..layout.end]
+    let templated = s.own.table
+    if templated && !charge_table(mut s, table, columns, layout.body, first) { set_last(mut s, .None); return }
+    let slot = new_slot(mut s, .Table, first)
     new_line(mut s)
-    // The element around it scrolls a wide table, also with the keyboard. A table that scrolls by itself is no table for some screen readers.
-    put(mut s, "<div class=\"table\" tabindex=\"0\"><table")
-    put_place(mut s, "A", slot)
-    put(mut s, ">\n<thead>\n<tr>\n")
+    if templated {
+        let align = [alignment(c.align) for c in columns]
+        let _ = begin_piece(mut s, .Table { align, head: [], rows: [] }, .Some(slot), first)
+    } else {
+        // The wrapper scrolls a wide table, also with the keyboard.
+        put(mut s, "<div class=\"table\" tabindex=\"0\"><table")
+        put_place(mut s, "A", slot)
+        put(mut s, ">\n<thead>\n<tr>\n")
+    }
     for c in columns { write_cell(mut s, "th", c.align, c.cell.slice(table), first, mut inlines) }
-    put(mut s, "</tr>\n</thead>\n")
+    if !templated { put(mut s, "</tr>\n</thead>\n") }
     let cells: Vec<md.Span> = []
     let at = layout.body
     let line = first + 2
-    if at < table.len() { put(mut s, "<tbody>\n") }
+    if !templated && at < table.len() { put(mut s, "<tbody>\n") }
     while at < table.len() {
         let end = std.bytes.find_byte(table, at, table.len(), '\n')
         let row = table[at..end]
         md.split_table_row(row, mut cells)
-        put(mut s, "<tr>\n")
+        if !templated { put(mut s, "<tr>\n") }
         for k in 0..columns.len() { write_cell(mut s, "td", columns[k].align, if k < cells.len() { cells[k].slice(row) } else { row[0..0] }, line, mut inlines) }
-        put(mut s, "</tr>\n")
+        if !templated { put(mut s, "</tr>\n") }
         if cells.len() > columns.len() { warn(mut s, line, "this row has ${cells.len()} cells, but the table has ${columns.len()} columns; expected no more cells than columns. The others are left out") }
         at = end + 1
         line += 1
     }
-    put(mut s, if layout.body < table.len() { "</tbody>\n</table></div>\n" } else { "</table></div>\n" })
+    if templated { end_block(mut s) } else {
+        put(mut s, if layout.body < table.len() { "</tbody>\n</table></div>\n" } else { "</table></div>\n" })
+    }
     set_last(mut s, .Some(slot))
 }
 
+priv fn alignment(align: md.Align) -> str {
+    match align { .None => "", .Left => "left", .Right => "right", .Center => "center" }
+}
+
 priv fn write_cell(mut s: State, tag: str, align: md.Align, text: [u8], line: u64, mut inlines: md.Inlines) {
-    put(mut s, "<$tag${match align { .None => "", .Left => " align=\"left\"", .Right => " align=\"right\"", .Center => " align=\"center\"" }}>")
-    write_inline(mut s, text, line, true, mut inlines)
-    put(mut s, "</$tag>\n")
+    if s.own.table {
+        if text.len() > 0 { write_inline(mut s, text, line, true, mut inlines) }
+        put_place(mut s, "T", 0)
+    } else {
+        let name = alignment(align)
+        put(mut s, "<$tag${if name.is_empty() { "" } else { " align=\"$name\"" }}>")
+        write_inline(mut s, text, line, true, mut inlines)
+        put(mut s, "</$tag>\n")
+    }
 }

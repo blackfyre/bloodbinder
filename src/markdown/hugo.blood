@@ -1,0 +1,212 @@
+/// Diagnose literal Hugo prefixes in inline text. Blood emits decoded inline events without source spans.
+namespace markdown
+
+/// Find candidate positions before Markdown decodes escapes or character references. To see which
+/// positions are prose, insert a distinct ASCII mark between their braces in a trial inline parse.
+priv fn check_hugo(mut s: State, text: [u8], first: u64, cell: bool, mut inlines: md.Inlines) {
+    if !s.source.is_empty() && s.hugo_errors > sources.MAX_OF_PAGE { return }
+    let at = std.bytes.find(text, 0, text.len(), "{{")
+    if at == text.len() { return }
+    let hits: Vec<(u64, u64, u8)> = []
+    let (line, previous) = (first, 0u64)
+    while at + 2 < text.len() {
+        let kind = text[at + 2]
+        if kind == '<' || kind == '%' {
+            if !hugo_escaped(text, at) {
+                line += std.bytes.count_byte(text[previous..at], '\n')
+                hits.push((at, line, kind))
+                previous = at
+            }
+        }
+        at = std.bytes.find(text, at + 1, text.len(), "{{")
+    }
+    if hits.is_empty() { return }
+
+    let used = Set.new<u64>()
+    hugo_mark_numbers(text, mut used)
+    // An entity may have decoded to the spelling of a mark. Reserve those spellings as well.
+    parse(text, cell, mut inlines) { ev => if ev is .Text { text: words } { hugo_mark_numbers(words, mut used) } }
+    let number: u64 = 0
+    while used.contains(number) { number += 1 }
+    let prefix = "{qbb${number}q"
+
+    let trial = std.bytes.Bytes.with_capacity(text.len())
+    let from: u64 = 0
+    let offsets: Vec<(u64, u64)> = []
+    for i in 0..hits.len() {
+        let split = hits[i].0 + 1
+        trial.push_bytes(text[from..split - 1])
+        trial.push_str("$prefix${i}q")
+        offsets.push((split, trial.len() - split))
+        from = split
+    }
+    trial.push_bytes(text[from..])
+
+    let (aliases, long_key) = hugo_aliases(text, trial.view_of(), offsets, cell, mut inlines)
+    let visible = Set.new<u64>()
+    hugo_trial(trial.view_of(), aliases, cell, mut inlines) { words =>
+        let at: u64 = 0
+        loop {
+            at = std.bytes.find(words, at, words.len(), prefix)
+            if at == words.len() { break }
+            at += prefix.len()
+            let end = std.bytes.find_byte(words, at, words.len(), 'q')
+            if end + 1 >= words.len() || words[end + 1] != '{' { continue }
+            let i = std.text.parse_u64(string(words[at..end])) ?? continue
+            if i < hits.len() { let _ = visible.insert(i) }
+            at = end + 2
+        }
+    }
+    if long_key && !visible.is_empty() { hugo_narrow(text, hits, mut visible, cell, mut inlines) }
+    for i in 0..hits.len() {
+        if visible.contains(i) { hugo_error(mut s, hits[i].1, hits[i].2) }
+    }
+}
+
+priv fn hugo_trial(trial: [u8], aliases: str, cell: bool, mut inlines: md.Inlines, words: ([u8]) -> ()) {
+    if aliases.is_empty() {
+        parse(trial, cell, mut inlines) { ev => if ev is .Text { text } { words(text) } }
+        return
+    }
+    md.parse_events(aliases, .Gfm) { batch, mut refs =>
+        for event in batch.events {
+            if event is .Para { text, .. } && std.bytes.eq(text.slice(batch.text), "shortcode prose probe") {
+                parse(trial, cell, mut refs) { ev => if ev is .Text { text: prose } { words(prose) } }
+            }
+        }
+    }
+}
+
+/// A long reference key still has to fit CommonMark's character limit. For the candidates
+/// reported by the first trial, replace the second brace with a single unused scalar.
+priv fn hugo_narrow(text: [u8], hits: [(u64, u64, u8)], mut visible: Set<u64>, cell: bool, mut inlines: md.Inlines) {
+    let used = Set.new<str>()
+    for c in string(text).chars() { if c >= 0xF0000 && c <= 0x10FFFD { let _ = used.insert(std.text.from_scalar(c)) } }
+    parse(text, cell, mut inlines) { ev =>
+        if ev is .Text { text: words } {
+            for c in string(words).chars() { if c >= 0xF0000 && c <= 0x10FFFD { let _ = used.insert(std.text.from_scalar(c)) } }
+        }
+    }
+    let trial = std.bytes.Bytes.with_capacity(text.len())
+    let offsets: Vec<(u64, u64)> = []
+    let tags = Map.new<str, u64>()
+    let (at, code): (u64, u32) = (0, 0xF0000)
+    for i in 0..hits.len() {
+        if !visible.contains(i) { continue }
+        while (code & 0xFFFF) > 0xFFFD || used.contains(std.text.from_scalar(code)) { code += 1 }
+        if code > 0x10FFFD { break }
+        let brace = hits[i].0 + 1
+        trial.push_bytes(text[at..brace])
+        let tag = std.text.from_scalar(code)
+        trial.push_str(tag)
+        tags.insert(tag, i)
+        let _ = visible.remove(i)
+        at = brace + 1
+        offsets.push((at, trial.len() - at))
+        code += 1
+    }
+    trial.push_bytes(text[at..])
+    let (aliases, _) = hugo_aliases(text, trial.view_of(), offsets, cell, mut inlines)
+    hugo_trial(trial.view_of(), aliases, cell, mut inlines) { words =>
+        for c in string(words).chars() {
+            if tags.lookup(std.text.from_scalar(c)) is .Some(i) { let _ = visible.insert(i) }
+        }
+    }
+}
+
+priv fn hugo_escaped(text: [u8], at: u64) -> bool {
+    let slashes: u64 = 0
+    while at > slashes && text[at - slashes - 1] == '\\' { slashes += 1 }
+    slashes % 2 == 1
+}
+
+/// Table inline parsing unescapes pipes before looking up a reference.
+priv fn put_hugo_key(mut aliases: std.bytes.Bytes, key: [u8], cell: bool) {
+    if !cell {
+        aliases.push_bytes(key)
+    } else {
+        let start: u64 = 0
+        for i in 0..key.len() {
+            if key[i] != '|' || !hugo_escaped(key, i) { continue }
+            aliases.push_bytes(key[start..i - 1])
+            start = i
+        }
+        aliases.push_bytes(key[start..])
+    }
+    aliases.push_str(": /\n")
+}
+
+/// Keep reference resolution during the probe. A marker inside an explicit reference key
+/// would otherwise turn that hidden key into prose. The existing inline parser determines
+/// which keys are defined, and only the diagnostic probe uses the substitute destinations.
+priv fn hugo_aliases(original: [u8], marked: [u8], offsets: [(u64, u64)], cell: bool, mut inlines: md.Inlines) -> (str, bool) {
+    let aliases = std.bytes.Bytes.new()
+    let (alias, long_key) = (false, false)
+    let start: Option<u64> = .None
+    let (shift, next, after): (u64, u64, u64) = (0, 0, 0)
+    for i in 0..original.len() {
+        while next < offsets.len() && offsets[next].0 <= i { shift = offsets[next].1; next += 1 }
+        if i < after { continue }
+        match original[i] {
+            '\\' => after = i + 2,
+            '[' => start = .Some(i),
+            ']' => {
+                let left = std.mem.replace(mut start, .None) ?? continue
+                // A reference key can have at most 999 Unicode scalars.
+                if i == left + 1 || i - left > 3997 { continue }
+                let key = string(original[left..i + 1])
+                let known = false
+                parse("[[]]$key", cell, mut inlines) { ev => if ev is .Link { .. } { known = true } }
+                if !known { continue }
+                put_hugo_key(mut aliases, key, cell)
+                let (low, high) = (0u64, next)
+                while low < high {
+                    let mid = low + (high - low) / 2
+                    if offsets[mid].0 <= left { low = mid + 1 } else { high = mid }
+                }
+                let before = if low == 0 { 0 } else { offsets[low - 1].1 }
+                if before != shift {
+                    let changed = marked[left + before..i + 1 + shift]
+                    let characters: u64 = 0
+                    for b in changed { if b & 192 != 128 { characters += 1 } }
+                    if characters > 1001 { long_key = true; continue }
+                    put_hugo_key(mut aliases, changed, cell)
+                    alias = true
+                }
+            },
+            _ => {},
+        }
+    }
+    if !alias { return ("", long_key) }
+    aliases.push_str("\nshortcode prose probe\n")
+    (string(aliases.view_of()), long_key)
+}
+
+priv fn hugo_mark_numbers(text: [u8], mut used: Set<u64>) {
+    let at: u64 = 0
+    loop {
+        at = std.bytes.find(text, at, text.len(), "{qbb")
+        if at == text.len() { return }
+        at += 4
+        let end = at
+        while end < text.len() && std.text.is_ascii_digit(text[end]) { end += 1 }
+        if end < text.len() && text[end] == 'q' && end - at <= 20 {
+            let n = std.text.parse_u64(string(text[at..end])) ?? continue
+            let _ = used.insert(n)
+        }
+    }
+}
+
+priv fn hugo_error(mut s: State, line: u64, kind: u8) {
+    if !s.source.is_empty() {
+        if s.hugo_errors > sources.MAX_OF_PAGE { return }
+        if s.hugo_errors == sources.MAX_OF_PAGE {
+            s.hugo_errors += 1
+            s.messages.push(bloodbinder.Message { level: .Error, file: s.file.clone(), line: 0, text: MORE })
+            return
+        }
+    }
+    let token = if kind == '<' { "{{<" } else { "{{%" }
+    s.hugo_errors += 1
+    s.messages.push(bloodbinder.Message { level: .Error, file: s.file.clone(), line, text: "unsupported Hugo $token call; expected a separate paragraph such as :::note, or enclose the example in backticks" })
+}

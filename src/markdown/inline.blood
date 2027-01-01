@@ -1,8 +1,9 @@
 /// Text inside a block: words, links, images and footnote references.
 namespace markdown
 
-priv fn write_inline(mut s: State, text: [u8], line: u64, cell: bool, mut inlines: md.Inlines) {
+priv fn write_inline(mut s: State, text: [u8], line: u64, cell: bool, mut inlines: md.Inlines, prose: bool = true) {
     let ready = with_image_attributes(mut s, text, cell, mut inlines)
+    if prose { check_hugo(mut s, ready, line, cell, mut inlines) }
     s.cursor = Cursor { text: ready.clone(), at: 0, line, last_break: std.text.rfind(ready, "\n") ?? 0 }
     s.image = .None
     s.skipping = ""

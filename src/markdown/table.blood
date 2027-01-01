@@ -1,0 +1,42 @@
+/// Table values keep the inline parts of each cell and the alignment of each column.
+namespace markdown
+
+/// The template limits, applied before allocating padded cells. The sizes use the template's
+/// estimate: 40 bytes per list, map or text, plus key and text bytes.
+priv const TABLE_VALUE_BYTES: u64 = 32_000_000
+priv const PAGE_CELL_STEPS: u64 = 10_000_000
+priv const TABLE_LIST_BYTES: u64 = 40
+priv const EMPTY_CELL_BYTES: u64 = 3 * TABLE_LIST_BYTES + "align".len() + "content".len()
+
+priv fn charge_table(mut s: State, table: [u8], columns: [md.TableColumn], body_at: u64, line: u64) -> bool {
+    if s.bad_table { return false }
+    let body = table[body_at..]
+    let rows = std.bytes.count_byte(body, '\n') + (if body.len() > 0 && body[body.len() - 1] != '\n' { 1 } else { 0 })
+    let row_bytes = EMPTY_CELL_BYTES * columns.len()
+    for c in columns { row_bytes += alignment(c.align).len() }
+    // Both lists are present even without body rows. Each body row adds another list.
+    let bytes = 2 * TABLE_LIST_BYTES + row_bytes
+    let fits_value = bytes <= TABLE_VALUE_BYTES && rows <= (TABLE_VALUE_BYTES - bytes) / (TABLE_LIST_BYTES + row_bytes)
+    let fits_work = columns.len() <= (PAGE_CELL_STEPS - s.table_cells) / (rows + 1)
+    if !fits_value || !fits_work {
+        let why = if !fits_value { "$TABLE_VALUE_BYTES bytes for the table value" } else { "$PAGE_CELL_STEPS steps for cells on the page" }
+        s.messages.push(bloodbinder.Message { level: .Error, file: s.file.clone(), line, text: "this table's cells, including padding, exceed $why; expected fewer rows or columns" })
+        s.bad_table = true
+        return false
+    }
+    s.table_cells += columns.len() * (rows + 1)
+    true
+}
+
+priv fn table_ranges(align: [str], cells: [pages.Cell]) -> pages.Shape {
+    let width = align.len()
+    let rows: Vec<Vec<pages.Cell>> = []
+    if width > 0 {
+        let at = width
+        while at < cells.len() {
+            rows.push(cells[at..at + width].to_vec())
+            at += width
+        }
+    }
+    .Table { align: [name.clone() for name in align], head: cells[0..width].to_vec(), rows }
+}
