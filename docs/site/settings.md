@@ -29,6 +29,7 @@ The form is [TOML](https://toml.io): a text always stands in quotation marks.
 | `output` | path of a folder, seen from the source folder | `"public"` |
 | `raw_html` | `true` or `false` | `false` |
 | `theme` | path of a theme file in the source folder | the built-in colours |
+| `extensions` | none yet. The name is kept for later: this version has no extensions, and a site with this key is an error | no extensions |
 | `params` | table with your own keys, for your [templates](templates.md) | empty |
 
 - **A key that is not in this table is an error.** Keys of your own go below `[params]`, which has to be the last part of the

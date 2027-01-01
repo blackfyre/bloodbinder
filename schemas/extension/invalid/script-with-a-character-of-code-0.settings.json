@@ -1,0 +1,8 @@
+{
+  "interface": 1,
+  "kind": "functions",
+  "file": "shout.lua\u0000",
+  "functions": [
+    "reading_minutes"
+  ]
+}

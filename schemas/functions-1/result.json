@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What a function returns",
+  "description": "One value of Lua, shown as JSON. It counts as plain text or data and never as HTML. An empty table is an empty list.",
+  "$ref": "#/$defs/value",
+  "$defs": {
+    "value": {
+      "description": "Text, a number, true or false, a list or a map. There is no empty value. A date is text in the form of front matter.",
+      "anyOf": [
+        {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/value"
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/value"
+          }
+        }
+      ]
+    }
+  }
+}

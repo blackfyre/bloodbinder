@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What a function gets",
+  "description": "The value before the sign | is the first argument, and those in brackets follow. They are values of Lua; this schema shows them as JSON.",
+  "type": "array",
+  "minItems": 1,
+  "items": {
+    "$ref": "#/$defs/value"
+  },
+  "$defs": {
+    "value": {
+      "description": "Text, a number, true or false, a list or a map. There is no empty value. A date is text in the form of front matter.",
+      "anyOf": [
+        {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/value"
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/value"
+          }
+        }
+      ]
+    }
+  }
+}

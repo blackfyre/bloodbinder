@@ -1,0 +1,305 @@
+/// The extensions that the settings name: their tables and the file `extension.toml` of each. Nothing here starts one. The rules are in the specification `extensions`.
+namespace content
+
+priv const TABLE_KEYS: [str; 5] = ["run", "env", "folder", "raw_html", "settings"]
+priv const FUNCTIONS_KEYS: [str; 4] = ["interface", "kind", "file", "functions"]
+priv const SOURCE_KEYS: [str; 4] = ["interface", "kind", "run", "env"]
+priv const DESCRIPTION_KEYS: [str; 6] = ["interface", "kind", "file", "functions", "run", "env"]
+
+/// A description is a few lines. The command line has to fit on a screen, because `allow` shows it.
+priv const MAX_DESCRIPTION: u64 = 1_048_576
+priv const MAX_COMMAND: u64 = 1000
+priv const MAX_NAME: u64 = 64
+
+/// A table below `extensions` as the settings have it.
+priv struct NamedTable { priv name: str, priv line: u64, priv fields: Vec<Field> }
+
+/// The tables below the setting `extensions`, in the order of their names. `text` is that of the settings.
+priv fn named_tables(f: Field, text: str) -> Vec<NamedTable> fails { Fault } {
+    let .Map(entries) = f.value else { fail wrong(f, "a table for each extension, such as `[extensions.books]`") }
+    let lines = lines_below(text, "extensions")
+    let out: Vec<NamedTable> = []
+    for e in entries {
+        let line = lines.get(e.name) ?? f.line
+        let .Map(inner) = e.value else { fail wrong(Field { name: "extensions.${brief(e.name)}", line, value: e.value.clone(), written: .None }, "a table, such as `[extensions.books]`") }
+        out.push(NamedTable { name: e.name.clone(), line, fields: [Field { name: k.name.clone(), line: lines.get(two_names(e.name, k.name)) ?? line, value: k.value.clone(), written: .None } for k in inner] })
+    }
+    out.sort_by { (a: NamedTable, b: NamedTable) -> Ordering => a.name.cmp(b.name) }
+    out
+}
+
+/// A name or a path from a file of the site as a message shows it. An author can have taken the extension from somewhere else, so it can be of any length.
+priv fn brief(text: str) -> str { bloodbinder.shown(extension.shortened(text)) }
+
+/// The same for a text, in quotation marks.
+priv fn quoted(text: str) -> str { std.text.fmt_quoted(extension.shortened(text)) }
+
+/// Reads what the settings name. Each extension without a mistake is in the result.
+priv fn read_extensions(source: Source, tables: [NamedTable], mut messages: Vec<bloodbinder.Message>) -> Vec<extension.Extension> needs { std.sys.Fs } {
+    let out: Vec<extension.Extension> = []
+    for t in tables {
+        let failures: Vec<extension.Failure> = []
+        let found = read_extension(source, t, mut failures)
+        for f in failures { messages.push(f.message()) }
+        if failures.is_empty() && found is .Some(e) { out.push(e.clone()) }
+    }
+    out
+}
+
+priv fn read_extension(source: Source, t: NamedTable, mut failures: Vec<extension.Failure>) -> Option<extension.Extension> needs { std.sys.Fs } {
+    if !is_extension_name(t.name) {
+        failures.push(of_settings(t.name, t.line, "this is no name for an extension; expected 1 to $MAX_NAME small letters from a to z, digits and hyphens, with a letter first"))
+        return .None
+    }
+    let text = description_text(source, t, mut failures)
+    let description: Option<extension.Description> = .None
+    if text is .Some(there) { description = description_of(t.name, there, mut failures) }
+    let kind: Option<extension.Kind> = .None
+    if description is .Some(d) { kind = .Some(d.kind()) }
+    let table = table_of(t, kind, mut failures)
+    let .Some(d) = description else { return .None }
+    check_files(source, t.name, d, mut failures)
+    check_access(t.name, d, table, mut failures)
+    .Some(extension.Extension { name: t.name.clone(), description: d.clone(), table })
+}
+
+priv fn is_extension_name(name: str) -> bool {
+    if name.is_empty() || name.len() > MAX_NAME || !is_small_letter(name.byte(0)) { return false }
+    for b in std.bytes.of_str(name) { if !(is_small_letter(b) || std.text.is_ascii_digit(b) || b == '-') { return false } }
+    true
+}
+
+priv fn is_small_letter(b: u8) -> bool { b >= 'a' && b <= 'z' }
+
+priv fn of_settings(name: str, line: u64, text: str) -> extension.Failure {
+    extension.Failure { extension: name.clone(), category: .Settings, text: text.clone(), file: SETTINGS_FILE.clone(), line }
+}
+
+priv fn of_description(name: str, line: u64, text: str) -> extension.Failure {
+    extension.Failure { extension: name.clone(), category: .Settings, text: text.clone(), file: "${extension.FOLDER}/$name/${extension.DESCRIPTION_FILE}", line }
+}
+
+/// The text of `extension.toml`. The name was checked, so the path stays in the source folder unless a link leads out, and links are refused.
+priv fn description_text(source: Source, t: NamedTable, mut failures: Vec<extension.Failure>) -> Option<str> needs { std.sys.Fs } {
+    let folder = "${extension.FOLDER}/${t.name}"
+    for path in [extension.FOLDER.clone(), folder.clone()] {
+        let stat = std.sys.Fs.stat(on_disk(source, path)) catch {
+            std.sys.IoError { kind: .NotFound, .. } => { failures.push(of_settings(t.name, t.line, "there is no folder `$folder`${similar_extension(source, t.name)}")); return .None },
+            std.sys.IoError { kind, .. } => { failures.push(of_settings(t.name, t.line, "the folder `$path` cannot be read: ${reason(kind)}")); return .None },
+        }
+        if !(stat.kind is .Dir) { failures.push(of_settings(t.name, t.line, "`$path` is ${if stat.kind is .Symlink { "a link" } else { "no folder" }}; expected a folder, which is no link")); return .None }
+    }
+    let file = on_disk(source, "$folder/${extension.DESCRIPTION_FILE}")
+    try {
+        if why_not_ordinary(on_disk(source, folder), extension.DESCRIPTION_FILE) is .Some(why) { failures.push(of_settings(t.name, t.line, "`$folder/${extension.DESCRIPTION_FILE}` cannot be read: $why; expected an ordinary file that describes the extension")); return .None }
+        let bytes = std.sys.Fs.read_regular_bounded_nofollow(file, MAX_DESCRIPTION)?
+        .Some(std.text.from_utf8_slice(bytes.view_of())?)
+    } catch {
+        std.sys.IoError { kind, .. } => { failures.push(of_settings(t.name, t.line, "`$folder/${extension.DESCRIPTION_FILE}` cannot be read: ${reason(kind)}; expected a file with at most $MAX_DESCRIPTION bytes")); .None },
+        std.Malformed { .. } => { failures.push(of_description(t.name, 0, "this file is not text in UTF-8; expected UTF-8. Save it with that encoding")); .None },
+    }
+}
+
+/// The folder whose name is most like `name`, for a message.
+priv fn similar_extension(source: Source, name: str) -> str needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(on_disk(source, extension.FOLDER)) ?? []
+    let names = [e.name.clone() for e in entries if e.kind is .Dir && is_extension_name(e.name)]
+    if names.is_empty() { return "; expected the folder of the extension" }
+    names.sort()
+    let (like, _) = nearest(name, names)
+    "; the nearest is `$like`"
+}
+
+/// Why `path`, seen from `folder`, is no ordinary file in it, if so. Nothing is opened, and no link is followed: each step on the way is looked at.
+priv fn why_not_ordinary(folder: str, path: str) -> Option<str> needs { std.sys.Fs } {
+    if path.is_empty() || path.starts_with("/") { return .Some("this is no path in the folder of the extension") }
+    let parts = path.split("/")
+    let at = folder.clone()
+    for i in 0..parts.len() {
+        if parts[i] == ".." { return .Some("this path has `..` in it") }
+        let is_last = i + 1 == parts.len()
+        if parts[i].is_empty() || parts[i] == "." { if is_last { return .Some("this path names no file") }; continue }
+        at = std.path.join(at, parts[i])
+        let stat = std.sys.Fs.stat(at) catch { std.sys.IoError { kind, .. } => return .Some("this file cannot be used: ${reason(kind)}") }
+        if stat.kind is .Symlink { return .Some("this is a link, or leads through one") }
+        if is_last && !(stat.kind is .File) { return .Some("this is no ordinary file") }
+        if !is_last && !(stat.kind is .Dir) { return .Some("this file cannot be used: it does not exist") }
+    }
+    .None
+}
+
+/// What a text in the form of `extension.toml` says. `failures` is empty when nothing is wrong with it.
+pub struct Described { pub description: Option<extension.Description>, pub failures: Vec<extension.Failure> }
+
+/// Reads the description again, from the copy that will run. `name` and `table` are those of the site. It looks at the text only, and not at the files that it names.
+pub fn describe(name: str, text: str, table: extension.Table) -> Described {
+    let failures: Vec<extension.Failure> = []
+    let description = description_of(name, text, mut failures)
+    if description is .Some(d) { check_access(name, d, table, mut failures) }
+    if !failures.is_empty() { description = .None }
+    Described { description, failures }
+}
+
+/// Collects the keys of a description. Each mistake is noted, so that an author sees all of them at once.
+priv fn description_of(name: str, text: str, mut failures: Vec<extension.Failure>) -> Option<extension.Description> {
+    let start: u64 = if text.starts_with("\u{FEFF}") { 3 } else { 0 }
+    let fields = toml_fields(text[start..].clone(), 1) catch { Fault { line, text: why } => { failures.push(of_description(name, line, extension.shortened(why))); return .None } }
+    let before = failures.len()
+    let wanted = field_of(fields, "kind")
+    let kind: Option<extension.Kind> = .None
+    if wanted is .Some(f) {
+        for k in [extension.Kind.Functions, extension.Kind.ContentSource] { if f.value is .Text(t) && t == k.name() { kind = .Some(k) } }
+        if kind is .None { failures.push(of_description(name, f.line, wrong(f, "\"functions\" or \"content-source\"").text)) }
+    } else { failures.push(of_description(name, 0, "`kind` is missing; expected `kind = \"functions\"` or `kind = \"content-source\"`")) }
+    if field_of(fields, "interface") is .Some(f) {
+        if f.value is .Whole(n) && n != extension.INTERFACE {
+            // A description for another version can have keys and kinds that mean nothing here, so nothing else is said about it.
+            failures.truncate(before)
+            let of = if kind is .Some(k) { " of the kind `${k.name()}`" } else { "" }
+            failures.push(extension.Failure { category: .Version, ..of_description(name, f.line, "`interface` is $n, but this version of Bloodbinder serves only version ${extension.INTERFACE}$of; expected `interface = ${extension.INTERFACE}`") })
+            return .None
+        }
+        if !(f.value is .Whole(_)) { failures.push(of_description(name, f.line, wrong(f, "the whole number ${extension.INTERFACE}").text)) }
+    } else { failures.push(of_description(name, 0, "`interface` is missing; expected `interface = ${extension.INTERFACE}`")) }
+
+    let known: [str] = match kind { .Some(.Functions) => FUNCTIONS_KEYS, .Some(.ContentSource) => SOURCE_KEYS, .None => DESCRIPTION_KEYS }
+    for f in fields {
+        if is_one_of(f.name, known) { continue }
+        let (like, _) = nearest(f.name, known)
+        let why = if kind is .Some(k) && is_one_of(f.name, DESCRIPTION_KEYS) { "an extension of the kind `${k.name()}` has no key `${f.name}`; expected only ${listed(known)}" }
+            else { "unknown key `${brief(f.name)}`; the nearest known key is `$like`" }
+        failures.push(of_description(name, f.line, why))
+    }
+    let .Some(k) = kind else { return .None }
+    let work = try { if k is .Functions { functions_of(fields)? } else { source_of(fields)? } } catch {
+        Fault { line, text: why } => { failures.push(of_description(name, line, why)); return .None },
+    }
+    if failures.len() > before { return .None }
+    .Some(extension.Description { work, lines: [extension.KeyLine { key: f.name.clone(), line: f.line } for f in fields] })
+}
+
+priv fn listed(names: [str]) -> str { std.text.join(["`$n`" for n in names], ", ") }
+
+priv fn field_of(fields: [Field], name: str) -> Option<Field> {
+    for f in fields { if f.name == name { return .Some(f.clone()) } }
+    .None
+}
+
+priv fn functions_of(fields: [Field]) -> extension.Work fails { Fault } {
+    let .Some(file) = field_of(fields, "file") else { fail Fault { line: 0, text: "`file` is missing; expected the script, such as `file = \"reading.lua\"`" } }
+    let .Some(names) = field_of(fields, "functions") else { fail Fault { line: 0, text: "`functions` is missing; expected the functions of the script that templates may use, such as `functions = [\"reading_minutes\"]`" } }
+    let functions = as_names(names, "a list with the names of functions, each of letters from a to z, digits and `_`, such as [\"reading_minutes\"]")?
+    if functions.is_empty() { fail wrong(names, "at least one function") }
+    let path = as_text(file)?
+    if path.contains("\u{0}") { fail Fault { line: file.line, text: "`file` has a character with the code 0, which no path can hold; expected text without it" } }
+    .Functions { file: path, functions }
+}
+
+priv fn source_of(fields: [Field]) -> extension.Work fails { Fault } {
+    let .Some(f) = field_of(fields, "run") else { fail Fault { line: 0, text: "`run` is missing; expected the command line of the program, such as `run = [\"python3\", \"books.py\"]`" } }
+    let run = as_texts(f, "a list with the program and its arguments, such as [\"python3\", \"books.py\"]")?
+    if run.is_empty() || run[0].is_empty() { fail wrong(f, "the program first, such as [\"python3\", \"books.py\"]") }
+    let length: u64 = 0
+    for part in run {
+        for _ in part.chars() { length += 1 }
+        if part.contains("\u{0}") { fail Fault { line: f.line, text: "`run` has a character with the code 0, which no command line can hold; expected text without it" } }
+    }
+    if length > MAX_COMMAND { fail Fault { line: f.line, text: "`run` has $length characters; expected at most $MAX_COMMAND in all parts together" } }
+    for part in run[0].split("/") { if part == ".." { fail Fault { line: f.line, text: "`run` begins with the path ${quoted(run[0])}, which has `..` in it; expected the name of a program, or the path of a file in the folder of the extension" } } }
+    let env: Vec<str> = []
+    if field_of(fields, "env") is .Some(e) { env = as_variables(e)? }
+    .Source { run, env }
+}
+
+priv fn as_texts(f: Field, expected: str) -> Vec<str> fails { Fault } {
+    let .List(items) = f.value else { fail wrong(f, expected) }
+    let out: Vec<str> = []
+    for item in items {
+        let .Text(text) = item else { fail Fault { line: f.line, text: "`${f.name}` has ${described(item)} in it; expected $expected" } }
+        out.push(text.clone())
+    }
+    out
+}
+
+/// Names as Lua and the environment have them: letters, digits and `_`, without a digit at the start, and each once.
+priv fn as_names(f: Field, expected: str) -> Vec<str> fails { Fault } {
+    let out = as_texts(f, expected)?
+    for name in out {
+        let is_good = !name.is_empty() && !std.text.is_ascii_digit(name.byte(0))
+        for b in std.bytes.of_str(name) { if !(std.text.is_ascii_alnum(b) || b == '_') { is_good = false } }
+        if !is_good { fail Fault { line: f.line, text: "`${f.name}` has the text ${quoted(name)} in it; expected $expected" } }
+    }
+    for i in pages.repeated(out) { fail Fault { line: f.line, text: "`${f.name}` has `${brief(out[i])}` in it twice; expected each name once" } }
+    out
+}
+
+priv fn as_variables(f: Field) -> Vec<str> fails { Fault } {
+    let out = as_names(f, "a list with the names of variables of the environment, such as [\"BOOKS_TOKEN\"]")?
+    if is_one_of("PATH", out) { fail Fault { line: f.line, text: "`env` has `PATH` in it, but every program gets a `PATH` without the folders of the site; expected only other variables" } }
+    out
+}
+
+/// What the table of the site says. `kind` is not known when the description could not be read.
+priv fn table_of(t: NamedTable, kind: Option<extension.Kind>, mut failures: Vec<extension.Failure>) -> extension.Table {
+    let out = extension.Table {
+        folder: if kind is .Some(.Functions) { "" } else { t.name.clone() }, line: t.line,
+        written: [pages.Entry { name: f.name.clone(), value: f.value.clone() } for f in t.fields], lines: [extension.KeyLine { key: f.name.clone(), line: f.line } for f in t.fields],
+    }
+    for f in t.fields {
+        try {
+            if !is_one_of(f.name, TABLE_KEYS) {
+                let (like, _) = nearest(f.name, TABLE_KEYS)
+                fail Fault { line: f.line, text: "unknown key `${brief(f.name)}`; the nearest known key is `$like`. What only the extension knows goes below `[extensions.${t.name}.settings]`" }
+            }
+            if kind is .Some(.Functions) { fail Fault { line: f.line, text: "an extension of the kind `functions` has no use for `${brief(f.name)}`; expected a table without keys, because functions get what they need as arguments" } }
+            match f.name {
+                "run" => out.run = as_flag(f)?,
+                "env" => out.env = as_variables(f)?,
+                "folder" => out.folder = as_text(f)?,
+                "raw_html" => out.raw_html = as_flag(f)?,
+                _ => { let .Map(entries) = f.value else { fail wrong(f, "a table, such as `[extensions.${t.name}.settings]`") }; out.settings = entries.clone() },
+            }
+        } catch { Fault { line, text } => failures.push(of_settings(t.name, line, text)) }
+    }
+    if !(kind is .Some(.Functions)) {
+        let line = out.line_of("folder")
+        let first = out.folder.split("/")[0]
+        if !is_page_path(out.folder) {
+            failures.push(of_settings(t.name, line, "`folder` is ${quoted(out.folder)}; expected a folder for the pages below the source folder, such as \"${t.name}\", without an empty part, a part that begins with a dot, `\\` and control characters"))
+        } else if holds_parts(first) {
+            failures.push(of_settings(t.name, line, "the folder for the pages is ${quoted(out.folder)}, but nothing in `$first` is published; expected another `folder`"))
+        }
+    }
+    out
+}
+
+/// Whether a path by a content source, or the folder for its pages, stays in its place: parts with `/` between them, none of which is empty or begins with a dot, and no `\` or
+/// control character. The ending of a page is not looked at.
+pub fn is_page_path(path: str) -> bool {
+    for part in path.split("/") { if part.is_empty() || part.starts_with(".") { return false } }
+    for c in path.chars() { let code: u32 = c; if code < 32 || (code >= 127 && code < 160) || code == 92 { return false } }
+    true
+}
+
+/// The files that a description names are ordinary files in the folder of the extension.
+priv fn check_files(source: Source, name: str, d: extension.Description, mut failures: Vec<extension.Failure>) needs { std.sys.Fs } {
+    let (key, path) = match d.work {
+        .Functions { file, .. } => ("file", file.clone()),
+        // A program without `/` is looked for elsewhere, and so is an absolute path.
+        .Source { run, .. } => if run[0].contains("/") && !run[0].starts_with("/") { ("run", run[0].clone()) } else { return },
+    }
+    if why_not_ordinary(on_disk(source, "${extension.FOLDER}/$name"), path) is .Some(why) {
+        failures.push(of_description(name, extension.line_of(d.lines, key), "`$key` names ${quoted(path)}, but $why; expected an ordinary file in the folder of the extension"))
+    }
+}
+
+/// The site has to say that a program may run, and has to grant each variable that it asks for. This is not the agreement of the person who builds.
+priv fn check_access(name: str, d: extension.Description, table: extension.Table, mut failures: Vec<extension.Failure>) {
+    let .Source { env, .. } = d.work else { return }
+    if !table.run { failures.push(of_settings(name, table.line_of("run"), "this extension is a program, and nothing says that the site needs it; expected `run = true` below `[extensions.$name]`")) }
+    let missing = [v.clone() for v in env if !is_one_of(v, table.env)]
+    if missing.is_empty() { return }
+    let all = table.env.clone()
+    for v in missing { all.push(v.clone()) }
+    failures.push(of_settings(name, table.line_of("env"), "the extension asks for ${extension.shortened(listed(missing))} of the environment, which the site does not grant; expected `env = [${extension.shortened(std.text.join(["\"$v\"" for v in all], ", "))}]` below `[extensions.$name]`"))
+}

@@ -1,0 +1,8 @@
+{
+  "interface": 1,
+  "kind": "content-source",
+  "run": [
+    "python3",
+    "books.py"
+  ]
+}

@@ -32,7 +32,7 @@ pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source], st
     let found = Findings { list: [], known: Map.new<str, u64>(), failed: false, chosen: [] }
     let data = Data { names: [], shared: shared_data(site, contents, style) }
     let texts: Vec<str> = []
-    for i in 0..contents.len() { texts.push(content_html(t, mut data, i, site.pages[i].file, contents[i], mut found)) }
+    for i in 0..contents.len() { texts.push(content_html(t, mut data, i, site.pages[i].file, contents[i].parts, mut found)) }
     // Only now, so that a template for code cannot find the content of some pages and not of others.
     for i in 0..texts.len() { data.shared[i + 1].push(entry("content", .Marked { text: std.mem.take(mut texts[i]), form: .Html })) }
     let out: Vec<str> = []
@@ -130,11 +130,13 @@ priv fn stopped(messages: Vec<bloodbinder.Message>) -> Written {
 }
 
 /// The text of a page, with each code block written by the template `code.html`.
-priv fn content_html(t: Templates, mut data: Data, i: u64, file: str, content: pages.Content, mut found: Findings) -> str {
+priv fn content_html(t: Templates, mut data: Data, i: u64, file: str, parts: [pages.Part], mut found: Findings) -> str {
     let out = ""
-    for part in content.parts {
+    for part in parts {
         match part {
             .Html { html: h } => out.push(h),
+            // `markdown` makes no such part yet. Its template gets what stands inside it.
+            .Element { element } => out.push(content_html(t, mut data, i, file, element.parts, mut found)),
             .Code { block } => {
                 data.names = [entry("code", code_data(block)), entry("page", page_at(i)), entry("site", .Shared(0))]
                 out.push(rendered(t, "code.html", data, i, "code block at ${bloodbinder.shown(file)}:${block.line}", mut found))

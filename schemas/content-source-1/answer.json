@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One line of the answer of a content source",
+  "description": "A program writes any number of pages and warnings, one JSON object on each line, and then done or error. Nothing follows that.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "page"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "$ref": "#/$defs/page"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "warning"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "warning": {
+          "description": "A text for the person who builds.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The path of the page that it is about.",
+          "type": "string"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "error"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "description": "Why there is no answer. The build stops.",
+          "type": "string"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "done"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "done": {
+          "description": "That was all.",
+          "const": true
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "page": {
+      "description": "One page. The fields mean what they mean in front matter.",
+      "type": "object",
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "description": "The path that a Markdown file with this page would have in the folder of the source: parts with / between them, none of which is empty or begins with a dot, without \\ and control characters.",
+          "type": "string",
+          "pattern": "^([^./\\\\\u0000-\u001f\u007f-\u009f][^/\\\\\u0000-\u001f\u007f-\u009f]*/)*[^./\\\\\u0000-\u001f\u007f-\u009f][^/\\\\\u0000-\u001f\u007f-\u009f]*\\.(md|markdown)$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}([Tt ][0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?([Zz]|[+-][0-9]{2}:[0-9]{2})?)?$"
+        },
+        "updated": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}([Tt ][0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?([Zz]|[+-][0-9]{2}:[0-9]{2})?)?$"
+        },
+        "draft": {
+          "type": "boolean"
+        },
+        "weight": {
+          "type": "integer"
+        },
+        "slug": {
+          "description": "The last part of the address.",
+          "type": "string",
+          "pattern": "^(?!\\.\\.?$)[^/\u0000-\u001f\u007f]+$"
+        },
+        "template": {
+          "type": "string"
+        },
+        "params": {
+          "description": "Keys of your own, for templates.",
+          "type": "object"
+        },
+        "body": {
+          "description": "The text in Markdown.",
+          "type": "string"
+        }
+      }
+    }
+  }
+}

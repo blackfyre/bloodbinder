@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The request to a content source",
+  "description": "One line that a program can read from its input. Later versions of Bloodbinder can add fields: ignore those that you do not know.",
+  "type": "object",
+  "required": [
+    "interface",
+    "bloodbinder",
+    "name",
+    "settings",
+    "site_folder",
+    "language",
+    "base_url",
+    "drafts",
+    "time"
+  ],
+  "properties": {
+    "interface": {
+      "const": 1
+    },
+    "bloodbinder": {
+      "description": "The version of the program, for messages.",
+      "type": "string"
+    },
+    "name": {
+      "description": "The name of the extension.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,63}$"
+    },
+    "settings": {
+      "description": "The table settings below the table of the extension in bloodbinder.toml, and nothing else of that file.",
+      "type": "object"
+    },
+    "site_folder": {
+      "description": "The absolute path of the source folder.",
+      "type": "string",
+      "pattern": "^/"
+    },
+    "language": {
+      "description": "The language of the site, such as en or pt-BR.",
+      "type": "string"
+    },
+    "base_url": {
+      "description": "The address of the site with a slash at the end, or empty.",
+      "type": "string"
+    },
+    "drafts": {
+      "description": "Whether drafts are built too.",
+      "type": "boolean"
+    },
+    "time": {
+      "description": "The time of the option --clock, or that at which the build began. Use it in place of a clock, so that a build can be repeated.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}([Tt ][0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?([Zz]|[+-][0-9]{2}:[0-9]{2})?)?$"
+    }
+  }
+}

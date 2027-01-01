@@ -263,21 +263,35 @@ priv fn missing(index: Index, folder: str, path: str) -> str {
 
 /// Fills the places of each link: that of its address, of the kind 'L', and for an image that of its size, of the kind 'S'. `find` gives finished HTML.
 priv fn fill_links(mut content: pages.Content, find: (u8, u64) -> str) {
-    for i in 0..content.parts.len() {
-        if !(content.parts[i] is .Html { .. }) { continue }
-        let out = std.bytes.Bytes.new()
-        if content.parts[i] is .Html { html } {
-            let text: [u8] = html
-            let at: u64 = 0
-            while find_place(text, at) is .Some(place) {
-                out.push_bytes(text[at..place.start])
-                out.push_str(find(place.kind, place.number))
-                at = place.end
-            }
-            out.push_bytes(text[at..])
+    let before = std.mem.take(mut content.parts)
+    content.parts = filled(move before, find)
+}
+
+priv fn filled(move before: Vec<pages.Part>, find: (u8, u64) -> str) -> Vec<pages.Part> {
+    let parts: Vec<pages.Part> = []
+    for part in move before {
+        match move part {
+            .Html { html } => {
+                let out = std.bytes.Bytes.new()
+                let text: [u8] = html
+                let at: u64 = 0
+                while find_place(text, at) is .Some(place) {
+                    out.push_bytes(text[at..place.start])
+                    out.push_str(find(place.kind, place.number))
+                    at = place.end
+                }
+                out.push_bytes(text[at..])
+                parts.push(.Html { html: string(out.view_of()) })
+            },
+            .Code { block } => parts.push(.Code { block }),
+            .Element { element } => {
+                let inner = std.mem.take(mut element.parts)
+                element.parts = filled(move inner, find)
+                parts.push(.Element { element })
+            },
         }
-        content.parts[i] = .Html { html: string(out.view_of()) }
     }
+    parts
 }
 
 /// Remembers the identifiers in raw HTML, so that links can lead to them and no other element gets one of them. For links, anything that looks like one counts. `line` is where `html` starts.

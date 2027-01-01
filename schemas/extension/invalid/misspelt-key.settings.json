@@ -1,0 +1,8 @@
+{
+  "interface": 1,
+  "kind": "content-source",
+  "rnu": [
+    "python3",
+    "books.py"
+  ]
+}

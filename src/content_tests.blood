@@ -278,7 +278,7 @@ test "base address" {
     provide { std.sys.MemFs } {
         let r = site_of([("a.md", ""), ("t/index.md", ""), ("t/p.png", ""), ("f.txt", ""), ("bloodbinder.toml", "base_url = 'https://example.com/'")], Options { base_url: "https://example.org/docs/" })?
         let .Some(site) = r.site else { assert false; return }
-        assert site.base_path == "/docs/" && site.settings.base_url == "https://example.org/docs/"
+        assert site.base_path == "/docs/" && site.settings.base_url == "https://example.org/docs/" && site.settings.written_base_url == "https://example.com/"
         assert site.pages[0].url == "/docs/" && site.pages[1].url == "/docs/a/" && site.pages[2].files[0].url == "/docs/t/p.png" && site.files[0].url == "/docs/f.txt"
         assert site.pages[1].address == "/a/"
     }
