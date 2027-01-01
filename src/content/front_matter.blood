@@ -419,6 +419,30 @@ pub fn given(name: str, folder: str, fields: [pages.Entry]) -> Given fails { Ref
     out
 }
 
+/// The names of the fields in which two pages with the same path differ.
+pub fn different_fields(a: Given, b: Given) -> Vec<str> {
+    let (x, y) = (a.front.clone(), b.front.clone())
+    let out: Vec<str> = []
+    for (name, is_same) in [
+        ("title", x.title == y.title), ("description", x.description == y.description), ("date", written_date(x.date) == written_date(y.date)), ("updated", written_date(x.updated) == written_date(y.updated)),
+        ("draft", x.draft == y.draft), ("weight", x.weight == y.weight), ("slug", x.slug == y.slug), ("template", x.template == y.template),
+        ("params", entries_text(x.params) == entries_text(y.params)), ("body", x.body == y.body),
+    ] { if !is_same { out.push(name.clone()) } }
+    out
+}
+
+priv fn written_date(d: Option<pages.Date>) -> str { if d is .Some(date) { date.written() } else { "" } }
+
+/// Two values give the same text only when they are the same.
+priv fn entries_text(entries: [pages.Entry]) -> str { std.text.join(["${std.text.fmt_quoted(e.name)}: ${value_text(e.value)}" for e in entries], ", ") }
+
+pub fn value_text(v: pages.Value) -> str {
+    match v {
+        .Nothing => "null", .Flag(on) => "$on", .Whole(n) => "$n", .Decimal(n) => "${n}f", .Text(text) => std.text.fmt_quoted(text), .Moment(d) => d.written(),
+        .List(items) => "[${std.text.join([value_text(i) for i in items], ", ")}]", .Map(entries) => "{${entries_text(entries)}}",
+    }
+}
+
 priv fn no_page(text: str) -> Refused { Refused { category: .Answer, text: text.clone() } }
 
 priv fn too_much(text: str) -> Refused { Refused { category: .Limit, text: text.clone() } }

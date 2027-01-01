@@ -2,7 +2,7 @@
 namespace content
 
 /// One part of an address: small letters, and a hyphen for white space.
-priv fn segment(name: str) -> str {
+pub fn segment(name: str) -> str {
     let out = ""
     let in_space = false
     for c in bloodbinder.composed(std.text.lower(bloodbinder.composed(name))).chars() {

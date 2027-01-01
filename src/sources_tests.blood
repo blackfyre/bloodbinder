@@ -56,7 +56,7 @@ priv fn reading_of(files: [(str, str)], given: [Given]) -> content.Reading needs
         put("/s/extensions/${g.name}/extension.toml", "interface = 1\nkind = 'content-source'\nrun = ['python3']\n")?
     }
     put("/s/bloodbinder.toml", settings)?
-    let first = content.read("/s", content.Options { runs_extensions: true })
+    let first = content.read("/s", content.Options { })
     if first.site is .None || first.base is .None { return first }
     let (.Some(site), .Some(base)) = (first.site, first.base) else { return content.Reading { site: .None, messages: [] } }
     let all: Vec<content.Given> = []
@@ -313,12 +313,20 @@ test "a template that is not there is an error of the extension" {
     expect("own", written_page([("index.md", "# H"), ("templates/wide.html", "wide {{ page.title }} [{{ page.file | default(\"\") }}]")], [books([page("\"path\": \"dune.md\", \"title\": \"<D>\", \"template\": \"wide.html\""), "{\"done\": true}"])], "/books/dune/")?, "wide &lt;D&gt; []")
 }
 
+test "a template that is not there is shown for a limited number of pages" {
+    let lines = [page("\"path\": \"p$i.md\", \"template\": \"wide.html\"") for i in 0..1003]
+    lines.push("{\"done\": true}")
+    let said = written_page([("index.md", "# H")], [books(lines)], "/")?
+    assert said.split("there is no file templates/wide.html").len() == 1001 && said.split("\n").len() <= 1003
+    expect("the line for the others", said, "error: extension books: answer: its pages have more than 1000 errors; the others are not shown")
+}
+
 test "the request has the settings of its own extension and nothing else of the site" {
     let time = std.time.parse_rfc3339("2026-12-31T18:30:00Z")?
     provide { std.sys.MemFs } {
         for (path, text) in [("index.md", "# H"), ("extensions/books/extension.toml", "interface = 1\nkind = 'content-source'\nrun = ['x']\n"), ("extensions/other/extension.toml", "interface = 1\nkind = 'content-source'\nrun = ['x']\n"),
             ("bloodbinder.toml", "title = 'T'\nbase_url = 'https://example.org/docs/'\nlanguage = 'hu'\n[params]\nhidden = 'p'\n[extensions.other]\nrun = true\nsettings = {hidden = 'o'}\n[extensions.books]\nrun = true\n[extensions.books.settings]\nfile = \"a\\n\\\"b\"\nn = [1, 2.5, true]\nday = 2026-01-02\nat = 2026-01-02T03:04:05-01:30\nutc = 2026-01-02T03:04:05Z\nin = {a = {}}\n")] { put("/s/$path", text)? }
-        let r = content.read("/s", content.Options { runs_extensions: true })
+        let r = content.read("/s", content.Options { })
         let (.Some(site), .Some(base)) = (r.site, r.base) else { std.test.fail_msg(listed(r.messages)); return }
         let line = request(site.extensions[0], site.settings, base.folder(), true, time)?
         assert line == "{\"interface\":1,\"bloodbinder\":\"${bloodbinder.VERSION}\",\"name\":\"books\",\"settings\":{\"file\":\"a\\n\\\"b\",\"n\":[1,2.5,true],\"day\":\"2026-01-02\",\"at\":\"2026-01-02T03:04:05-01:30\",\"utc\":\"2026-01-02T03:04:05Z\",\"in\":{\"a\":{}}},\"site_folder\":\"/s\",\"language\":\"hu\",\"base_url\":\"https://example.org/docs/\",\"drafts\":true,\"time\":\"2026-12-31T18:30:00Z\"}"
@@ -346,7 +354,7 @@ test "a file that a program left or changed in the site stops the build" {
         defer std.r#test.TempDir.close(move dir)?
         let site = dir.join("site")?
         for (path, text) in [("index.md", "# H"), ("guide/a.md", "a"), ("guide/old.txt", "o"), ("cache/response.json", "1"), (".hidden/x", ""), ("bloodbinder.toml", "[extensions.books]\nrun = true\n"), ("extensions/books/extension.toml", "interface = 1\nkind = 'content-source'\nrun = ['x']\n")] { put("$site/$path", text)? }
-        let r = content.read(site, content.Options { runs_extensions: true })
+        let r = content.read(site, content.Options { })
         let .Some(base) = r.base else { std.test.fail_msg(listed(r.messages)); return }
         assert left_in(base) == ""
         // None of these is published: a hidden file, the output folder, and the parts of the site.

@@ -16,6 +16,8 @@ my %allowed = (
 );
 # The tools for our own checks are not part of the program. What the program tells people goes through one file, which replaces signs that could change the terminal.
 my $terminal = 'src/terminal.blood';
+# No program starts without an agreement: one file starts programs, and it takes only an `agreement.Agreed`, which only its own namespace can make.
+my ($programs, $agreement) = ('src/programs.blood', 'src/agreement.blood');
 # Our own packages may be used anywhere.
 my %own = map { $_ => 1 } qw(highlight bloodbinder);
 
@@ -74,7 +76,12 @@ for my $path (sort @sources) {
             complain("$path:$number: package '$name' may not be used in this module") if $line =~ /(?<![\w.])$name\.\w/;
         }
         $line =~ s/\bneeds\s*\{[^{}]*\}//g;   # to pass the service on is no use of it
-        next if $path eq $terminal || $path =~ m{^tools/} || $path =~ /_tests\.blood$/;
+        next if $path =~ m{^tools/} || $path =~ /_tests\.blood$/;
+        complain("$path:$number: only $agreement may be in the namespace 'agreement'") if $path ne $agreement && $line =~ /\bnamespace\s+agreement\b/;
+        # The one call in the entry point starts nothing.
+        $line =~ s/\bstd\.sys\.Process\.ignore_sigpipe\(\)// if $path eq 'src/main.blood';
+        complain("$path:$number: only $programs may start or end a process") if $path ne $programs && $line =~ /\b(?:System)?Process\b|\bsys\.Command\b/;
+        next if $path eq $terminal;
         complain("$path:$number: only $terminal may write to the terminal; use `say` or `complain`")
             if $line =~ /\bStdio\b|\bStdoutWriter\b|(?<!\w)(?:e?print(?:ln)?|dbg)\s*\(|\bstd\.os\.(?:write|STDOUT|STDERR)/;
     }

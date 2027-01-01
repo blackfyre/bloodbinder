@@ -37,7 +37,7 @@ priv fn make_site(root: str) needs { std.sys.Fs, std.sys.Env.TestControl } fails
 
 /// The copy of `books` in the site at `folder`, as a command makes it.
 priv fn copy_at(folder: str) -> Copy needs { std.sys.Fs, std.sys.Env, std.sys.Random } fails { extension.Failure } {
-    let r = content.read(folder, content.Options { runs_extensions: true })
+    let r = content.read(folder, content.Options { })
     let .Some(site) = r.site else { fail extension.Failure { extension: "books", category: .Settings, text: std.text.join([m.line_of_text() for m in r.messages], "\n") } }
     copy(folder, site.settings, site.extensions[0])?
 }
@@ -142,7 +142,7 @@ test "a changed address of the site ends the agreement, and the option for one b
         let root = dir.path().clone()
         make_site(root)?
         let _ = agree("$root/site")?
-        let r = content.read("$root/site", content.Options { runs_extensions: true, base_url: "https://other.example/" })
+        let r = content.read("$root/site", content.Options { base_url: "https://other.example/" })
         let .Some(site) = r.site else { assert false; return }
         let c = copy("$root/site", site.settings, site.extensions[0])?
         defer { let _ = remove(move c) }
@@ -197,7 +197,7 @@ test "the description that counts is the one in the copy" {
             defer std.r#test.TempDir.close(move dir)?
             let root = dir.path().clone()
             make_site(root)?
-            let .Some(site) = content.read("$root/site", content.Options { runs_extensions: true }).site else { assert false; return }
+            let .Some(site) = content.read("$root/site", content.Options { }).site else { assert false; return }
             put("$root/site/extensions/books/extension.toml", description)?
             let text = try { let c = copy("$root/site", site.settings, site.extensions[0])?; let _ = remove(move c); "ok" } catch { f => f.message().line_of_text() }
             expect(description, text, said)
@@ -333,7 +333,7 @@ test "what cannot be part of an extension stops the copy" {
             provide { std.sys.Env.Test } {
                 make_site(root)?
                 let folder = "$root/site/extensions/books"
-                let .Some(site) = content.read("$root/site", content.Options { runs_extensions: true }).site else { assert false; return }
+                let .Some(site) = content.read("$root/site", content.Options { }).site else { assert false; return }
                 match what {
                     "pipe" => { let make = std.sys.command("mkfifo"); make.args = ["$folder/x"]; let _ = std.sys.Process.run(make)? },
                     "link to a folder" => std.sys.Fs.symlink("/etc", "$folder/x")?,
@@ -529,7 +529,7 @@ test "the program that runs is the one in the copy that was agreed to" {
         (move w).close()?
         assert ended is .Some(_) && lines.len() == 2 && lines[0] == "agreed" && lines[1] == std.sys.Fs.resolve(c.path)?
         let .Some(command) = c.command else { assert false; return }
-        assert command.extension() == "books" && command.folder() == lines[1] && command.program() == "./books.sh" && terms(c).program == "./books.sh" && terms(c).real_program == ""
+        assert command.extension == "books" && command.folder == lines[1] && command.program() == "./books.sh" && terms(c).program == "./books.sh" && terms(c).real_program == ""
         expect("the next build", build("$root/site", .Record), "changed: books.sh")
     }
 }

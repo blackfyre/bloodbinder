@@ -35,6 +35,39 @@ pub fn write(folder: str, to: str, files: [File], strict: bool) -> Report needs 
     report
 }
 
+/// What `write` would say about the output folder, as far as it can be known while the site has only `files`, and without changing anything. The content of `later` is not known yet, and
+/// more pages can come below the addresses `open`. Whether the folder can be written to shows only by writing.
+pub fn known_before(folder: str, to: str, files: [File], later: [str], open: [str]) -> Vec<bloodbinder.Message> needs { std.sys.Fs, std.sys.Env } {
+    try {
+        let place = find_place(folder, to)?
+        let all = files.to_vec()
+        for address in later { all.push(File { address: address.clone(), body: .Bytes(Vec.new<u8>()) }) }
+        let wanted = paths_of(all)?
+        // Another build that is running now has the lock, and would be in the way.
+        if (kind_at("${place.source}/$NOTES") ?? .None) is .Some(_) { std.sys.Fs.close_quiet(lock_list(place)?) }
+        let report = Report { }
+        let _ = make_plan(place, all, wanted, read_list(place)?, mut report)?
+        // A file of somebody else with the right content does no harm, and a folder that a page needs later is opened then.
+        let unclear: Set<str> = Set.new<str>()
+        for i in files.len()..all.len() { let _ = unclear.insert(shown(place, wanted[i])) }
+        let start = shown(place, "x").len() - 1
+        let out: Vec<bloodbinder.Message> = []
+        for m in report.messages {
+            let is_unclear = if m.level is .Error { unclear.contains(m.file) } else { m.file.ends_with("/") && m.file.len() > start && is_near_one("/${m.file[start..]}", open) }
+            if !is_unclear { out.push(m.clone()) }
+        }
+        // One that counts the others stands for some of those that were left out.
+        if out.len() < report.messages.len() { out = [m.clone() for m in out if !m.file.is_empty()] }
+        out
+    } catch { Fault { file, text } => [bloodbinder.Message { level: .Error, file, line: 0, text }] }
+}
+
+/// Whether the address of a folder is one of `others`, holds one or lies in one.
+priv fn is_near_one(address: str, others: [str]) -> bool {
+    for o in others { if address.starts_with(o) || o.starts_with(address) { return true } }
+    false
+}
+
 priv fn write_all(folder: str, to: str, files: [File], strict: bool, mut report: Report) needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } fails { Fault } {
     // Without this, a mistake of the caller would remove a whole site.
     if files.is_empty() { fail Fault { file: "", text: "there is no file to write; expected at least one page" } }

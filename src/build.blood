@@ -2,12 +2,31 @@
 namespace bloodbinder
 
 /// `ok` is false when the output is not the result of this build. `messages` are in the order of their paths, and `summary` is the last line for the user.
-pub struct Built { pub ok: bool, pub messages: Vec<Message>, pub summary: str }
+/// `failed` are failures of extensions, whose messages are among the others, with what their programs wrote. After an interruption the command has to end by the signal.
+pub struct Built { pub ok: bool, pub messages: Vec<Message>, pub summary: str, pub failed: Vec<extension.Failure> = [], pub interrupted: Option<programs.Interrupted> = .None }
+
+/// All messages as lines, with the end of the error output of a program below the message about it.
+pub fn Built.lines(b: Built) -> Vec<str> {
+    let out: Vec<str> = []
+    for m in b.messages {
+        let line = m.line_of_text()
+        out.push(line.clone())
+        for f in b.failed { let lines = f.lines(); if lines[0] == line { for l in lines[1..] { out.push(l.clone()) } } }
+    }
+    out
+}
+
+/// What the command line says beside the options for reading. `time` is what a content source is told in place of the present time.
+pub struct Wishes { pub strict: bool = false, pub allowed: Vec<Allowed> = [], pub time: Option<pages.Date> = .None }
 
 /// `shipped` are the grammars that come with the program. With `strict`, a warning stops the build before it changes the output folder, as an error does.
-pub fn build(folder: str, options: content.Options, strict: bool, shipped: [highlight.Listed]) -> Built needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+pub fn build(folder: str, options: content.Options, wishes: Wishes, shipped: [highlight.Listed]) -> Built
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { Wrong, std.sys.IoError } {
+    let strict = wishes.strict
     let messages: Vec<Message> = []
-    let made = make(folder, options, shipped, mut messages)
+    let extra = Extra { failed: [], interrupted: .None }
+    let made = make(folder, options, wishes, shipped, mut messages, mut extra)?
+    if extra.interrupted is .Some(_) || !extra.failed.is_empty() { return Built { failed: extra.failed.clone(), interrupted: extra.interrupted.clone(), ..stopped(messages, strict) } }
     if has_errors(messages) || (strict && !messages.is_empty()) { return stopped(messages, strict) }
     let .Some(site) = made else { return stopped(messages, strict) }
     let report = output.write(folder, site.to, site.files, strict)
@@ -32,24 +51,60 @@ pub fn build(folder: str, options: content.Options, strict: bool, shipped: [high
 
 priv struct Made { priv to: str, priv files: Vec<output.File>, priv pages: u64, priv drafts: u64 }
 
+priv struct Extra { priv failed: Vec<extension.Failure>, priv interrupted: Option<programs.Interrupted> }
+
 /// All files of the site. Each step runs only when those before it gave what it needs, and reports everything that it finds.
-priv fn make(folder: str, options: content.Options, shipped: [highlight.Listed], mut messages: Vec<Message>) -> Option<Made> needs { std.sys.Fs } {
+priv fn make(folder: str, options: content.Options, wishes: Wishes, shipped: [highlight.Listed], mut messages: Vec<Message>, mut extra: Extra) -> Option<Made>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random } fails { Wrong, std.sys.IoError } {
+    let began = std.sys.Clock.wall()
     let reading = content.read(folder, content.Options { other_folder: "bloodbinder build FOLDER", ..options.clone() })
     for m in reading.messages { messages.push(m.clone()) }
-    let site = reading.site?
+    let .Some(site) = reading.site else { return .None }
+    check_allowed(wishes.allowed, sources_of(site.extensions))?
     let colours = colours.load(folder, site, shipped)
     let own = own_templates(folder, site)
+    let scripts = own_functions(folder, site.extensions)
     for m in colours.messages { messages.push(m.clone()) }
     for m in own.messages { messages.push(m.clone()) }
+    for f in scripts.failures { messages.push(f.message()) }
     sort_messages(mut messages)
+    let can_use_templates = !has_errors(own.messages) && scripts.failures.is_empty()
+    let loading: Option<template.Loading> = if can_use_templates { .Some(template.load_own(own.sources, move scripts.functions)) } else { .None }
+    if reading.base is .Some(base) {
+        // Whatever can be known to be wrong without the programs keeps all of them from starting.
+        let known = template.known_before(site, own.sources)
+        if loading is .Some(l) { for m in l.messages { known.push(m.clone()) } }
+        if !has_errors(messages) && !has_errors(known) {
+            let folders = [e.table.folder.clone() for e in sources_of(site.extensions)]
+            for m in markdown.known_before(site, folders, wishes.strict, mut colours.library) { known.push(m.clone()) }
+            if !has_errors(known) { for m in known_of_output(folder, site, look.style(colours.theme), folders) { known.push(m.clone()) } }
+        }
+        // What is known now and stops nothing is said again with the pages.
+        if stops(messages, wishes.strict) || stops(known, wishes.strict) { for m in known { messages.push(m.clone()) }; sort_messages(mut messages); return .None }
+        let time = if wishes.time is .Some(date) { moment_of(date)? } else { began }
+        let g = gather(Plan { folder: folder.clone(), settings: site.settings.clone(), sources: sources_of(site.extensions), base: base.clone(), allowed: wishes.allowed.clone(), drafts: options.drafts, time, strict: wishes.strict })?
+        for m in g.warnings { messages.push(m.clone()) }
+        for a in g.answers { for m in a.warnings { messages.push(m.clone()) } }
+        for f in g.failures { messages.push(f.message()) }
+        sort_messages(mut messages)
+        extra.failed = g.failures.clone()
+        extra.interrupted = g.interrupted.clone()
+        if !g.failures.is_empty() || g.interrupted is .Some(_) || stops(messages, wishes.strict) { return .None }
+        let given: Vec<content.Given> = []
+        for a in g.answers { for p in a.pages { given.push(p.clone()) } }
+        let whole = content.with_pages(base, given)
+        for m in whole.messages { messages.push(m.clone()) }
+        let .Some(all) = whole.site else { sort_messages(mut messages); return .None }
+        site = all.clone()
+    }
     if has_errors(colours.messages) { return .None }
     let texts = markdown.render_site(site, move colours.library)
     let style = look.style(colours.theme)
     let pages: Vec<str> = []
     let not_found = ""
     for m in texts.messages { messages.push(m.clone()) }
-    if !has_errors(own.messages) {
-        let written = template.write_site(site, texts.contents, own.sources, style.address)
+    if move loading is .Some(l) {
+        let written = template.write_loaded(site, texts.contents, own.sources, style.address, move l)
         for m in written.messages { messages.push(m.clone()) }
         if written.pages is .Some(all) { pages = all.clone() }
         not_found = written.not_found.clone()
@@ -57,15 +112,37 @@ priv fn make(folder: str, options: content.Options, shipped: [highlight.Listed],
     sort_messages(mut messages)
     if has_errors(messages) { return .None }
 
-    let files: Vec<output.File> = []
-    for i in 0..site.pages.len() {
-        files.push(output.File { address: site.pages[i].address.clone(), body: .Bytes(std.bytes.of_str(pages[i])), source: site.pages[i].file.clone() })
-        for f in site.pages[i].files { files.push(copy_of(f)) }
-    }
-    for f in site.files { files.push(copy_of(f)) }
+    let files = copies_of(site)
+    for i in 0..site.pages.len() { files.push(output.File { address: site.pages[i].address.clone(), body: .Bytes(std.bytes.of_str(pages[i])), source: site.pages[i].file.clone() }) }
     if !not_found.is_empty() { files.push(output.File { address: template.NOT_FOUND.clone(), body: .Bytes(std.bytes.of_str(not_found)) }) }
     files.push(output.File { address: style.address.clone(), body: .Bytes(std.bytes.of_str(style.text)) })
     .Some(Made { to: site.settings.output.clone(), files, pages: site.pages.len(), drafts: site.drafts_left_out })
+}
+
+/// All files of the site that are copied.
+priv fn copies_of(site: pages.Site) -> Vec<output.File> {
+    let files: Vec<output.File> = []
+    for p in site.pages { for f in p.files { files.push(copy_of(f)) } }
+    for f in site.files { files.push(copy_of(f)) }
+    files
+}
+
+/// What is wrong with the output folder for a site whose content sources, with their pages in `folders`, have not run yet.
+priv fn known_of_output(folder: str, site: pages.Site, style: look.Style, folders: [str]) -> Vec<Message> needs { std.sys.Fs, std.sys.Env } {
+    let files = copies_of(site)
+    files.push(output.File { address: style.address.clone(), body: .Bytes(std.bytes.of_str(style.text)) })
+    let later = [p.address.clone() for p in site.pages]
+    if !template.has_address(site, template.NOT_FOUND) { later.push(template.NOT_FOUND.clone()) }
+    output.known_before(folder, site.settings.output, files, later, [markdown.address_of_folder(site, f) for f in folders])
+}
+
+priv fn stops(messages: [Message], strict: bool) -> bool { has_errors(messages) || (strict && !messages.is_empty()) }
+
+/// The moment of `--clock`, as a request has it.
+priv fn moment_of(date: pages.Date) -> std.time.Timestamp fails { Wrong } {
+    // Blood counts nanoseconds from 1970 in 64 bits.
+    if date.year < 1678 || date.year > 2261 { fail Wrong { text: "--clock has the year ${date.year}; expected one from 1678 to 2261, because this site has a content source, which is told the time" } }
+    std.time.Timestamp { ns: date.seconds * 1_000_000_000 }
 }
 
 priv fn copy_of(f: pages.File) -> output.File { output.File { address: f.address.clone(), body: .Copy { file: f.file.clone() }, source: f.file.clone() } }

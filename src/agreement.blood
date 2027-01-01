@@ -287,7 +287,7 @@ pub fn terms(c: Copy) -> Terms {
 /// when they are put together. A file goes in with its size and its own hash.
 pub fn fingerprint(t: Terms) -> str {
     let sum = std.crypto.Sha256.new()
-    for text in ["bloodbinder agreement $FORMAT", t.name.clone(), t.base_url.clone(), t.language.clone(), "${t.files.len()}", "${t.table.len()}"] { add(mut sum, text) }
+    for text in ["Bloodbinder agreement $FORMAT", t.name.clone(), t.base_url.clone(), t.language.clone(), "${t.files.len()}", "${t.table.len()}"] { add(mut sum, text) }
     for f in t.files { for text in [f.path.clone(), if f.is_folder { "folder" } else if f.is_executable { "program" } else { "file" }, "${f.size}", f.hash.clone()] { add(mut sum, text) } }
     for s in t.table { add(mut sum, s.key); add(mut sum, s.value) }
     std.enc.hex_32(sum.finish())
@@ -503,6 +503,11 @@ pub fn keep(c: Copy, agreed: Terms) needs { std.sys.Fs, std.sys.Env } fails { ex
         Unusable { why } => fail failure(c.extension.name, c.extension.table.line, .NotAllowed, "the agreement cannot be kept: $why"),
         std.sys.IoError { kind, .. } => fail failure(c.extension.name, c.extension.table.line, .NotAllowed, "the agreement cannot be kept: ${kind.message()}"),
     }
+}
+
+/// Fails when no agreement could be kept, so that nobody is asked for one in vain. It makes nothing.
+pub fn check_keeping(c: Copy) needs { std.sys.Fs, std.sys.Env } fails { extension.Failure } {
+    let _ = records(c.project, false) catch { Unusable { why } => fail failure(c.extension.name, c.extension.table.line, .NotAllowed, "no agreement can be kept: $why") }
 }
 
 /// Takes an agreement back, and says whether there was one. It needs no copy, so it also works for an extension that cannot be read any more.

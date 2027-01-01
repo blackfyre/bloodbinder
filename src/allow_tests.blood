@@ -6,7 +6,7 @@ priv fn asked(folder: str, width: u64) -> Vec<str> needs { std.sys.Fs, std.sys.E
 
 /// The same with an empty file in the extension whose name has these bytes. It comes after the site was read, which refuses a name that is not UTF-8.
 priv fn asked_beside(folder: str, width: u64, odd: [u8]) -> Vec<str> needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.test.Asserts } fails { extension.Failure } {
-    let r = content.read(folder, content.Options { runs_extensions: true })
+    let r = content.read(folder, content.Options { })
     let .Some(site) = r.site else { std.test.fail_msg(std.text.join([m.line_of_text() for m in r.messages], "\n")); return [] }
     let path = std.path.OsPath.from_str("$folder/extensions/books").join(odd)
     if !odd.is_empty() { std.sys.Fs.write_os(path, std.bytes.of_str("")) catch { e => std.test.fail_msg(e.kind.message()) } }

@@ -15,3 +15,44 @@ priv fn in_lines(lines: [str]) -> str {
     for l in lines { out.push("${one_line(l)}\n") }
     out
 }
+
+/// Whether a person can see a question here and answer it.
+pub fn has_terminal() -> bool needs { std.sys.Stdio } { std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) }
+
+/// The number of columns of the terminal that shows the output, or 0 when it is none or does not say.
+pub fn terminal_width() -> u64 needs { std.sys.Stdio, std.sys.Fs, std.sys.Tty } {
+    if !std.sys.Stdio.is_tty(1) { return 0 }
+    try {
+        let fd = std.sys.Fs.open(std.sys.Fs.resolve("/dev/stdout")?, .ReadNonBlockNoFollow)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Tty.winsize(fd)?.cols.to_u64()
+    } catch { std.sys.IoError { .. } => 0 }
+}
+
+/// Shows `prompt` without a line break and gives the line that the person types after that, or nothing when the input ends. What was typed before is dropped: it was no answer to
+/// this question. Ctrl+C reaches the watch, so that whoever asks can clean up.
+pub fn ask(prompt: str, w: programs.Watch) -> Option<str> needs { std.sys.Stdio, std.sys.Fs, std.sys.Tty, std.sys.Signals, std.sys.Clock } fails { std.sys.IoError, programs.Interrupted } {
+    // The terminal is opened once more, because only a file of our own can be read without waiting, and waiting would not see the watch.
+    let fd = std.sys.Fs.open(std.sys.Fs.resolve("/dev/stdin")?, .ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Stdio.write_out(std.bytes.of_str(one_line(prompt)))?
+    // Both steps drop what nobody has read yet.
+    let mode = std.sys.Tty.raw_mode(fd)?
+    std.sys.Tty.restore(fd, mode)?
+    let typed = std.bytes.Bytes.new()
+    loop {
+        w.check()?
+        let n = std.sys.Fs.read_some(fd, mut typed) catch { std.sys.IoError { kind, .. } => {
+            if !(kind is .WouldBlock) { return .None }
+            std.time.sleep(std.time.millis(20))
+            continue
+        } }
+        if n == 0 { return .None }
+        let end = std.bytes.find_byte(typed.view_of(), 0, typed.len(), '\n')
+        if end < typed.len() { return .Some(std.text.from_utf8_lossy(typed.view_range(0, end))) }
+        if typed.len() > MAX_ANSWER { return .None }
+    }
+}
+
+/// A terminal gives no longer line.
+priv const MAX_ANSWER: u64 = 4096

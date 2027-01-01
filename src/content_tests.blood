@@ -882,7 +882,7 @@ priv fn with_sources(files: [(str, str)], given: [(str, str, str, str)]) -> str 
             put("/s/extensions/$name/extension.toml", "interface = 1\nkind = 'content-source'\nrun = ['x']\n")?
         }
         put("/s/bloodbinder.toml", settings)?
-        let r = site_of(files, Options { runs_extensions: true })?
+        let r = site_of(files, Options { })?
         let .Some(base) = r.base else { return lines(r.messages) }
         let all: Vec<Given> = []
         for (name, folder, path, slug) in given {
@@ -922,11 +922,11 @@ test "two sources of one address" {
 test "a site whose sources gave nothing has no content" {
     provide { std.sys.MemFs } {
         put("/s/extensions/books/extension.toml", BOOKS)?
-        let r = site_of([("bloodbinder.toml", "[extensions.books]\nrun = true\n")], Options { runs_extensions: true, other_folder: "bloodbinder build FOLDER" })?
+        let r = site_of([("bloodbinder.toml", "[extensions.books]\nrun = true\n")], Options { other_folder: "bloodbinder build FOLDER" })?
         let .Some(base) = r.base else { std.test.fail_msg(lines(r.messages)); return }
         assert lines(with_pages(base, []).messages) == "error: found no content in /s, and no extension gave a page; expected at least one Markdown file, with a name that ends with .md. To read another folder, use `bloodbinder build FOLDER`\n"
         // Without a content source there is no second reading.
-        assert site_of([("index.md", ""), ("bloodbinder.toml", "")], Options { runs_extensions: true })?.base is .None
+        assert site_of([("index.md", ""), ("bloodbinder.toml", "")], Options { })?.base is .None
     }
 }
 

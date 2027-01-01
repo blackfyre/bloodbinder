@@ -35,6 +35,25 @@ pub fn choose(page: pages.Page, own: [str]) -> Choice {
     Choice { name, places, error: .Some(if page.extension.is_empty() { wrong } else { sources.of_page(page.extension, wrong) }) }
 }
 
+/// What is wrong with the templates that the pages name, and with `params.words`. Pages of a source, which come later, change nothing in it.
+pub fn known_before(site: pages.Site, own: [Source]) -> Vec<bloodbinder.Message> {
+    let names = [s.name.clone() for s in own]
+    let out = faults_of(site, [choose(p, names) for p in site.pages])
+    for m in unknown_words(site.settings, own) { out.push(m.clone()) }
+    out
+}
+
+/// A program can give many pages, so the messages about those of one extension have a limit.
+priv fn faults_of(site: pages.Site, choices: [Choice]) -> Vec<bloodbinder.Message> {
+    let out: Vec<bloodbinder.Message> = []
+    let told = sources.Told.new()
+    for i in 0..choices.len() {
+        let .Some(m) = choices[i].error else { continue }
+        if site.pages[i].extension.is_empty() { out.push(m.clone()) } else { told.add_worded(mut out, site.pages[i].extension, m) }
+    }
+    out
+}
+
 /// What is wrong with a name such as `wide` or `wide.htm`.
 priv fn without_ending(name: str, known: [str]) -> str {
     let start = "`template` is ${std.text.fmt_quoted(name)}, but the name of a template ends with `.html`"

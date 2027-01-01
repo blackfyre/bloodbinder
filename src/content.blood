@@ -3,10 +3,7 @@ namespace content
 
 /// What the command line says. Empty means that it says nothing; `output` is relative to the working folder. `other_folder` is how the command is written with
 /// another source folder, for messages that can mean that this one is the wrong one.
-pub struct Options { pub drafts: bool = false, pub output: str = "", pub base_url: str = "", pub other_folder: str = "",
-    /// Whether the caller can run extensions. Otherwise a site that names one is an error, because its pages would be wrong without it.
-    pub runs_extensions: bool = false,
-}
+pub struct Options { pub drafts: bool = false, pub output: str = "", pub base_url: str = "", pub other_folder: str = "" }
 
 /// `site` is there unless a message is an error. `base` is there when the site also has content sources: then the site is not complete, and `with_pages` makes the whole one.
 pub struct Reading { pub site: Option<pages.Site>, pub messages: Vec<bloodbinder.Message>, pub base: Option<Base> = .None }
@@ -172,22 +169,39 @@ pub fn text_of(folder: str, path: str) -> str needs { std.sys.Fs } fails { blood
     read_text(Source { path: folder.clone(), real: "" }, path) catch { Fault { line, text } => fail error(path, line, text) }
 }
 
-priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages.Site> needs { std.sys.Fs } {
+/// The settings of a site and its extensions, for a command about one extension. Its pages are not read, so a mistake in one does not matter. `settings` is there unless a message is an error.
+pub struct Setup { pub settings: Option<pages.Settings>, pub extensions: Vec<extension.Extension>, pub messages: Vec<bloodbinder.Message> }
+
+pub fn read_setup(folder: str) -> Setup needs { std.sys.Fs } {
+    let messages: Vec<bloodbinder.Message> = []
+    let .Some(source) = source_at(folder, mut messages) else { return Setup { settings: .None, extensions: [], messages } }
+    let c = configured(source, mut messages)
+    let extensions = read_extensions(source, c.extensions, mut messages)
+    check_settings_link(source, mut messages)
+    bloodbinder.sort_messages(mut messages)
+    Setup { settings: if bloodbinder.has_errors(messages) { .None } else { .Some(c.settings.clone()) }, extensions, messages }
+}
+
+priv fn source_at(folder: str, mut messages: Vec<bloodbinder.Message>) -> Option<Source> needs { std.sys.Fs } {
     let real = std.sys.Fs.resolve(folder) catch {
-        std.sys.IoError { kind, .. } => { work.messages.push(error("", 0, "the source folder ${bloodbinder.shown(folder)} cannot be read: ${reason(kind)}")); return .None },
+        std.sys.IoError { kind, .. } => { messages.push(error("", 0, "the source folder ${bloodbinder.shown(folder)} cannot be read: ${reason(kind)}")); return .None },
     }
     let is_folder = try { std.sys.Fs.stat(real)?.kind is .Dir } catch {
-        std.sys.IoError { kind, .. } => { work.messages.push(error("", 0, "the source folder ${bloodbinder.shown(folder)} cannot be read: ${reason(kind)}")); return .None },
+        std.sys.IoError { kind, .. } => { messages.push(error("", 0, "the source folder ${bloodbinder.shown(folder)} cannot be read: ${reason(kind)}")); return .None },
     }
-    if !is_folder { work.messages.push(error("", 0, "${bloodbinder.shown(folder)} is not a folder; expected the folder with your content")); return .None }
-    let source = Source { path: folder.clone(), real }
+    if !is_folder { messages.push(error("", 0, "${bloodbinder.shown(folder)} is not a folder; expected the folder with your content")); return .None }
+    .Some(Source { path: folder.clone(), real })
+}
+
+priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages.Site> needs { std.sys.Fs } {
+    let source = source_at(folder, mut work.messages)?
     let c = configured(source, mut work.messages)
     if !options.base_url.is_empty() {
         if base_url_of(options.base_url) is .Some(url) { c.settings.base_url = url.clone() }
         if base_url_fault(options.base_url) is .Some(why) { work.messages.push(error("", 0, why)) }
     }
-    let extensions: Vec<extension.Extension> = []
-    if options.runs_extensions { extensions = read_extensions(source, c.extensions, mut work.messages) } else { refuse_extensions(c, mut work.messages) }
+    let extensions = read_extensions(source, c.extensions, mut work.messages)
+    for t in c.extensions { source.extensions.push("${extension.FOLDER}/${t.name}") }
     work.base_path = base_path_of(c.settings.base_url)
     if !options.output.is_empty() { c.settings.output = options.output.clone() } else {
         c.settings.output = std.path.join(folder, if c.settings.output.is_empty() { "public" } else { c.settings.output.clone() })
@@ -294,17 +308,6 @@ priv fn assembled(source: Source, root: Folder, settings: pages.Settings, parts:
         settings: settings.clone(), base_path: work.base_path.clone(), pages: move list, files: std.mem.take(mut work.files), parts: parts.to_vec(), extensions: extensions.to_vec(), drafts_left_out: work.left_out,
         left_out: std.mem.take(mut work.hidden),
     })
-}
-
-/// This version does not run extensions yet.
-priv fn refuse_extensions(c: Configured, mut messages: Vec<bloodbinder.Message>) {
-    if c.extensions_line == 0 { return }
-    for t in c.extensions { messages.push(refused_extension(t.line, "[extensions.${brief(t.name)}]")) }
-    if c.extensions.is_empty() { messages.push(refused_extension(c.extensions_line, "extensions")) }
-}
-
-priv fn refused_extension(line: u64, name: str) -> bloodbinder.Message {
-    error(SETTINGS_FILE, line, "this version of Bloodbinder does not have extensions yet, so it cannot use `$name`; expected settings without it. Remove it to build the site without extensions")
 }
 
 priv fn configured(source: Source, mut messages: Vec<bloodbinder.Message>) -> Configured needs { std.sys.Fs } {

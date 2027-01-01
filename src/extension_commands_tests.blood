@@ -1,0 +1,288 @@
+/// The commands with extensions, on a real disk and with real programs. After the first parallel work of a process no program starts any more, so each run that starts one has a `provide` of its own.
+namespace bloodbinder
+
+/// What a real command has, except that the environment is made and the output is kept.
+priv layer Disk = { std.sys.SystemFs, std.sys.Env.Test, std.tasks.PoolTasks, std.sys.SystemProcess, std.sys.Signals.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.Tty.Live }
+
+priv const PROGRAM: str = "#!/bin/sh\ntouch \"ROOT/home/ran\"\n"
+priv const ONE_PAGE: str = "echo '{\"page\": {\"path\": \"dune.md\", \"title\": \"Dune\", \"body\": \"A *desert*.\"}}'\n"
+priv const DONE: str = "echo '{\"done\": true}'\n"
+priv const TABLE: str = "[extensions.books]\nrun = true\n"
+
+/// A site in `$root/site` with the extension `books`, whose program says that it ran and then does what `program` says, with the folder `root` in place of `ROOT`, and the files of an earlier build.
+priv fn make_site(root: str, program: str, more: [(str, str)]) needs { std.sys.Fs, std.sys.Env.TestControl } fails { std.sys.IoError } {
+    std.sys.Env.TestControl.set("HOME", "$root/home")
+    std.sys.Env.TestControl.set("PATH", "/usr/bin:/bin")
+    for variable in ["XDG_STATE_HOME", "XDG_CACHE_HOME"] { std.sys.Env.TestControl.unset(variable) }
+    let site = "$root/site"
+    put([("$root/home/.keep", ""), ("$site/index.md", "# Home"), ("$site/bloodbinder.toml", TABLE), ("$site/extensions/books/extension.toml", "interface = 1\nkind = 'content-source'\nrun = ['sh', 'books.sh']\n"), ("$site/extensions/books/books.sh", "$PROGRAM$program".replace("ROOT", root))])?
+    put([("$site/${f.0}", f.1.clone()) for f in more])?
+}
+
+priv fn has_run(root: str) -> bool needs { std.sys.Fs } { is_there("$root/home/ran") }
+
+priv fn expect_text(what: str, text: str, wanted: str) needs { std.test.Asserts } { expect(text.contains(wanted), "$what: expected `$wanted` in `$text`") }
+
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? true }
+
+/// Whether a process is there. One that has ended stays in the list until the first process of the container takes its result.
+priv fn runs(pid: str) -> bool needs { std.sys.Fs } {
+    let stat = std.text.from_utf8_lossy(std.sys.Fs.read("/proc/$pid/stat") ?? [])
+    !stat.is_empty() && !stat.contains(") Z ") && !stat.contains(") X ")
+}
+
+/// The names of the private copies that are there.
+priv fn copies(root: str) -> Vec<str> needs { std.sys.Fs } { [e.name.clone() for e in std.sys.Fs.list("$root/home/.cache/bloodbinder/copies") ?? []] }
+
+
+test "a program that the command line allows gives its pages, and nothing of it stays" {
+    let root = ""
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("commands")?
+        defer std.r#test.TempDir.close(move dir)?
+        root = dir.path().clone()
+        make_site(root, "$ONE_PAGE$DONE", [("index.md", "# Home\n\n[Dune](books/dune.md)")])?
+        let r = ran(["build", "$root/site", "--allow-run", "books"])?
+        expect(r.code == 0 && r.errors == "", r.errors)
+        assert has_run(root) && copies(root).is_empty()
+        for words in ["`--allow-run` allows this command for this run:\n| extension: books\n", "| ", "books.sh", "3 pages in "] { expect_text("output", r.out, words) }
+        expect_text("page", std.sys.Fs.read_text("$root/site/public/books/dune/index.html")?, "<em>desert</em>")
+        expect_text("link", std.sys.Fs.read_text("$root/site/public/index.html")?, "href=\"/books/dune/\"")
+        // No agreement is kept.
+        assert ran(["allow", "books", "--remove", "--source", "$root/site"])?.out.starts_with("There was no agreement")
+    }
+}
+
+test "no program starts when anything before it is wrong" {
+    // What is wrong: files of the site, options, and a part of the message.
+    let broken_script = "extensions/shout/extension.toml"
+    let lua = "interface = 1\nkind = 'functions'\nfile = 'shout.lua'\nfunctions = ['shout']\n"
+    let cases: Vec<(Vec<(str, str)>, Vec<str>, str)> = [
+        ([("bloodbinder.toml", "titel = 'x'\n$TABLE")], [], "unknown key `titel`"),
+        ([("bloodbinder.toml", "$TABLE[extensions.films]\n")], [], "films"),
+        ([("bloodbinder.toml", "[extensions.books]\n")], [], "run"),
+        ([("a.md", "---\ntitle: [\n---\n")], [], "a.md:"),
+        ([("a.md", "[x](none.md)")], [], "a.md:1: error: the link"),
+        ([("a.md", "---\ntemplate: none\n---\n")], [], "a.md:2: error:"),
+        ([("templates/page.html", "{% if %}")], [], "templates/page.html:1"),
+        ([("templates/page.html", "{{ page.title | shuot }}")], [], "templates/page.html:1"),
+        ([("grammars/x.xml", "<lexer>")], [], "grammars/x.xml"),
+        ([("bloodbinder.toml", "theme = 'none.toml'\n$TABLE")], [], "bloodbinder.toml:1"),
+        ([("bloodbinder.toml", "$TABLE[extensions.shout]\n"), (broken_script, lua), ("extensions/shout/shout.lua", "return {")], [], "extensions/shout/shout.lua:1"),
+        ([("bloodbinder.toml", "$TABLE[extensions.films]\nrun = true\n"), ("extensions/films/extension.toml", "interface = 1\nkind = 'content-source'\nrun = ['sh', 'films.sh']\n"), ("extensions/films/films.sh", "")], [], "extension films: not-allowed"),
+        ([("bloodbinder.toml", "$TABLE[extensions.films]\nrun = true\n"), ("extensions/films/extension.toml", "interface = 1\nkind = 'content-source'\nrun = ['none', 'films.sh']\n")], ["--allow-run=films"], "extension films: "),
+        ([("a.md", "---\ndate: 2026-01-01\ncolour: red\n---\n")], ["--strict"], "--strict takes each as an error"),
+        ([("a.md", "<b>x</b>")], ["--strict"], "--strict takes each as an error"),
+        ([("a.md", "[x](/nowhere/)")], [], "a.md:1: error: the link"),
+        ([("a.md", "[x](/booksy/)")], [], "a.md:1: error: the link"),
+        ([("a.md", "```shuot\nx\n```")], ["--strict"], "a.md:1: warning: "),
+        ([("a.md", "![p](p.png)"), ("p.png", "x")], ["--strict"], "p.png: warning: this picture cannot be shown"),
+        ([("bloodbinder.toml", "$TABLE[params.words]\nx = 'y'\n")], ["--strict"], "no template uses the word `x`"),
+        // The output folder, which stays as it is.
+        ([("a.txt", "a"), ("public/a.txt", "other")], [], "public/a.txt: error: no build of this source folder wrote this"),
+        ([("public", "x")], [], "is not a folder"),
+        ([("public/mine.txt", "x")], ["--strict"], "public/mine.txt: warning: no build of this source folder wrote this file"),
+        ([(".bloodbinder", "x")], [], "cannot be used: this is not a folder"),
+        ([], ["--clock", "1500-01-01"], "--clock has the year 1500"),
+        ([], ["--allow-run=flims"], "--allow-run names flims, which is no extension with a program here; expected `books`"),
+        ([], ["--allow-run=books=abc"], "fingerprint"),
+    ]
+    provide { Disk } {
+        for (files, options, why) in cases {
+            let dir = std.r#test.TempDir.with_prefix("commands")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            make_site(root, "$ONE_PAGE$DONE", files)?
+            let args: Vec<str> = ["build", "$root/site"]
+            let is_named = false
+            for o in options { args.push(o.clone()); if o.contains("books") || o.contains("flims") { is_named = true } }
+            if !is_named { args.push("--allow-run=books") }
+            let r = ran(args)?
+            expect_text("errors", r.errors, why)
+            let is_written = is_there("$root/site/public/index.html")
+            if has_run(root) || r.code == 0 || is_written || !copies(root).is_empty() { std.test.fail_msg("$why: a program ran, a copy or a file is there, or the code is 0: ${r.errors}") }
+            assert r.code == if why.starts_with("--") && !why.starts_with("--strict") { 2u8 } else { 1u8 }
+        }
+    }
+}
+
+test "no command starts the program of a stranger's site" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("commands")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        // Something that looks like a record does not help.
+        make_site(root, "$ONE_PAGE$DONE", [(".local/state/bloodbinder/allowed/x.json", "{}"), (".git/HEAD", "")])?
+        let site = "$root/site"
+        let commands: Vec<(Vec<str>, u8)> = [
+            (["build", site.clone()], 1), (["build", site.clone(), "--strict"], 1), (["build", site.clone(), "--drafts"], 1), (["build", site.clone(), "--clock", "2026-01-01"], 1), (["explain", "index.md", "--source", site.clone()], 0),
+            (["explain", "books/dune.md", "--source", site.clone()], 1), (["allow", "books", "--source", site.clone()], 1), (["allow", "books", "--remove", "--source", site.clone()], 0), (["test-extension", "books", "--source", site.clone()], 1),
+            (["version"], 0), (["licences"], 0), (["help"], 0),
+        ]
+        for (args, code) in commands {
+            let r = ran(args)?
+            if r.code != code || has_run(root) || is_there("$site/public") || !copies(root).is_empty() { std.test.fail_msg("${std.text.join(args, " ")}: code ${r.code}: ${r.errors}") }
+        }
+        expect_text("explain", ran(["explain", "books/dune.md", "--source", site.clone()])?.errors, "whether the extension `books` gives such a page is not known here: explain starts no program")
+        expect_text("allow", ran(["allow", "books", "--source", site.clone()])?.errors, "is no terminal; nothing was kept. Use the command in a terminal, or `--allow-run`")
+    }
+}
+
+/// Builds a site with this program over the files of an earlier build, and looks that these stay, that no copy is left, and for `why`.
+priv fn fails_with(root: str, program: str, why: [str]) needs { std.sys.Fs, std.sys.Env, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, std.tasks.Tasks, std.sys.Env.TestControl, std.test.Asserts } fails { std.sys.IoError, std.Malformed } {
+    make_site(root, program, [("public/index.html", "old"), (".bloodbinder/x", "")])?
+    let before = all_of("$root/site/public")?
+    let r = ran(["build", "$root/site", "--allow-run", "books"])?
+    for w in why { expect_text("errors", r.errors, w) }
+    if r.code != 1 || !has_run(root) || !copies(root).is_empty() || all_of("$root/site/public")? != before { std.test.fail_msg("code ${r.code}, or the output changed, or a copy is there: ${r.errors}") }
+}
+
+test "a failure of a program leaves the site as it was" {
+    let cases: Vec<(str, Vec<str>)> = [
+        ("$ONE_PAGE echo oh >&2; exit 3\n", ["extension books: ended: ", "code 3", "oh\n"]),
+        ("echo '{\"error\": \"the server answered 503\"}'\n", ["extension books: failed: the server answered 503", "nothing was written: 1 error"]),
+        ("echo Loading\n", ["extension books: answer: "]),
+        (ONE_PAGE, ["extension books: ended: "]),
+        ("$ONE_PAGE$ONE_PAGE$DONE", ["dune.md"]),
+        ("echo '{\"page\": {\"path\": \"a.md\", \"body\": \"[x](none.md)\"}}'\n$DONE", ["extension books: answer: page "]),
+        ("echo '{\"page\": {\"path\": \"a.md\", \"template\": \"none\"}}'\n$DONE", ["extension books: answer: page "]),
+        // What a program leaves in the site is named, also beside its own failure.
+        ("echo x > \"ROOT/site/new.md\"\n$DONE", ["new.md: error: extension books: files: this file is new since the build began"]),
+        ("echo x > \"ROOT/site/new.md\"\nexit 3\n", ["new.md: error: extension books: files: ", "extension books: ended: "]),
+        ("echo x >> \"ROOT/site/index.md\"\n$DONE", ["index.md: error: extension books: files: this file has changed"]),
+    ]
+    for (program, why) in cases {
+        provide { Disk } {
+            let dir = std.r#test.TempDir.with_prefix("commands")?
+            defer std.r#test.TempDir.close(move dir)?
+            fails_with(dir.path(), program, why)?
+        }
+    }
+}
+
+test "the tests for authors name what fails" {
+    let now = "echo \"{\\\"page\\\": {\\\"path\\\": \\\"dune.md\\\", \\\"body\\\": \\\"$$(date +%N)$$$$\\\"}}\"\n"
+    let cases: Vec<(str, u8, Vec<str>)> = [
+        ("$ONE_PAGE$DONE", 0, ["passed: $ENDS\npassed: $LEAVES\npassed: $SAME\npassed: $FITS\n"]),
+        ("$now$DONE", 1, ["passed: $ENDS\n", "failed: $SAME\nbooks/dune.md: differs in `body`\n", "passed: $FITS\n"]),
+        ("exit 3\n", 1, ["failed: $ENDS\n", "ended: "]),
+        // What the first run leaves in its copy is neither run nor read by the second.
+        ("echo 'touch ROOT/home/changed' > new.sh\n$ONE_PAGE$DONE mv new.sh books.sh\n", 0, ["passed: $SAME\n"]),
+        ("[ -e stamp ] || date +%N$$$$ > stamp\necho \"{\\\"page\\\": {\\\"path\\\": \\\"dune.md\\\", \\\"body\\\": \\\"$$(cat stamp)\\\"}}\"\n$DONE", 1, ["failed: $SAME\nbooks/dune.md: differs in `body`\n"]),
+        ("echo x > \"ROOT/site/new.txt\"\n$DONE", 1, ["passed: $ENDS\n", "failed: $LEAVES\n", "new.txt: error: "]),
+        ("echo '{\"page\": {\"path\": \"index.md\", \"slug\": \"x\"}}'\n$DONE", 1, ["failed: "]),
+    ]
+    for (program, code, says) in cases {
+        provide { Disk } {
+            let dir = std.r#test.TempDir.with_prefix("commands")?
+            defer std.r#test.TempDir.close(move dir)?
+            make_site(dir.path(), program, [])?
+            let r = ran(["test-extension", "books", "--source", "${dir.path()}/site", "--allow-run=books"])?
+            for s in says { expect_text("output", "${r.out}${r.errors}", s) }
+            assert r.code == code && has_run(dir.path()) && !is_there("${dir.path()}/home/changed") && copies(dir.path()).is_empty() && !is_there("${dir.path()}/site/public")
+        }
+    }
+    let lua = "interface = 1\nkind = 'functions'\nfile = 'f.lua'\nfunctions = ['shout']\n"
+    for (script, code, says) in [
+        ("function shout(v) return string.upper(v) end", 0u8, "passed: $LOADS\npassed: $ANSWERS\n"), ("function shout(", 1, "failed: $LOADS\n"), ("local x = 1", 1, "failed: $LOADS\n"),
+    ] {
+        provide { InMemory } {
+            put([("/s/a.md", "# A"), ("/s/bloodbinder.toml", "[extensions.shout]\n"), ("/s/extensions/shout/extension.toml", lua.clone()), ("/s/extensions/shout/f.lua", script.clone())])?
+            let r = ran(["test-extension", "shout", "--source", "/s"])?
+            expect_text("output", "${r.out}${r.errors}", says)
+            assert r.code == code
+        }
+    }
+}
+
+/// What the test that runs again does: the command in `AGAIN`, with one argument on each line. What it ends with is the last thing that it says.
+priv fn run_again(command: str) needs { std.sys.Fs, std.sys.Env, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, std.tasks.Tasks, std.sys.Stdio } fails { std.sys.IoError } { say(["ends with ${run(command.split("\n"))}"])? }
+
+/// How this test was started.
+priv fn itself() -> Vec<str> needs { std.sys.Process, std.sys.Env } {
+    let out: Vec<str> = [std.sys.Process.self_path() ?? ""]
+    for a in std.os.args() { out.push(a.clone()) }
+    out
+}
+
+/// Runs the command in a process that `started` begins, in a terminal of its own, with the steps of `tools/extension-programs/terminal.pl`, and gives what the terminal showed and the exit code.
+priv fn at_terminal(root: str, command: Vec<str>, steps: [str], started: [str]) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command("perl")
+    cmd.args = ["tools/extension-programs/terminal.pl"]
+    for s in steps { cmd.args.push(s.clone()) }
+    for a in ["--", "env", "HOME=$root/home", "XDG_STATE_HOME=", "XDG_CACHE_HOME=", "PATH=/usr/bin:/bin", "AGAIN=${std.text.join(command, "\n")}"] { cmd.args.push(a.clone()) }
+    for a in started { cmd.args.push(a.clone()) }
+    cmd.stdout = .Capture
+    let o = std.sys.Process.run_status(cmd)?
+    let code = match o.status { .Code { code } => "$code", .Signal { number } => "signal $number", _ => "?" }
+    "${o.stdout}\ncode $code"
+}
+
+test "the question is asked in a terminal, and only an answer to it counts" {
+    let started: Vec<str> = []
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        if std.sys.Env.var("AGAIN") is .Some(command) { run_again(command)?; return }
+        started = itself()
+    }
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("commands")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root, "$ONE_PAGE$DONE", [])?
+        let asks = "Type `yes` to agree: "
+        let records = "$root/home/.local/state/bloodbinder/allowed"
+        // The steps, what the terminal shows at its end, and whether an agreement is there afterwards.
+        let cases: Vec<(Vec<str>, str, bool)> = [
+            (["type", "yes\\n", "wait", asks.clone(), "quiet", "type", "no\\n"], "Nothing was kept, and a build does not run the program.\nends with 1", false),
+            (["type", "yes\\n", "wait", asks.clone(), "quiet", "close"], "Nothing was kept, and a build does not run the program.\nends with 1", false),
+            (["wait", asks.clone(), "quiet", "type", "\\cC"], "code 130", false),
+            (["wait", asks.clone(), "type", "\\n"], "ends with 1", false),
+            (["wait", asks.clone(), "type", "yes\\n"], "ends with 0", true),
+        ]
+        for (steps, end, is_kept) in cases {
+            let shown = at_terminal(root, ["allow", "books", "--source", "$root/site"], steps, started)?
+            expect_text("terminal", shown, end)
+            expect_text("terminal", shown, "| extension: books\n")
+            if has_run(root) || !copies(root).is_empty() || (std.sys.Fs.list(records) ?? []).is_empty() == is_kept { std.test.fail_msg("a program ran, a copy is left, or the agreement is wrong: $shown") }
+        }
+    }
+}
+
+test "Ctrl+C or Ctrl+\\ while a program runs ends it and its child, and leaves no copy" {
+    let started: Vec<str> = []
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        if std.sys.Env.var("AGAIN") is .Some(command) { run_again(command)?; return }
+        started = itself()
+    }
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("commands")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        let commands: Vec<Vec<str>> = [["build", "$root/site", "--allow-run=books"], ["test-extension", "books", "--source=$root/site", "--allow-run=books"]]
+        for (command, key, code) in [(commands[0].clone(), "\\cC", "code 130"), (commands[1].clone(), "\\cC", "code 130"), (commands[0].clone(), "\\c\\", "code 131")] {
+            // Both write their numbers, and would end by themselves after 30 seconds.
+            make_site(root, "sleep 30 &\necho $$! > ROOT/home/new\necho $$$$ >> ROOT/home/new\nmv ROOT/home/new ROOT/home/pids\nsleep 30\n", [("public/index.html", "old")])?
+            let shown = at_terminal(root, command, ["wait", "| extension: books\n", "file", "$root/home/pids", "type", key.clone()], started)?
+            expect_text("terminal", shown, code)
+            let pids = std.sys.Fs.read_text("$root/home/pids")?
+            std.sys.Fs.remove("$root/home/pids")?
+            assert pids.split("\n").len() == 3
+            for pid in pids.lines() { if runs(pid) { std.test.fail_msg("$pid still runs") } }
+            assert copies(root).is_empty() && paths("$root/site/public") == ["index.html"] && std.sys.Fs.read_text("$root/site/public/index.html")? == "old"
+        }
+    }
+}
+
+test "a site whose pages all come from a program" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("commands")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root, "$ONE_PAGE$DONE", [])?
+        std.sys.Fs.remove("$root/site/index.md")?
+        let e = ran(["explain", "a.md", "--source", "$root/site"])?
+        expect(e.code == 1 && e.errors.contains("a.md is no page of the folder"), e.errors)
+        let r = ran(["build", "$root/site", "--allow-run", "books"])?
+        expect(r.code == 0 && is_there("$root/site/public/books/dune/index.html"), r.errors)
+    }
+}

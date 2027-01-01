@@ -7,6 +7,10 @@ priv const HELP: str = "Makes a website from a folder of Markdown files.
 
 usage: bloodbinder build [FOLDER] [options]           make the site of FOLDER; without FOLDER, that of the present folder
        bloodbinder explain FILE [--source FOLDER]     say which address and which template a page gets, and why
+       bloodbinder allow NAME [--source FOLDER]       show what the program of an extension is and can do, and ask whether builds may run it;
+                                                      with --remove, take your agreement back
+       bloodbinder test-extension NAME [--source FOLDER] [--allow-run NAME]
+                                                      test an extension of the site, and write no site
        bloodbinder licences                           print the licences of this program and of what it contains
        bloodbinder version                            print the version
        bloodbinder help                               print this text
@@ -17,7 +21,9 @@ options of build:
   --drafts          build the pages that are marked as drafts too
   --strict          take each warning as an error, and then write nothing; a folder that cannot be
                     removed, or what an interrupted build left, can show only when the site is written
-  --clock TIME      build as if it were TIME, such as 2026-12-31T18:30:00Z. Nothing in a site depends on the time yet
+  --clock TIME      build as if it were TIME, such as 2026-12-31T18:30:00Z. Only content sources are told the time
+  --allow-run NAME  let the program of the extension NAME run in this build without asking for an agreement; with
+                    NAME=FINGERPRINT, only when the extension is the one that had this fingerprint in `allow`
 
 The exit code is 0 when all is well, 1 when something is wrong with the site, and 2 when the command itself is.
 "
@@ -35,12 +41,15 @@ pub fn main() -> u8 {
 }
 
 /// What is wrong with a command line.
-priv struct Wrong { priv text: str }
+pub struct Wrong { pub text: str }
 
-priv struct BuildCommand { priv folder: str, priv options: content.Options, priv strict: bool }
+priv struct BuildCommand { priv folder: str, priv options: content.Options, priv wishes: Wishes }
+
+/// A command about one extension of the site in `folder`.
+priv struct ExtensionCommand { priv name: str, priv folder: str, priv is_removal: bool = false, priv allowed: Vec<Allowed> = [] }
 
 /// The exit code is 1 when something is wrong with the site, and 2 when the command itself is.
-priv fn run(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+priv fn run(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
     try { run_command(args)? } catch {
         // When the error output cannot be written either, the exit code still tells.
         Wrong { text } => { let _ = try complain(["error: $text", "bloodbinder help shows all commands"]); 2 },
@@ -48,7 +57,8 @@ priv fn run(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, s
     }
 }
 
-priv fn run_command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { Wrong, std.sys.IoError } {
+priv fn run_command(args: [str]) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { Wrong, std.sys.IoError } {
     if args.is_empty() { return print_text(HELP)? }
     let rest = args[1..].to_vec()
     // Asked for behind a command, help is about that command, and is on the same page.
@@ -58,12 +68,21 @@ priv fn run_command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.
         "version" | "--version" => { alone(args[0], rest)?; return print_text(version_line())? },
         "build" => {
             let c = build_command(rest)?
-            let b = build(c.folder, c.options, c.strict, built_in.grammars())
-            let lines = [m.line_of_text() for m in b.messages]
+            let b = build(c.folder, c.options, c.wishes, built_in.grammars())?
+            let lines = b.lines()
+            if b.interrupted is .Some(i) { let _ = try complain(lines); return i.end_command() }
             if !b.ok && !b.summary.is_empty() { lines.push(b.summary.clone()) }
             complain(lines)?
             if !b.ok { return 1 }
             return print_text(b.summary)?
+        },
+        "allow" => {
+            let c = extension_command(args[0], rest)?
+            return allow_extension(c)?
+        },
+        "test-extension" => {
+            let c = extension_command(args[0], rest)?
+            return test_extension(c)?
         },
         "explain" => {
             let (file, folder) = explain_command(rest)?
@@ -73,7 +92,7 @@ priv fn run_command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.
             return if e.errors.is_empty() { 0 } else { 1 }
         },
         "licences" => { alone(args[0], rest)?; return print_text(licences_text())? },
-        _ => fail Wrong { text: "there is no command ${shown(args[0])}; expected build, explain, licences, version or help" },
+        _ => fail Wrong { text: "there is no command ${shown(args[0])}; expected build, explain, allow, test-extension, licences, version or help" },
     }
 }
 
@@ -98,12 +117,12 @@ priv fn value_of(args: [str], mut i: u64, name: str) -> str fails { Wrong } {
 priv fn is_option(arg: str, name: str) -> bool { arg == name || arg.starts_with("$name=") }
 
 priv fn build_command(args: [str]) -> BuildCommand fails { Wrong } {
-    let c = BuildCommand { folder: "", options: content.Options { }, strict: false }
+    let c = BuildCommand { folder: "", options: content.Options { }, wishes: Wishes { } }
     let i: u64 = 0
     while i < args.len() {
         let a = args[i].clone()
         if a == "--drafts" { c.options.drafts = true }
-        else if a == "--strict" { c.strict = true }
+        else if a == "--strict" { c.wishes.strict = true }
         else if is_option(a, "--out") { c.options.output = value_of(args, mut i, "--out")? }
         else if is_option(a, "--base-url") {
             c.options.base_url = value_of(args, mut i, "--base-url")?
@@ -111,15 +130,50 @@ priv fn build_command(args: [str]) -> BuildCommand fails { Wrong } {
         }
         else if is_option(a, "--clock") {
             let time = value_of(args, mut i, "--clock")?
-            if !content.is_date(time) { fail Wrong { text: "--clock is ${std.text.fmt_quoted(time)}; expected ${content.DATE_FORMS}" } }
+            c.wishes.time = content.date_of(time)
+            if c.wishes.time is .None { fail Wrong { text: "--clock is ${std.text.fmt_quoted(time)}; expected ${content.DATE_FORMS}" } }
         }
-        else if a.starts_with("-") { fail Wrong { text: "build has no option ${shown(a)}; expected --out, --base-url, --drafts, --strict or --clock. A folder with such a name can be written as ./${shown(a)}" } }
+        else if is_option(a, "--allow-run") { add_allowed(mut c.wishes.allowed, value_of(args, mut i, "--allow-run")?)? }
+        else if a.starts_with("-") { fail Wrong { text: "build has no option ${shown(a)}; expected --out, --base-url, --drafts, --strict, --clock or --allow-run. A folder with such a name can be written as ./${shown(a)}" } }
         else if a.is_empty() { fail Wrong { text: "the name of the folder is empty; expected the folder with your content, or no name for the present folder" } }
         else if !c.folder.is_empty() { fail Wrong { text: "build takes one folder, but there are ${shown(c.folder)} and ${shown(a)}" } }
         else { c.folder = a.clone() }
         i += 1
     }
     if c.folder.is_empty() { c.folder = "." }
+    c
+}
+
+/// Reads `NAME` or `NAME=FINGERPRINT`. A fingerprint that is missing behind the sign `=`, such as that of a variable which is not set, must not mean "without one".
+priv fn add_allowed(mut all: Vec<Allowed>, value: str) fails { Wrong } {
+    let at = value.find("=") ?? value.len()
+    let name = value[0..at].clone()
+    if name.is_empty() { fail Wrong { text: "--allow-run is ${std.text.fmt_quoted(value)}; expected the name of an extension before `=`" } }
+    if all.find_index({ a => a.name == name }) is .Some(_) { fail Wrong { text: "--allow-run names ${shown(name)} twice; expected each extension once" } }
+    let fingerprint: Option<str> = .None
+    if at < value.len() {
+        fingerprint = .Some(value[at + 1..].clone())
+        if at + 1 == value.len() { fail Wrong { text: "--allow-run has no fingerprint behind ${shown("$name=")}; expected the one that `bloodbinder allow` shows, or only the name to run the program as it is now" } }
+    }
+    all.push(Allowed { name, fingerprint })
+}
+
+/// What stands behind `allow` and `test-extension`.
+priv fn extension_command(command: str, args: [str]) -> ExtensionCommand fails { Wrong } {
+    let c = ExtensionCommand { name: "", folder: "." }
+    let is_test = command == "test-extension"
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if is_option(a, "--source") { c.folder = value_of(args, mut i, "--source")? }
+        else if a == "--remove" && !is_test { c.is_removal = true }
+        else if is_option(a, "--allow-run") && is_test { add_allowed(mut c.allowed, value_of(args, mut i, "--allow-run")?)? }
+        else if a.starts_with("-") { fail Wrong { text: "$command has no option ${shown(a)}; expected --source or ${if is_test { "--allow-run" } else { "--remove" }}" } }
+        else if a.is_empty() || !c.name.is_empty() { fail Wrong { text: "$command needs one extension" } }
+        else { c.name = a.clone() }
+        i += 1
+    }
+    if c.name.is_empty() { fail Wrong { text: "$command needs the name of an extension, such as $command books" } }
     c
 }
 

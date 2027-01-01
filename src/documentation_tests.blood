@@ -26,7 +26,7 @@ test "the files on the page about the look make a site with other colours, words
     provide { std.sys.Host } { text = page_text("look.md")? }
     let files = files_in(blocks_in(text))
     assert files.len() == 8
-    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+    provide { InMemory } {
         put(files)?
         let r = ran(["build", "/s", "--strict"])?
         expect(r.code == 0 && r.errors == "", r.errors)
@@ -40,7 +40,7 @@ test "the files on the page about the look make a site with other colours, words
 test "a template with a name of its own changes the page that asks for it" {
     let text = ""
     provide { std.sys.Host } { text = page_text("look.md")? }
-    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+    provide { InMemory } {
         put(files_in(blocks_in(text)))?
         assert ran(["build", "/s", "--strict"])?.code == 0
         let line = "<p>This page is no longer up to date.</p>\n<h1 id="
@@ -64,7 +64,7 @@ test "each example of Markdown gives what the documentation shows" {
             k += 1
         }
         assert k > i + 1
-        provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        provide { InMemory } {
             put([
                 ("/s/about.md", "About"), ("/s/files/plan.pdf", ""), ("/s/guide/_index.md", "Guide"), ("/s/guide/start.md", "# Install"), ("/s/guide/saw.jpg", "GIF89aX\u{2},\u{1}"),
                 ("/s/guide/example.md", blocks[i].source.clone()), ("/s/templates/page.html", "{{ page.content }}"),
@@ -83,7 +83,7 @@ test "the settings on their page can be used, and the message is the one that is
     let text = ""
     provide { std.sys.Host } { text = page_text("settings.md")? }
     let blocks = blocks_in(text)
-    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+    provide { InMemory } {
         put(files_in(blocks))?
         let r = ran(["build", "/s"])?
         let shown_ = ""
@@ -100,11 +100,11 @@ test "the documentation has every option of a build and every command, and no ot
     provide { std.sys.Host } { page = page_text("settings.md")? }
     let options: Vec<str> = []
     for line in HELP.lines() { if line.starts_with("  --") { options.push("--${line.split("  --")[1].split("  ")[0]}") } }
-    assert [line.split("`")[1].clone() for line in page.lines() if line.starts_with("| `--")] == options && options.len() == 5
+    assert [line.split("`")[1].clone() for line in page.lines() if line.starts_with("| `--")] == options && options.len() == 6
     let commands = [part.split(" ")[0].trim().clone() for part in HELP.split("bloodbinder ")[1..]]
     let there: Vec<str> = ["build"]
     for line in page.lines() { if line.starts_with("| `bloodbinder ") { there.push(line.split("`")[1].split(" ")[1].clone()) } }
-    assert there == commands && commands.len() == 5
+    assert there == commands && commands.len() == 7
 }
 
 test "the documentation lists every language that comes with the program, with the names for a fence" {

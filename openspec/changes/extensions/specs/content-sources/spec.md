@@ -97,15 +97,29 @@ The build SHALL fail with the category `timeout` when no whole line arrives for 
 - **WHEN** a program writes 5 MB to its error output and then answers
 - **THEN** the build succeeds, and only the end of that output was kept
 
+### Requirement: Limits of what a source gives
+The build SHALL fail with the category `limit` when one of these numbers is passed. All pages of a source: 1,000,000 values and 50,000 folders. One page: 100,000 values. A path: 500 characters and 100 folders. A part of an address: 255 bytes. The start of a line of `body`: 1,000 signs of quotes and lists.
+
+#### Scenario: Small answers that need much memory
+- **WHEN** a program gives a page whose `params` have 100,001 values, or a page whose text has a line of 1,001 times `>`
+- **THEN** the build fails with the category `limit`, and names the page and the limit
+
+### Requirement: Limits of messages about pages of a source
+Of one source, at most 1,000 errors and 1,000 warnings about its pages SHALL be shown, and about the text of one page at most 10 of each kind. One line SHALL say that there are more.
+
+#### Scenario: Many pages with the same mistake
+- **WHEN** a program gives 2,000 pages that each name a template that is not there
+- **THEN** the build shows 1,000 of these errors and one line that says that there are more
+
 ### Requirement: Nothing of a program remains
-After success, a failure, a limit, or when the person ends the build, Bloodbinder SHALL end the program and every process of its group, wait for its end and remove the copy. Ctrl-C, SIGTERM and SIGHUP count as ending the build. The documentation SHALL say that a process that left the group on purpose goes on, and that SIGKILL or a crash of Bloodbinder can leave the program and the copy behind.
+After success, a failure, a limit, or when the person ends the build, Bloodbinder SHALL end the program and every process of its group, wait for its end and remove the copy. Ctrl-C, Ctrl-\, SIGTERM and SIGHUP count as ending the build. The documentation SHALL say that a process that left the group on purpose goes on, and that SIGKILL or a crash of Bloodbinder can leave the program and the copy behind.
 
 #### Scenario: Program with a child
 - **WHEN** a program starts another one, reports `done` and does not end
 - **THEN** after the build neither of the two runs
 
 #### Scenario: Ctrl-C
-- **WHEN** a person presses Ctrl-C, or the build gets SIGTERM or SIGHUP, while a program runs
+- **WHEN** a person presses Ctrl-C or Ctrl-\, or the build gets SIGTERM or SIGHUP, while a program runs
 - **THEN** the program and its child have ended and the copy is gone before the command ends, and no file of the output has changed
 
 ### Requirement: Sources run after the site is read
@@ -118,6 +132,13 @@ Programs SHALL start only when the settings, all descriptions of extensions, the
 #### Scenario: Program that writes a page
 - **WHEN** a program writes `new.md` into the source folder
 - **THEN** this build does not publish it
+
+### Requirement: What is wrong without the programs is found before they start
+A build SHALL find each error that can be known without the pages of a source before the first program starts. What these pages can change, and whether a folder can be written to, cannot be known then.
+
+#### Scenario: Output folder that cannot be used
+- **WHEN** the output folder is an ordinary file, or a file that no build wrote stands where the site needs a folder or a file that is copied
+- **THEN** the build fails and no program has started
 
 ### Requirement: Files that a program leaves in the site are named
 When a file that a build publishes appeared or changed in the source folder while programs ran, the build SHALL fail with the category `files` before it writes anything, and name each such file. When the build fails for another reason, the message SHALL name these files too. A later build cannot tell where a file came from, and the documentation SHALL say so.

@@ -5,7 +5,7 @@
 # shellcheck disable=SC2059,SC2329 # the text to print holds the line breaks; functions are called by name
 set -eu
 # Each group with the number of its cases, written down so that a case that never ran is noticed.
-groups='sources:80 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 docs:10 trial:36 versions:5'
+groups='sources:84 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 docs:10 trial:36 versions:5'
 names=$(for group in $groups; do printf '%s ' "${group%:*}"; done)
 [ "${1:-}" != --list ] || { echo "$names"; exit 0; }
 # shellcheck disable=SC2086 # one word per group
@@ -103,6 +103,10 @@ runs sources && {
   mistake imports "package 'md' may not be used" "echo 'fn f() { md.parse() }' >> src/main.blood"
   for use in 'std.sys.Stdio.eprintln(\"x\")' 'std.os.print(\"x\")' 'dbg(1)' 'std.io.StdoutWriter.new()' 'let w = std.sys.Stdio' 'dbg (1)'; do
     mistake imports 'only src/terminal.blood may write to the terminal' "echo \"fn f() { $use }\" >> src/explain.blood"
+  done
+  mistake imports "only src/agreement.blood may be in the namespace 'agreement'" "echo 'namespace agreement' > src/agreed.blood"
+  for use in 'std.sys.Process.start(c)' 'provide { std.sys.SystemProcess } { }' 'let c = std.sys.Command { }'; do
+    mistake imports 'only src/programs.blood may start or end a process' "echo \"fn f() { $use }\" >> src/main.blood"
   done
   mistake imports "package 'regex' may not be used" "echo 'fn f() { regex.compile() }' > src/content.blood"
   mistake imports "package 'md' may not be used" "printf '%s\n' 'fn f() { g(\"\${md.parse(\"x\")}\") }' >> src/main.blood"
