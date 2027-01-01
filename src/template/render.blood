@@ -37,6 +37,8 @@ priv struct Run {
     priv depth: u64,
     priv steps: u64,
     priv messages: Vec<bloodbinder.Message>,
+    /// The templates that an `include` named by a value and not by a fixed text, each once.
+    priv chosen: Vec<str>,
 }
 
 /// Where a value starts: a name that a template set, a name of the data, or an entry of the site or a page. The numbers are positions.
@@ -58,16 +60,16 @@ pub fn Templates.has(t: Templates, name: str) -> bool { t.names.contains(name) }
 
 /// Writes the page that the template `name` makes of `data`.
 pub fn Templates.render(t: Templates, name: str, data: Data) -> Rendering {
-    let run = Run { page: new_page(), locals: [], held: 0, frame: 0, file: 0, open: [], chain: [], block: .None, depth: 0, steps: 0, messages: [] }
+    let run = Run { page: new_page(), locals: [], held: 0, frame: 0, file: 0, open: [], chain: [], block: .None, depth: 0, steps: 0, messages: [], chosen: [] }
     let .Some(first) = t.names.lookup(name) else {
         return Rendering { html: .None, messages: [error(name, 0, no_template(name, [x.name.clone() for x in t.list]))] }
     }
     let done = try { run_template(t, data, mut run, first, 0)?; true } catch {
         Fault { line, text } => { run.messages.push(error(t.list[run.file].file, line, text)); false },
     }
-    let Run { page, messages, .. } = move run
+    let Run { page, messages, chosen, .. } = move run
     let Page { out, .. } = move page
-    Rendering { html: if done { .Some(out) } else { .None }, messages }
+    Rendering { html: if done { .Some(out) } else { .None }, messages, chosen }
 }
 
 /// `line` is where the present template names this one.
@@ -204,6 +206,7 @@ priv fn run_node(t: Templates, data: Data, mut run: Run, node: Node) fails { Fau
             let v = value_of(t, data, mut run, file, line)?
             let .Text(name) = v else { fail Fault { line, text: "the name of a template is ${described(v)}; expected text such as \"footer.html\"" } }
             let .Some(which) = t.names.lookup(name) else { fail Fault { line, text: no_template(name, [x.name.clone() for x in t.list]) } }
+            if !(file is .Fixed { .. }) && !contains_name(run.chosen, name) { run.chosen.push(name.clone()) }
             let values: Vec<Local> = []
             for g in given {
                 let v = kept(t, data, mut run, g.value, line)?

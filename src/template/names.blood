@@ -71,7 +71,8 @@ priv fn examples() -> Examples {
     Examples { shared, names, has_changed: false, asked: Set.new<str>(), any_asked: false, is_complete: false, misses: [] }
 }
 
-/// The positions of the templates that `used` names and of all that these use.
+/// The positions of the templates that `used` names and of all that these use by a fixed name. Those that a page chose by a value are in `used`. Another one that a value
+/// could name may be unfinished.
 priv fn within_reach(t: Templates, used: [str]) -> Vec<u64> {
     let out: Vec<u64> = []
     let seen = Set.new<u64>()
@@ -81,10 +82,6 @@ priv fn within_reach(t: Templates, used: [str]) -> Vec<u64> {
         let template = t.list[out[next]]
         next += 1
         for u in template.uses { if t.names.lookup(u.name) is .Some(i) && seen.insert(i) { out.push(i) } }
-        // A name that only shows when a page is written can be that of any template.
-        let is_open = includes_by_value(template.nodes)
-        for b in template.blocks { if includes_by_value(b.nodes) { is_open = true } }
-        if is_open { for i in 0..t.list.len() { if seen.insert(i) { out.push(i) } } }
     }
     out
 }
