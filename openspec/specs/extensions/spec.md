@@ -187,7 +187,7 @@ Directly before the question, `bloodbinder allow` SHALL show the command line an
 - **THEN** the command line and these sentences are the last lines before the question
 
 ### Requirement: The answer is given to the question
-`bloodbinder allow` SHALL keep the agreement only after the person typed `yes` as the answer to the question, and then print the fingerprint. Its input and its output SHALL both be terminals. What was typed before the question appeared SHALL NOT count.
+`bloodbinder allow` SHALL keep the agreement only after the person typed `yes` as the answer to the question, and then print the fingerprint. Its input and its output SHALL both be terminals. What was typed or pasted before the question appeared SHALL NOT count. What comes right after the question SHALL be dropped too, until nothing has come for a tenth of a second.
 
 #### Scenario: No terminal
 - **WHEN** the input or the output of the command is no terminal
@@ -196,6 +196,18 @@ Directly before the question, `bloodbinder allow` SHALL show the command line an
 #### Scenario: Two lines that were pasted together
 - **WHEN** a person pastes `bloodbinder allow books` and `yes` as two lines
 - **THEN** the second line is dropped, and the command waits for an answer
+
+#### Scenario: Long paste
+- **WHEN** a paste with many lines `yes` is in the terminal before the command starts, more than the terminal hands over at once
+- **THEN** all of it is dropped, and the command waits for an answer
+
+#### Scenario: Paste that pauses
+- **WHEN** a paste stops for longer than a tenth of a second after the question appeared, and then goes on
+- **THEN** what comes after the pause is read as the answer
+
+#### Scenario: Input that does not stop
+- **WHEN** the input goes on for about ten seconds after the question without such a pause
+- **THEN** the command ends, and nothing is kept
 
 ### Requirement: The files that were agreed to are those that run
 A program SHALL run in a private copy of the extension's folder, and the content that is compared with the agreement SHALL be that of the copy. `extension.toml` SHALL be read again from the copy, and `run`, `env` and `interface` SHALL be taken from there. The copy SHALL be outside the project folder and SHALL be removed after the build, also when the program took away rights to folders in it.

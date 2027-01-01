@@ -18,3 +18,37 @@ test "no line is a command to a service that runs builds" {
         for line in "$out$errors".split("\n") { assert !line.trim().starts_with("::") }
     }
 }
+
+/// A terminal that gives one sign of `plan` for each read: nothing yet for `.`, the end of the input for `$`, and else the sign. After the plan it gives nothing. `/turns` counts the reads.
+priv layer Typed(plan: str): std.sys.Fs needs { std.sys.Fs } {
+    fn read_some(_fd: std.os.Fd, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
+        let turn = std.sys.Fs.read("/turns")?.len()
+        std.sys.Fs.write("/turns", std.bytes.of_str(std.text.repeat(".", turn + 1)))?
+        let signs = std.bytes.of_str(plan)
+        let sign = if turn < signs.len() { signs[turn] } else { '.' }
+        if sign == '.' { fail std.sys.io(.WouldBlock, "") }
+        if sign == '$' { return 0 }
+        into.push_bytes([sign])
+        1
+    }
+    ..
+}
+
+test "input is dropped until nothing came for five turns" {
+    for (plan, wanted) in [
+        ("", "quiet after 5"), ("x", "quiet after 6"), ("....x", "quiet after 10"), ("....y....e....s....\n", "quiet after 25"), (".....x", "quiet after 5"),
+        ("..$", "stopped after 3"), (std.text.repeat("x", 600), "stopped after 500"), (std.text.repeat("x...", 200), "stopped after 500"),
+    ] {
+        provide { std.sys.MemFs, std.sys.SystemProcess, std.sys.Signals.Live, std.sys.Clock.Fixed, Typed(plan) } {
+            std.sys.Fs.write("/turns", [])?
+            let fd = std.sys.Fs.open("/turns", .Read)?
+            defer std.sys.Fs.close_quiet(move fd)
+            let w = programs.Watch.open()?
+            let is_quiet = try until_quiet(fd, w)
+            let _ = try (move w).close()
+            let end = if is_quiet? { "quiet" } else { "stopped" }
+            let shown = "$end after ${std.sys.Fs.read("/turns")?.len()}"
+            if shown != wanted { std.test.fail_msg("expected `$wanted`, got `$shown`, for $plan") }
+        }
+    }
+}

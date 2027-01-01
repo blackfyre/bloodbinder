@@ -56,6 +56,7 @@ It writes no site. A build runs each source once, in name order. It uses the new
 `run = true` says that the site needs the program. Anyone who wrote the site could put that there.
 Bloodbinder needs your agreement as well. Both input and output of `allow` must be terminals.
 Use a terminal at least 20 columns wide. Pasting `yes` ahead of the question does not count.
+Wait a moment after the question appears before you answer. Bloodbinder drops what arrives until nothing has come for a tenth of a second.
 
 The agreement covers the files, paths and settings that `allow` shows you.
 
