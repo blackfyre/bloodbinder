@@ -147,7 +147,7 @@ runs sources && {
   # No result is no success.
   mistake schemas 'found no tag vX.Y.Z of a release' "git init -q . && git add . && git -c user.name=test -c user.email=test@example.org -c commit.gpgsign=false commit -q -m test"
   mistake schemas 'expected the top of a Git repository' "rm -rf .git"
-  # The rows of the table in decision 4 of openspec/changes/extensions/design.md, first what a program gets, then what it gives.
+  # The rows of the table in decision 4 of openspec/changes/archive/2027-01-01-extensions/design.md, first what a program gets, then what it gives.
   request=schemas/content-source-1/request.json answer=schemas/content-source-1/answer.json same='5 schemas and 59 examples; 5 of them compared with v9.0.0'
   # shellcheck disable=SC2016 # the changes are Perl
   {

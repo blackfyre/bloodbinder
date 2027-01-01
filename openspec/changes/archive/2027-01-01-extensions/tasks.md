@@ -54,7 +54,7 @@ These three can be done at the same time.
 - [x] 5.1 Documentation in `docs/site`: one page each for functions, content sources and templates of elements, with the smallest example in full, all limits and categories, what a program can do, where its cache and data belong, why a function escapes before `raw`, how to use one in an automatic job with a fingerprint, that an agreement does not cover what another program looks up by its name, as `env tool` does, and which folders must not belong to another account or be open to a group; bring `templates.md`, `settings.md`, `content.md`, `status.md` up to date; verify that tests build each example and that `tools/check.sh docs` runs the commands. Owns `docs/site/` and the tests for it
 - [x] 5.2 Move the questions in `docs/threats.md` into a table with the tests that now exist, each with the state that its test shows; verify that each named test exists. Owns `docs/threats.md`
 - [x] 5.3 Measure as decision 9 says, with the finished program of this change and of the release before it; verify that a site without extensions takes no more than 5 % more of the processor's time. Write the numbers, also for a call, a page with functions and a source with 1,000 pages. Owns `docs/measurements.md`
-- [ ] 5.4 Bring `README.md` and `docs/roadmap.md` to the state reached; verify each statement against a scenario. Needs 5.1 to 5.3
+- [x] 5.4 Bring `README.md` and `docs/roadmap.md` to the state reached; verify each statement against a scenario. Needs 5.1 to 5.3
 
 ## Workflow follow-up
 

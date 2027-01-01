@@ -4,7 +4,7 @@ weight: 13
 ---
 # What works and what does not yet
 
-Version 0.1.2 repairs a security fault in version 0.1.1. The [extensions](#extensions) below need a newer build.
+Version 0.2.0 adds [experimental extensions](#extensions). See [what changed for existing sites](#changed-since-version-012).
 
 > [!WARNING]
 > Bloodbinder is written in [Blood](https://github.com/anomalyco/blood), a language in early pre-alpha. Blood promises no compatibility before its
@@ -23,12 +23,21 @@ Version 0.1.2 repairs a security fault in version 0.1.1. The [extensions](#exten
 
 ## Extensions
 
-**No release includes extensions yet.** To try them, [build Bloodbinder from the source](quick-start.md#from-the-source) on `main`.
-The interfaces are experimental and may change.
+Version 0.2.0 includes these features. Their interfaces are experimental and may change.
 
 - [Give pictures captions](elements.md) or change how links, headings and quotes look. Check any files you already have in `templates/markdown/`.
 - [Add a filter in Lua](functions.md) or draw a chart from a code block.
 - [Make pages with a program](content-sources.md). Read the program before you agree to run it. Bloodbinder does not limit what it can do.
+
+## Changed since version 0.1.2
+
+- **A template in `templates/markdown/` can now change your pages.** Check any `image.html`, `link.html`, `heading.html` or `quote.html` already there. An unknown name in that folder gives a warning, which fails a build with `--strict`.
+- **An image with a footnote reference keeps its `<p>`.** Attributes on the line below go on the paragraph or list item that holds the image and reference. The footnote's link back stays in the same paragraph as the note text.
+- **The build keeps `.bloodbinder/` out of Git.** It writes a `.gitignore` inside the folder if it can and leaves an existing one alone. If you already committed the folder, run `git rm -r --cached .bloodbinder`. This keeps your local files.
+- **Two first builds can meet when they create `.bloodbinder/`.** The second build checks the new folder again. It can go on or report that the other build is running.
+- **Messages escape signs that GitHub Actions could read as commands.** This can change the spelling of a name in a build log.
+
+The [output folder rules from 0.1.2](#changed-since-version-011) still apply. Bloodbinder checks them before it starts a content source.
 
 ## Changed since version 0.1.1
 

@@ -114,7 +114,7 @@ The load was 19 at the beginning and 7 at the end. The numbers are processor tim
 
 ## Extensions, 1 January 2027
 
-The comparison for [decision 9](../openspec/changes/extensions/design.md#9-speed) used the release tag `v0.1.2` (`c3f5c32`) and main (`5bfd00d`).
+The comparison for [decision 9](../openspec/changes/archive/2027-01-01-extensions/design.md#9-speed) used the release tag `v0.1.2` (`c3f5c32`) and main (`5bfd00d`).
 The release pin was Blood 0.0.29 and the pin on main was 0.0.30. A third build used the release source with Blood 0.0.30 and its packages.
 All three used `BLOOD_CPU=generic blood build --release --target x86_64-unknown-linux-musl`.
 

@@ -3,7 +3,7 @@
 #   1. Each example in schemas/ is allowed or not allowed by its schema, as the name of its folder says (schemas/README.md).
 #   2. Each schema still keeps what the last release promised. That release is the highest tag vX.Y.Z of the repository in FOLDER. Where that tag is the
 #      present commit, the one before counts too.
-# The rules are in openspec/changes/extensions/design.md, decision 4. They differ by direction: an extension relies on everything that it gets,
+# The rules are in openspec/changes/archive/2027-01-01-extensions/design.md, decision 4. They differ by direction: an extension relies on everything that it gets,
 # so there only new fields and fields that are always there now may differ. What an extension gives may become wider. For that this tool looks for a
 # proof that each message which was valid still is. Where it finds none it fails, also when a person can see that the change is harmless. A wider
 # pattern can be written as anyOf with the old pattern and the new one.
