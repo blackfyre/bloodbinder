@@ -4,7 +4,7 @@ weight: 13
 ---
 # What works and what does not yet
 
-Version 0.2.0 adds [experimental extensions](#extensions). See [what changed for existing sites](#changed-since-version-012).
+Version 0.3.0 adds [shortcodes and table templates](#shortcodes-and-table-templates). See [what changed for existing sites](#changed-since-version-020).
 
 > [!WARNING]
 > Bloodbinder is written in [Blood](https://github.com/anomalyco/blood), a language in early pre-alpha. Blood promises no compatibility before its
@@ -23,7 +23,7 @@ Version 0.2.0 adds [experimental extensions](#extensions). See [what changed for
 
 ## Extensions
 
-Version 0.2.0 includes these features. Their interfaces are experimental and may change.
+These features appeared in version 0.2.0. Extension interfaces remain experimental and may change.
 
 - [Give pictures captions](elements.md) or change how links, headings and quotes look. Check any files you already have in `templates/markdown/`.
 - [Add a filter in Lua](functions.md) or draw a chart from a code block.
@@ -31,12 +31,16 @@ Version 0.2.0 includes these features. Their interfaces are experimental and may
 
 ## Shortcodes and table templates
 
-[Builds from source](https://github.com/blackfyre/bloodbinder#build) after version 0.2.0 can use [shortcodes](shortcodes.md) and [a template for tables](elements.md#a-table-with-a-caption).
+Version 0.3.0 can use [shortcodes](shortcodes.md) and [a template for tables](elements.md#a-table-with-a-caption).
 The site supplies every shortcode template. Feeds are still planned for [phase 3](#what-does-not-work-yet).
 
-At the start of a top-level paragraph, unescaped `:::` now begins or ends a shortcode marker. Write `\:::` for literal colons.
-Check any `templates/markdown/table.html` you already have. Bloodbinder now uses it for every Markdown table.
-The [migration table](shortcodes.md#move-calls-from-hugo) shows how to move Hugo calls.
+## Changed since version 0.2.0
+
+- **A top-level paragraph starting with unescaped `:::` reserves that prefix for a shortcode marker.** Write `\:::` for literal colons.
+- **Hugo notation in prose gives an error.** Put literal examples in code. The [migration table](shortcodes.md#move-calls-from-hugo) shows how to move calls.
+- **An existing `templates/markdown/table.html` now renders every Markdown table.** Move a helper from that path and update its includes.
+- **Pages can call templates in `templates/shortcodes/`.** Review which files belong there and move private helpers elsewhere.
+- **Local template faults can stop a build before programs start.** This includes syntax errors in selected shortcode or table templates and their literal dependencies.
 
 ## Changed since version 0.1.2
 

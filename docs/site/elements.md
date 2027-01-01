@@ -6,7 +6,7 @@ weight: 10
 
 You can give each picture a caption without changing the rest of the page.
 Version 0.2.0 includes [templates for pictures, links, headings and quotes](status.md#extensions).
-For tables, use a [build from source after version 0.2.0](status.md#shortcodes-and-table-templates).
+For tables, use [version 0.3.0](status.md#shortcodes-and-table-templates) or later.
 You need no settings or program of your own.
 
 ## A picture with a caption

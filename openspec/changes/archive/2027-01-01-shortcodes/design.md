@@ -2,8 +2,8 @@
 
 ## Context
 
-The [roadmap](../../../docs/roadmap.md) puts this work between the first extensions and Blog.
-The [extensions design](../archive/2027-01-01-extensions/design.md) already gives us site templates, checked Markdown elements, page parts and Lua filters.
+The [roadmap](../../../../docs/roadmap.md) puts this work between the first extensions and Blog.
+The [extensions design](../2027-01-01-extensions/design.md) already gives us site templates, checked Markdown elements, page parts and Lua filters.
 A shortcode lets a page choose one of the blocks the site offers. A table template applies automatically.
 
 ## Goals / Non-Goals
@@ -71,7 +71,7 @@ A marker after prose in the same paragraph stays text. No call can open inside a
 
 The body always goes through normal Markdown. The template gets only the checked result.
 This avoids a second parser for nested closing markers and keeps one set of page identifiers and footnotes.
-It narrows the options in the [inventory](../../../docs/hugo-inventory.md) to one body interpretation.
+It narrows the options in the [inventory](../../../../docs/hugo-inventory.md) to one body interpretation.
 A template that hides a heading can break navigation. Site authors must preserve the body when relying on its anchors.
 
 ### Recognition and rendering

@@ -9,7 +9,8 @@ gets its own OpenSpec change when it begins.
 | | |
 |---|---|
 | Done | Phase 1 with version 0.1.0: a program that makes a site from a folder of Markdown, a container image as a file, and the [documentation](https://blackfyre.github.io/bloodbinder/) on the web. Versions 0.1.1 and 0.1.2 correct faults and add nothing of a later phase. [What works and what does not yet](site/status.md) has the details |
-| In progress | Phase 2, [extensions](#2-extensions). Version 0.2.0 has experimental Lua filters, content sources and templates for images, links, headings and quotes. Builds from source add site-defined shortcodes and a template for tables |
+| Done | Phase 2, [extensions](#2-extensions), with version 0.3.0. Extensions remain experimental |
+| Next | Phase 3, [Blog](#3-blog) |
 | Not yet there | Points 2 and 3 of the [condition for announcing the project](#when-people-can-try-it): a trial of the image on macOS and Windows, and a person new to the project who follows the quick start without help. The maintainer decided to announce the project with both open |
 | Automatic | The workflow `check` for every pull request and for main. The workflow `blood-newest` for a daily trial of Blood releases. Its first run, started by hand on 31 December 2026, passed with Blood 0.0.28 |
 
@@ -66,7 +67,7 @@ places. Phase 6 can move forward if people ask for a preview server first.
 
 - **Result:** a site adds a template function in Lua and a content source in another language, and both work with the released program.
   A template file changes how one Markdown element looks. An example of each is in the documentation.
-- **State:** the first part is in version 0.2.0. Builds from source support [site-defined shortcodes](site/shortcodes.md) and [a template for tables](site/elements.md#a-table-with-a-caption).
+- **State:** done. Version 0.2.0 added the first part. Version 0.3.0 adds [site-defined shortcodes](site/shortcodes.md) and [a template for tables](site/elements.md#a-table-with-a-caption).
 - **Contains, in this order:**
   1. the interface and its schemas, the agreement of the person who builds, functions in Lua, content sources as programs, and templates for images,
      links, headings and quotes
@@ -82,7 +83,7 @@ places. Phase 6 can move forward if people ask for a preview server first.
 - **Depends on:** phase 1, because the interface publishes its data model
 - **Main risk:** an interface that is fixed too early. It stays marked as experimental until phase 4 uses it for a real task
 - **Size:** medium
-- **Change:** [`extensions`](../openspec/changes/archive/2027-01-01-extensions/proposal.md) for the first part. Its [design](../openspec/changes/archive/2027-01-01-extensions/design.md) has the decisions and their reasons. The second part has its own OpenSpec change, [`shortcodes`](../openspec/changes/shortcodes/proposal.md).
+- **OpenSpec changes:** [`extensions`](../openspec/changes/archive/2027-01-01-extensions/proposal.md) and [`shortcodes`](../openspec/changes/archive/2027-01-01-shortcodes/proposal.md) are archived. Their designs record the decisions and reasons.
 
 Extensions were not in the first release for the same reason: the shape of pages and code blocks should have survived one real site first.
 Grammar files and templates already load without a rebuild in phase 1.

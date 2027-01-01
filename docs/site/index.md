@@ -13,9 +13,8 @@ templates, and can add both later. The [quick start](quick-start.md) takes you f
 > This is an early release. Bloodbinder is written in [Blood](https://github.com/anomalyco/blood), a language in early pre-alpha, so expect faults
 > and keep a copy of your files.
 
-Version 0.2.0 adds [experimental extensions](status.md#extensions). You can add a Lua filter, get pages from a program or change how a Markdown element looks.
-
-Builds from source after 0.2.0 can also use [shortcodes](shortcodes.md) and [a template for tables](elements.md#a-table-with-a-caption).
+Version 0.3.0 adds [shortcodes](shortcodes.md) and [a template for tables](elements.md#a-table-with-a-caption).
+With [experimental extensions](status.md#extensions), you can add a Lua filter, get pages from a program or change how a Markdown element looks.
 Tags, feeds, several languages in one site and smaller copies of pictures are planned.
 A preview that follows your changes comes later.
 It runs on Linux with an x86-64 processor only. [What works and what does not](status.md) has the whole list.

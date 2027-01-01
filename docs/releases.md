@@ -81,7 +81,7 @@ the first command adds it. The others set names that the steps use:
 ```sh
 gh auth refresh -h github.com -s workflow
 export GH_REPO=blackfyre/bloodbinder
-version=0.2.0
+version=0.3.0
 ```
 
 ### Only before the first release: done
