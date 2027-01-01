@@ -127,6 +127,26 @@ test "an image that stands alone has no paragraph" {
     for body in ["![b](c) d\n", "[![b](c)](d)\n", "![b](c)\n![b](c)\n", "![b[^1]](c)\n\n[^1]: n\n", "<b>![b](c)</b>\n", "*![b](c)*\n", "![b](javascript:c)\n", "![b](c){.x y}\n", "a[^1]\n\n[^1]: [x] ![b](c)\n"] { assert page(body).starts_with("<p>") }
 }
 
+test "an image with a footnote reference has a paragraph" {
+    let note = "\n\n[^1]: n\n"
+    // Also with a reference earlier on the page.
+    for before in ["", "a[^1]\n\n"] {
+        for line in ["![b](c)[^1]", "![b[^1]](c)", "![b[^1]](c) d", "[^1]![b](c)", "![b](c)[^1][^1]", "![b](c) [^1] [^1]", "![b[^1]](c)[^1]", "![b](c){.x}[^1]", "![b[^1]](c){.x}", "[^1]![b](c){.x}", "![b](c) d[^1]"] {
+            let html = page("$before$line$note")
+            assert html.contains("<p><img src=\"c\" alt=\"b\"") || html.contains("</sup><img src=\"c\" alt=\"b\"")
+            assert html.count("<p>") == html.count("</p>") && html.count("<p>") == if before.is_empty() { 2 } else { 3 }
+        }
+        for line in ["![b](c)", "![b](c){.x}"] { assert page("$before$line$note").contains(if before.is_empty() { "<img src=\"c\"" } else { "</p>\n<img src=\"c\"" }) && !page("$before$line$note").contains("<p><img") }
+    }
+    // Attributes on the line below belong to what holds the image and the reference.
+    assert page("![b](c)[^1]\n{.x}$note").starts_with("<p class=\"x\"><img src=\"c\" alt=\"b\"><sup")
+    assert page("- ![b](c)[^1]\n  {.x}$note").starts_with("<ul>\n<li class=\"x\"><img src=\"c\" alt=\"b\"><sup")
+    assert page("- a\n\n  ![b](c)[^1]$note").contains("<p>a</p>\n<p><img src=\"c\" alt=\"b\"><sup")
+    // In a note, where a reference can lead to another note, and in a table, which has no paragraphs.
+    assert page("a[^2]\n\n[^2]: ![b](c)[^1]$note").contains("<li id=\"fn:1\">\n<p><img src=\"c\" alt=\"b\"><sup")
+    assert page("|![b](c)[^1]|\n|-|$note").contains("<th><img src=\"c\" alt=\"b\"><sup")
+}
+
 /// A picture of 600 times 300 pixels, for a browser under any name.
 priv const PICTURE: str = "GIF89aX\u{2},\u{1}"
 
