@@ -6,7 +6,8 @@
 /// 1. `copy` makes the private copy, reads the description in it and lets `programs.find` look for the program. Everything that follows looks at the copy and never again
 ///    at the folder in the site.
 /// 2. `permit` compares the copy with the record, or with what the command line allows, and gives an `Agreed`.
-/// 3. `programs.run` starts an `Agreed` and nothing else. It can be made only here, and only from a copy that was compared.
+/// 3. `programs.ready` takes an `Agreed` and nothing else, and `programs.run` starts only what `ready` gave. An `Agreed` can be made only here, and only from a copy that
+///    was compared.
 /// 4. `remove` takes the copy away after the program has ended. The compiler refuses code that can forget it.
 namespace agreement
 
@@ -66,7 +67,7 @@ pub struct Terms {
 /// How the person agreed: with `allow` at some time before, or on the command line for this one run.
 pub enum Permission { Record, Once, Fingerprint { hex: str } }
 
-/// A program that the person agreed to, in the private copy that was compared. `programs.run` takes this and nothing else, and only `permit` makes one.
+/// A program that the person agreed to, in the private copy that was compared. `programs.ready` takes this and nothing else, and only `permit` makes one.
 pub struct Agreed { priv command: programs.Command }
 
 @derive(std.Json)
@@ -275,9 +276,9 @@ priv fn is_open_at(fd: std.os.Fd, path: str) -> bool needs { std.sys.Fs } {
 pub fn terms(c: Copy) -> Terms {
     let (program, real) = ("", "")
     if c.command is .Some(command) && c.extension.description.work is .Source { run, .. } {
-        program = command.program()
+        program = command.program().to_owned()
         // The place of a program of the extension is its path there, which is not the place of the copy.
-        if !run[0].contains("/") || run[0].starts_with("/") { real = command.real_path() }
+        if !run[0].contains("/") || run[0].starts_with("/") { real = command.real_path().to_owned() }
     }
     Terms { name: c.extension.name.clone(), source: c.source.clone(), program, real_program: real, files: c.files.clone(), table: c.table.clone(), base_url: c.base_url.clone(), language: c.language.clone() }
 }
@@ -648,20 +649,4 @@ priv fn allow_command(folder: str, name: str) -> str {
     let is_plain = !folder.starts_with("-")
     for b in std.bytes.of_str(folder) { if !(std.text.is_ascii_alnum(b) || b == '/' || b == '.' || b == '_' || b == '-' || b == '~') { is_plain = false } }
     "bloodbinder allow $name --source ${if is_plain { folder.clone() } else { "'${folder.replace("'", "'\\''")}'" }}"
-}
-
-/// Stands in for `src/programs.blood` until that is there, with the signatures that were agreed on. Nothing calls it but the tests of this file, and it starts nothing.
-namespace programs
-
-pub struct Command { priv name: str, priv real: str, priv folder: str, priv run: Vec<str>, priv env: Vec<str> }
-
-pub fn Command.program(c: Command) -> str { c.name.clone() }
-pub fn Command.real_path(c: Command) -> str { c.real.clone() }
-
-pub fn find(e: extension.Extension, copy: str, _project: str) -> Command needs { std.sys.Fs, std.sys.Env } fails { extension.Failure } {
-    let .Source { run, env } = e.description.work else { fail extension.Failure { extension: e.name.clone(), category: .Start, text: "there is no program" } }
-    let name = run[0].clone()
-    if !name.contains("/") { for folder in (std.sys.Env.var("PATH") ?? "").split(":") { if std.sys.Fs.exists(std.path.join(folder, name)) ?? false { name = std.path.join(folder, name); break } } }
-    let real = std.sys.Fs.resolve(std.path.join(copy, name)) catch { std.sys.IoError { .. } => fail extension.Failure { extension: e.name.clone(), category: .Start, text: "the program was not found" } }
-    Command { name, real, folder: copy.clone(), run: run.clone(), env: env.clone() }
 }

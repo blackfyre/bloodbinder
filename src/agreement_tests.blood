@@ -15,6 +15,11 @@ priv fn set_rights(path: str, mode: u32) needs { std.sys.Fs } fails { std.sys.Io
     std.sys.set_file_mode(fd, mode)?
 }
 
+priv fn put_program(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    put(path, text)?
+    set_rights(path, 493)?
+}
+
 /// A site with the extension `books` in `$root/site`, a program `python3` in `$root/bin` and the empty home folder `$root/home`.
 priv fn make_site(root: str) needs { std.sys.Fs, std.sys.Env.TestControl } fails { std.sys.IoError } {
     put("$root/site/index.md", "# H")?
@@ -23,7 +28,7 @@ priv fn make_site(root: str) needs { std.sys.Fs, std.sys.Env.TestControl } fails
     put("$root/site/extensions/books/books.py", "print(1)")?
     put("$root/site/extensions/books/data/books.json", "[]")?
     put("$root/site/extensions/books/data/more/x.json", "[]")?
-    put("$root/bin/python3", "")?
+    put_program("$root/bin/python3", "")?
     std.sys.Fs.make_dir_all("$root/home")?
     std.sys.Env.TestControl.set("HOME", "$root/home")
     std.sys.Env.TestControl.set("PATH", "$root/bin")
@@ -98,8 +103,8 @@ priv fn change(root: str, what: str) -> str needs { std.sys.Fs, std.sys.Env.Test
         "base_url" => put(settings, TABLE.replace("example.org", "example.com"))?,
         "language" => put(settings, TABLE.replace("'hu'", "'en'"))?,
         "place of the site" => { std.sys.Fs.rename("$root/site", "$root/moved")?; return "$root/moved" },
-        "place of the program" => { put("$root/tools/python3", "")?; std.sys.Env.TestControl.set("PATH", "$root/tools") },
-        "target of the program" => { put("$root/tools/python4", "")?; std.sys.Fs.remove("$root/bin/python3")?; std.sys.Fs.symlink("$root/tools/python4", "$root/bin/python3")? },
+        "place of the program" => { put_program("$root/tools/python3", "")?; std.sys.Env.TestControl.set("PATH", "$root/tools") },
+        "target of the program" => { put_program("$root/tools/python4", "")?; std.sys.Fs.remove("$root/bin/python3")?; std.sys.Fs.symlink("$root/tools/python4", "$root/bin/python3")? },
         other => std.test.fail_msg("no change is called $other"),
     }
     "$root/site"
@@ -501,4 +506,30 @@ test "values and names that differ are written differently, and in ASCII" {
 test "the command in a message can be typed as it stands" {
     assert allow_command(".", "books") == "bloodbinder allow books" && allow_command("my site", "books") == "bloodbinder allow books --source 'my site'"
     assert allow_command("it's; rm", "b") == "bloodbinder allow b --source 'it'\\''s; rm'"
+}
+
+test "the program that runs is the one in the copy that was agreed to" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.sys.SystemProcess, std.sys.Signals.Live, std.sys.Clock.Live } {
+        let dir = std.r#test.TempDir.with_prefix("agreement")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        let site = "$root/site/extensions/books"
+        std.sys.Env.TestControl.set("BOOKS_TOKEN", "a-long-token")
+        put("$site/extension.toml", BOOKS.replace("['python3', 'books.py']", "['./books.sh']"))?
+        put_program("$site/books.sh", "#!/bin/sh\necho agreed\npwd\n")?
+        let c = copy_at("$root/site")?
+        defer { let _ = remove(move c) }
+        keep(c, terms(c))?
+        let r = programs.ready(permit(c, .Record)?)?
+        put_program("$site/books.sh", "#!/bin/sh\necho other\n")?
+        let lines: Vec<str> = []
+        let w = programs.Watch.open()?
+        let ended: Option<programs.Finished> = try programs.run(r, "", programs.Limits { }, w, { l => lines.push(std.text.from_utf8_lossy(l.bytes)); programs.Next.More })
+        (move w).close()?
+        assert ended is .Some(_) && lines.len() == 2 && lines[0] == "agreed" && lines[1] == std.sys.Fs.resolve(c.path)?
+        let .Some(command) = c.command else { assert false; return }
+        assert command.extension() == "books" && command.folder() == lines[1] && command.program() == "./books.sh" && terms(c).program == "./books.sh" && terms(c).real_program == ""
+        expect("the next build", build("$root/site", .Record), "changed: books.sh")
+    }
 }

@@ -1,0 +1,509 @@
+/// The programs of extensions: how one is found, started, read and ended. Nothing else starts a process. A program is not fenced in, see the design of extensions.
+///
+/// The way to a program has one direction, and the types hold it. `find` gives a `Command` for the private copy of a folder. Only the namespace `agreement` can make
+/// an `Agreed` of it, `ready` takes nothing else, and `run` takes only what `ready` gave and a `Watch` that is open.
+namespace programs
+
+/// What would run: the command line of an extension in the private copy of its folder. Everything in it comes from the description that was read from that copy.
+pub struct Command {
+    priv extension: str,
+    priv folder: str,
+    /// As messages and records write it: the path at which the program was found, or its path in the extension.
+    priv program: str,
+    priv real: str,
+    priv is_own: bool,
+    priv args: Vec<str>,
+    /// `PATH` for the program, without the folders that do not count.
+    priv path: str,
+    priv variables: Vec<str>,
+}
+
+pub fn Command.extension(c: Command) -> view str { c.extension }
+
+/// The folder in which it runs.
+pub fn Command.folder(c: Command) -> view str { c.folder }
+
+/// Where the program was found, or the path in the extension as its description has it, when it is a file of the extension.
+pub fn Command.program(c: Command) -> view str { c.program }
+
+/// The same without links.
+pub fn Command.real_path(c: Command) -> view str { c.real }
+
+/// The names of the variables that the program gets, without `PATH`.
+pub fn Command.variables(c: Command) -> [str] { c.variables.view_of() }
+
+/// Looks for the program of `e`, a content source. `copy` is the private copy of its folder, from which its description was read, and `project` is the project folder.
+/// Nothing of the project is taken for a tool, and no part of the command may be a path that leads there.
+pub fn find(e: extension.Extension, copy: str, project: str) -> Command needs { std.sys.Fs, std.sys.Env } fails { extension.Failure } {
+    let .Source { run, env } = e.description.work else { fail of_run(e, .Settings, "it has no program") }
+    let real_project = std.sys.Fs.resolve(project) catch { std.sys.IoError { kind, .. } => fail failure(e.name, .Start, "the project folder ${brief(project)} cannot be read: ${kind.message()}") }
+    let real_copy = std.sys.Fs.resolve(copy) catch { std.sys.IoError { kind, .. } => fail failure(e.name, .Start, "the private copy of its folder cannot be read: ${kind.message()}") }
+    if is_inside(real_copy, real_project) { fail failure(e.name, .Start, "the private copy of its folder is ${brief(real_copy)}, in the project folder ${brief(real_project)}; expected a folder outside") }
+    for i in 1..run.len() {
+        // The program runs in the copy, so a relative part begins there.
+        if is_inside(real_or_written(if run[i].starts_with("/") { run[i].clone() } else { "$real_copy/${run[i]}" }), real_project) {
+            fail of_run(e, .Settings, "`run` names ${quoted(run[i])}, which is in the project folder ${brief(real_project)}. The agreement would not notice a change to it; expected the file in the folder of the extension, and its path from there")
+        }
+    }
+    let c = Command { extension: e.name.clone(), folder: real_copy.clone(), program: run[0].clone(), real: run[0].clone(), is_own: run[0].contains("/") && !run[0].starts_with("/"), args: run[1..].to_vec(), path: "", variables: env.clone() }
+    let value: Option<std.bytes.Bytes> = std.sys.Env.var_bytes("PATH")
+    let folders: Vec<str> = []
+    if value is .Some(bytes) { folders = folders_outside(bytes.view_of(), real_project) }
+    c.path = std.text.join(folders, ":")
+    if c.is_own {
+        let at = "$real_copy/${run[0]}"
+        let real = std.sys.Fs.resolve(at) catch { std.sys.IoError { kind, .. } => fail of_run(e, .Start, "the program ${quoted(run[0])} of the extension cannot be read: ${kind.message()}") }
+        if !is_inside(real, real_copy) { fail of_run(e, .Settings, "`run` begins with ${quoted(run[0])}, which leads out of the folder of the extension; expected a file in it") }
+        if !is_program(at) { fail of_run(e, .Start, "${quoted(run[0])} cannot be executed; expected a file with the right to execute it, or the name of an interpreter before it, such as `run = [\"python3\", \"books.py\"]`") }
+        return c
+    }
+    if run[0].starts_with("/") {
+        c.real = real_or_written(run[0])
+        if is_inside(c.real, real_project) { fail of_run(e, .Settings, "`run` begins with ${quoted(run[0])}, which is ${brief(c.real)} in the project folder; expected a program outside, or a file in the folder of the extension by its path from there") }
+        if !is_program(run[0]) { fail of_run(e, .Start, "there is no program ${quoted(run[0])}; expected a file that can be executed") }
+        return c
+    }
+    for folder in folders {
+        let at = if folder.ends_with("/") { "$folder${run[0]}" } else { "$folder/${run[0]}" }
+        if !is_program(at) { continue }
+        c.program = at.clone()
+        c.real = real_or_written(at)
+        if is_inside(c.real, real_project) { fail of_run(e, .Start, "the program ${quoted(run[0])} was found at ${brief(at)}, which is a link to ${brief(c.real)} in the project folder; expected a program outside of it") }
+        return c
+    }
+    fail of_run(e, .Start, "the program ${quoted(run[0])} was not found in the folders of `PATH`, where relative folders and those of the project do not count; expected an installed program, or the path of a file of the extension, such as `./${brief(run[0])}`")
+}
+
+/// The folders of `PATH` that count: absolute, there, and with a real path outside the project. An empty part stands for the present folder and does not count.
+priv fn folders_outside(path: [u8], project: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    while from <= path.len() {
+        let to = std.bytes.find_byte(path, from, path.len(), ':')
+        let folder = std.text.from_utf8_slice(path[from..to]) ?? ""
+        from = to + 1
+        if !folder.starts_with("/") { continue }
+        let real = std.sys.Fs.resolve(folder) ?? ""
+        if real.is_empty() || !(std.sys.Fs.exists(real) ?? false) || is_inside(real, project) { continue }
+        out.push(folder)
+    }
+    out
+}
+
+/// The real path. When the system cannot tell it, such as for a path below a file, it is the written one without `.` and `..`.
+priv fn real_or_written(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.resolve(path) ?? std.path.normalize(path) }
+
+priv fn is_inside(path: str, folder: str) -> bool { path == folder || folder == "/" || path.starts_with("$folder/") }
+
+/// Whether an ordinary file is there, also behind links, that somebody may execute. Whether this account may shows when it starts.
+priv fn is_program(path: str) -> bool needs { std.sys.Fs } {
+    let s = std.sys.Fs.stat(std.sys.Fs.resolve(path) ?? path) catch { std.sys.IoError { .. } => return false }
+    s.kind is .File && (s.mode & 73) != 0
+}
+
+/// A program with everything that it gets. Its values are secret, so nothing shows this type.
+pub struct Ready { priv command: Command, priv environment: Vec<str>, priv secrets: Secrets }
+
+/// Reads the granted variables. To call it for each extension before the first `run` means that none has started when a variable is missing.
+pub fn ready(a: agreement.Agreed) -> Ready needs { std.sys.Env } fails { extension.Failure } {
+    let c = a.command.clone()
+    let environment: Vec<str> = ["PATH=${c.path}"]
+    let values: Vec<(str, str)> = []
+    for name in c.variables {
+        let value: Option<std.bytes.Bytes> = std.sys.Env.var_bytes(name)
+        let .Some(bytes) = value else { fail failure(c.extension, .Start, "the variable ${brief(name)} is granted to it and is not set; expected a value in the environment") }
+        let text = bytes.to_str() catch { std.Malformed { .. } => fail failure(c.extension, .Start, "the value of the variable ${brief(name)} is not UTF-8; expected text in UTF-8") }
+        environment.push("$name=$text")
+        values.push((name.clone(), text))
+    }
+    Ready { command: c, environment, secrets: secrets_of(values) }
+}
+
+/// What may not be in an answer, and is replaced in messages.
+pub fn Ready.secrets(r: Ready) -> view Secrets { r.secrets }
+
+/// The sentences for warnings, one for each variable whose value is too short to be looked for.
+pub fn Ready.warnings(r: Ready) -> Vec<str> {
+    ["extension ${brief(r.command.extension)}: the value of ${brief(name)} has under $MIN_SECRET characters, so it is not looked for in pages and messages" for name in r.secrets.short]
+}
+
+/// How long and how much. The values are those of the specification; only tests use others.
+pub struct Limits {
+    /// For each whole line.
+    pub line_ns: u64 = 60_000_000_000,
+    /// Until the program is done.
+    pub total_ns: u64 = 600_000_000_000,
+    /// From then until its end.
+    pub end_ns: u64 = 5_000_000_000,
+    pub line_bytes: u64 = 8_388_608,
+    pub all_bytes: u64 = 268_435_456,
+}
+
+/// A line that the program wrote, without the line break. The first has the number 1.
+pub struct Line { pub number: u64, pub bytes: Vec<u8> }
+
+/// What follows after a line. Lines after `Done` are still handed over, because only the reader knows what they mean.
+pub enum Next { More, Done, Stop { failure: extension.Failure } }
+
+/// A program that ended with the code 0. `is_done` is whether a line was taken with `Next.Done`. `output` is the end of its error output, for the failure that the reader makes when it was not.
+pub struct Finished { pub is_done: bool, pub output: Vec<str> }
+
+/// A person or the system ended the command while a program ran. The program has ended.
+pub struct Interrupted { priv signal: std.sys.Signal }
+
+/// Ends this command in the way of the signal, so that a shell sees why. The watch has to be closed. It returns only when the signal had no effect, with the code for the exit.
+pub fn Interrupted.end_command(i: Interrupted) -> u8 needs { std.sys.Process } {
+    let _ = try std.sys.Process.kill(std.sys.Process.pid().to_u64(), i.signal.number())
+    (128 + i.signal.number()).to_u8()
+}
+
+/// SIGINT, SIGTERM and SIGHUP no longer end this command while a watch is open. Without one, a signal would leave a program running, which has a session of its own.
+pub linear struct Watch { priv signals: std.sys.SignalWatcher }
+
+pub struct NotWatched { pub why: str }
+
+/// Opens the watch. It has to be there before the first parallel work of a build: a thread that is already there takes a signal in the old way, which ends the command at once.
+/// So it fails when there is such a thread. A signal that is ignored, as with `nohup`, stays so.
+pub fn Watch.open() -> Watch needs { std.sys.Signals, std.sys.Fs } fails { NotWatched } {
+    let status = std.text.from_utf8_lossy(std.sys.Fs.read("/proc/self/status") ?? [])
+    let threads = field_of(status, "Threads")
+    if threads != "" && threads != "1" { fail NotWatched { why: "$threads threads run already, so a signal could leave a program running; expected to watch before parallel work" } }
+    let ignored = ignored_signals(field_of(status, "SigIgn"))
+    // The system then forgets a program that ends, and nobody learns how it ended or which group was its own. Only Linux tells it here, where this is the signal 17.
+    if is_ignored(ignored, 17) { fail NotWatched { why: "the signal SIGCHLD is ignored, so the end of a program cannot be seen; expected a start of this command that does not ignore it" } }
+    let wanted = not_ignored(ignored)
+    Watch { signals: std.sys.Signals.open(wanted) catch { std.sys.IoError { kind, .. } => fail NotWatched { why: "signals cannot be watched: ${kind.message()}" } } }
+}
+
+/// The value of a line such as `Threads:	1`, or nothing. A system without that file has none.
+priv fn field_of(status: str, name: str) -> str {
+    for l in status.lines() { if l.starts_with("$name:") { return l[name.len() + 1..].trim().clone() } }
+    ""
+}
+
+/// The bits of a hexadecimal number. Bit 0 is the signal 1.
+priv fn ignored_signals(text: str) -> u64 {
+    let bits: u64 = 0
+    for c in std.bytes.of_str(text) { bits = (bits << 4) | (if c >= 'a' { c - 'a' + 10 } else { c - '0' }).to_u64() }
+    bits
+}
+
+priv fn is_ignored(bits: u64, signal: i32) -> bool { bits & (1u64 << (signal - 1).to_u64()) != 0 }
+
+/// Which signals to watch.
+priv fn not_ignored(bits: u64) -> Vec<std.sys.Signal> {
+    let all: [std.sys.Signal; 3] = [.Int, .Term, .Hup]
+    [s for s in all if !is_ignored(bits, s.number())]
+}
+
+/// The signal that arrived, if one did. Work between two programs can ask as well.
+pub fn Watch.check(w: Watch) needs { std.sys.Signals } fails { Interrupted } {
+    if w.came() is .Some(signal) { fail Interrupted { signal } }
+}
+
+priv fn Watch.came(w: Watch) -> Option<std.sys.Signal> needs { std.sys.Signals } { std.sys.Signals.try_recv(w.signals) ?? .None }
+
+/// Closes the watch, before the site is written. From then on a signal ends the command as before. One that arrived since the last look is not lost.
+/// Between the look in here and the end of the watch is a moment in which Blood drops a signal. The command then goes on, and a second one ends it.
+pub fn Watch.close(move w: Watch) needs { std.sys.Signals } fails { Interrupted } {
+    let came = w.came()
+    let Watch { signals } = move w
+    let _ = try std.sys.Signals.close(move signals)
+    if came is .Some(signal) { fail Interrupted { signal } }
+}
+
+/// How long a turn waits when nothing moves. While it waits for one output, Blood keeps what arrives at the other in memory, so a long wait would need much of it.
+priv const WAIT_NS: u64 = 5_000_000
+/// What a pipe of Linux can hold at most for a normal account. After the end of a program, only so much is still read.
+priv const PIPE: u64 = 1_048_576
+
+/// Starts the program, writes `request` as one line, hands each line of its answers to `take`, and ends it. When this returns, the program and every process of its
+/// group and its session have ended, so that the copy can be removed. When one of them cannot be ended, such as a program that became another account, this is the failure.
+pub fn run(r: Ready, request: str, limits: Limits, w: Watch, take: Line -> Next) -> Finished needs { std.sys.Process, std.sys.Signals, std.sys.Fs, std.sys.Clock } fails { extension.Failure, Interrupted } {
+    w.check()?
+    let c = r.command
+    let start = if c.is_own { "${c.folder}/${c.program}" } else { c.program.clone() }
+    let cmd = std.sys.command(start)
+    cmd.args = c.args.clone()
+    cmd.cwd = c.folder.clone()
+    cmd.env = .Some(r.environment.clone())
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { detached: true, ..std.sys.SpawnOptions.piped() }) catch { std.sys.IoError { kind, .. } =>
+        fail failure(c.extension, .Start, "the program ${brief(c.program)} cannot be started: ${kind.message()}; expected a program for this system whose interpreter is there") }
+    let pid = child.pid()
+    let talk = Talk { request: std.bytes.of_str("$request\n"), sent: 0, out: std.bytes.Bytes.new(), at: 0, seen: 0, out_ended: false, number: 0, total: 0, errors: error_end(r.secrets), errors_ended: false, is_done: false, since: std.perf.now_ns() }
+    let end = talk_with(mut child, mut talk, c.extension, limits, w, take)
+    // What it still has to say about its end. A program that goes on writing cannot hold this up.
+    let more = talk.errors.seen + PIPE
+    while talk.errors.seen < more && read_errors(mut child, mut talk, 0) { }
+    let is_gone = end_all(move child, pid)
+    // A process that was still writing, the program or a child, may have been in the middle of a secret.
+    let is_whole = end is .Exit(.Code { .. }) && talk.errors_ended
+    let output = talk.errors.lines(r.secrets, !is_whole)
+    let fault: Option<extension.Failure> = match move end {
+        .Signal(i) => { if is_gone { fail Interrupted { signal: i.signal } }; .Some(failure(c.extension, .Ended, "the command was interrupted")) },
+        .Fault(f) => .Some(f.clone()),
+        .Exit(.Code { code }) => if code == 0 { .None } else { .Some(failure(c.extension, .Ended, "it ended with the code $code; expected the code 0")) },
+        .Exit(.Signal { number }) => .Some(failure(c.extension, .Ended, "it was ended by the signal $number; expected that it ends by itself with the code 0")),
+        .Exit(.Unknown) => .Some(failure(c.extension, .Ended, "it ended, and the system does not say how; expected the code 0")),
+    }
+    if fault is .Some(f) {
+        // The reader has replaced them already. Here it costs nothing, and a place that was forgotten shows no secret.
+        let text = r.secrets.replaced(f.text)
+        fail extension.Failure { text: if is_gone { text } else { "$text; and $STAYS" }, output: if f.output.is_empty() { output } else { [r.secrets.replaced(l) for l in f.output] }, ..f.clone() }
+    }
+    if !is_gone { fail extension.Failure { output, ..failure(c.extension, .Ended, STAYS) } }
+    Finished { is_done: talk.is_done, output }
+}
+
+/// Where a conversation is. In `out`, the present line begins at `at`, and up to `seen` there is no line break.
+priv struct Talk {
+    priv request: Vec<u8>, priv sent: u64,
+    priv out: std.bytes.Bytes, priv at: u64, priv seen: u64, priv out_ended: bool, priv number: u64, priv total: u64,
+    priv errors: ErrorEnd, priv errors_ended: bool,
+    priv is_done: bool,
+    /// When the last whole line was taken, or the start.
+    priv since: u64,
+}
+
+priv enum End { Exit(std.sys.Exit), Fault(extension.Failure), Signal(Interrupted) }
+
+/// Goes in turns. Each of them writes and reads only what moves at once, so neither side can wait for the other.
+priv fn talk_with(mut child: std.sys.IoChild, mut t: Talk, name: str, limits: Limits, w: Watch, take: Line -> Next) -> End needs { std.sys.Process, std.sys.Signals } {
+    let begin = t.since
+    loop {
+        if w.came() is .Some(signal) { return .Signal(Interrupted { signal }) }
+        // Before the reading, so that after its end nothing of it is missed.
+        let exit: Option<std.sys.Exit> = child.try_wait() catch { std.sys.IoError { .. } => .Some(.Unknown) }
+        let before = t.total + t.errors.seen + t.sent
+        send(mut child, mut t)
+        let _ = read_answers(mut child, mut t, 0)
+        let _ = read_errors(mut child, mut t, 0)
+        if hand_over(mut t, name, limits, take) is .Some(f) { return .Fault(f.clone()) }
+        if exit is .Some(how) {
+            let most = t.total + PIPE
+            while t.total < most && read_answers(mut child, mut t, 0) { if hand_over(mut t, name, limits, take) is .Some(f) { return .Fault(f.clone()) } }
+            // A last line without a line break counts when the program ended well. Otherwise it may be a part of one.
+            if how is .Code { code: 0 } && t.at < t.out.len() {
+                t.out.push_byte('\n')
+                if hand_over(mut t, name, limits, take) is .Some(f) { return .Fault(f.clone()) }
+            }
+            return .Exit(how)
+        }
+        let now = std.perf.now_ns()
+        if t.is_done {
+            if now - t.since > limits.end_ns { return .Fault(failure(name, .Timeout, "it did not end within ${seconds(limits.end_ns)} after it said that it is done; expected that it ends with the code 0")) }
+        } else if now - t.since > limits.line_ns {
+            return .Fault(failure(name, .Timeout, "no whole line for ${seconds(limits.line_ns)}, after ${t.number} lines; expected a line at least every ${seconds(limits.line_ns)}"))
+        } else if now - begin > limits.total_ns {
+            return .Fault(failure(name, .Timeout, "it was not done after ${seconds(limits.total_ns)}, after ${t.number} lines; expected that it is done by then"))
+        }
+        if t.total + t.errors.seen + t.sent != before { continue }
+        if !t.out_ended { let _ = read_answers(mut child, mut t, WAIT_NS) }
+        else if !t.errors_ended { let _ = read_errors(mut child, mut t, WAIT_NS) }
+        else { let _ = try child.wait_within(WAIT_NS) }
+    }
+}
+
+priv fn seconds(ns: u64) -> str { let s = ns / 1_000_000_000; if s == 1 { "1 second" } else { "$s seconds" } }
+
+/// Writes what the pipe takes now, and closes the input behind the request. A program that closed its input wants no more, which is no error.
+priv fn send(mut child: std.sys.IoChild, mut t: Talk) needs { std.sys.Process } {
+    if t.sent == t.request.len() { return }
+    let n = child.write_some(t.request[t.sent..]) catch { std.sys.IoError { kind, .. } => if kind is .WouldBlock { 0 } else { t.request.len() - t.sent } }
+    t.sent += n
+    if t.sent == t.request.len() { child.close_stdin() }
+}
+
+/// Reads once. The result is whether something came.
+priv fn read_answers(mut child: std.sys.IoChild, mut t: Talk, wait_ns: u64) -> bool {
+    if t.out_ended { return false }
+    if t.at > 0 { t.out.consume(t.at); t.seen -= t.at; t.at = 0 }
+    let n = child.read_stdout_within(mut t.out, wait_ns) catch { std.sys.IoError { kind, .. } => { t.out_ended = !(kind is .TimedOut); return false } }
+    t.total += n
+    t.out_ended = n == 0
+    n > 0
+}
+
+priv fn read_errors(mut child: std.sys.IoChild, mut t: Talk, wait_ns: u64) -> bool {
+    if t.errors_ended { return false }
+    let chunk = std.bytes.Bytes.new()
+    let n = child.read_stderr_within(mut chunk, wait_ns) catch { std.sys.IoError { kind, .. } => { t.errors_ended = !(kind is .TimedOut); return false } }
+    t.errors.push(chunk.view_of())
+    t.errors_ended = n == 0
+    n > 0
+}
+
+/// Gives each whole line that is there to `take`, and looks at the limits of size.
+priv fn hand_over(mut t: Talk, name: str, limits: Limits, take: Line -> Next) -> Option<extension.Failure> {
+    if t.total > limits.all_bytes { return .Some(failure(name, .Limit, "its answers have more than ${limits.all_bytes} bytes together; expected at most so many")) }
+    loop {
+        let len = t.out.len()
+        let end = std.bytes.find_byte(t.out.view_of(), t.seen, len, '\n')
+        if end - t.at > limits.line_bytes { return .Some(failure(name, .Limit, "line ${t.number + 1} has more than ${limits.line_bytes} bytes; expected at most so many")) }
+        if end == len { t.seen = len; return .None }
+        t.number += 1
+        let line = Line { number: t.number, bytes: t.out.view_range(t.at, end).to_vec() }
+        t.at = end + 1
+        t.seen = t.at
+        match take(line) {
+            .More => if !t.is_done { t.since = std.perf.now_ns() },
+            .Done => if !t.is_done { t.is_done = true; t.since = std.perf.now_ns() },
+            .Stop { failure } => return .Some(failure.clone()),
+        }
+    }
+}
+
+priv const STAYS: str = "the program or a process that it started goes on and could not be ended; expected the end of all of them"
+
+/// Ends the program, its group and its session, and gives whether nothing of them runs. Blood's `abort` ends the group, but waits for the program without a limit. So the program
+/// is ended first, and one that does not end, because it became another account or hangs in the system, is left.
+priv fn end_all(move child: std.sys.IoChild, pid: u32) -> bool needs { std.sys.Process, std.sys.Fs, std.sys.Clock } {
+    let has_ended = has_exited(mut child)
+    // Behind its end the number could belong to another process.
+    if !has_ended { let _ = try std.sys.Process.kill(pid.to_u64(), 9) }
+    for _ in 0..TURNS {
+        if has_ended { break }
+        std.time.sleep(std.time.millis(5))
+        has_ended = has_exited(mut child)
+    }
+    if has_ended { (move child).abort() } else {
+        match (move child).detach() {
+            .Ok(_) => {},
+            .Err(e) => { let std.sys.IoDetachError { child: left, .. } = move e; (move left).abort() },
+        }
+    }
+    // The system ends the processes one after the other, and a shell or a program such as `timeout` puts others into groups of their own.
+    // A system without `/proc` cannot tell, and then this does not wait.
+    // One look reads one process after the other and can miss one that has just been started by one that has just ended. So three in a row have to find nothing.
+    let empty: u64 = 0
+    for _ in 0..(if has_ended { TURNS } else { 1 }) {
+        let left = processes_of("$pid")
+        if !left.is_empty() { empty = 0 } else if empty == 2 || !has_ended { return has_ended } else { empty += 1; continue }
+        for p in left { let _ = try std.sys.Process.kill(p, 9) }
+        std.time.sleep(std.time.millis(5))
+    }
+    false
+}
+
+/// Times 5 ms, which are 5 seconds.
+priv const TURNS: u64 = 1000
+
+priv fn has_exited(mut child: std.sys.IoChild) -> bool { (child.try_wait() catch { std.sys.IoError { .. } => return true }) is .Some(_) }
+
+/// The processes that run in the group or the session `number`.
+priv fn processes_of(number: str) -> Vec<u64> needs { std.sys.Fs } {
+    let out: Vec<u64> = []
+    for e in std.sys.Fs.list("/proc") ?? [] {
+        let pid = std.num.parse_u64(e.name) ?? 0
+        if pid == 0 { continue }
+        let data = std.sys.Fs.read("/proc/${e.name}/stat") catch { std.sys.IoError { .. } => continue }
+        // `PID (NAME) STATE PARENT GROUP SESSION ...`, and the name can hold anything, also brackets.
+        let text = std.text.from_utf8_lossy(data)
+        let fields: Vec<str> = [f.clone() for f in text[(std.text.rfind(text, ")") ?? 0)..].clone().split(" ")]
+        // Z and X have ended, and only their parent has not asked yet.
+        if fields.len() > 4 && (fields[3] == number || fields[4] == number) && fields[1] != "Z" && fields[1] != "X" { out.push(pid) }
+    }
+    out
+}
+
+/// The end of an error output. Only so much is kept that no secret can be cut in what is shown.
+priv struct ErrorEnd { priv kept: std.bytes.Bytes, priv seen: u64, priv margin: u64 }
+
+priv const KEPT: u64 = 65_536
+
+/// What is kept goes by the longest secret.
+priv fn error_end(secrets: Secrets) -> ErrorEnd { ErrorEnd { kept: std.bytes.Bytes.new(), seen: 0, margin: secrets.longest() } }
+
+pub fn ErrorEnd.push(mut e: ErrorEnd, data: [u8]) {
+    let most = KEPT + e.margin
+    e.seen += data.len()
+    // Otherwise a text would stand before one that did not follow it, and half a secret would not be known as one.
+    if data.len() > most { e.kept.consume(e.kept.len()) }
+    e.kept.push_bytes(if data.len() > most { data[data.len() - most..] } else { data })
+    if e.kept.len() > 2 * most { let n = e.kept.len() - most; e.kept.consume(n) }
+}
+
+/// The last lines as a message shows them. `is_cut` says that the program may have been in the middle of a word.
+pub fn ErrorEnd.lines(e: ErrorEnd, secrets: Secrets, is_cut: bool) -> Vec<str> {
+    let has_more = e.seen > e.kept.len()
+    // A secret that begins before the kept part ends within the margin, so behind it every one is found whole.
+    let text = secrets.shown(e.kept.view_of(), if has_more { e.margin } else { 0 }, is_cut)
+    let lines = text.lines()
+    while !lines.is_empty() && lines[lines.len() - 1].trim().is_empty() { let _ = lines.pop() ?? "" }
+    let from = if lines.len() > extension.MAX_OUTPUT { lines.len() - extension.MAX_OUTPUT } else { 0 }
+    [extension.shortened(if i == 0 && has_more { "\u{2026} ${lines[i]}" } else { lines[i].clone() }) for i in from..lines.len()]
+}
+
+/// A value with fewer characters is not looked for: it could be a word that stands anywhere.
+pub const MIN_SECRET: u64 = 8
+
+/// The values that a program was given, each whole and each of its lines. This finds a value as it is and not in another form.
+pub struct Secrets { priv needles: Vec<Needle>, priv short: Vec<str> }
+
+priv struct Needle { priv name: str, priv text: Vec<u8> }
+
+/// Of names with their values.
+priv fn secrets_of(values: [(str, str)]) -> Secrets {
+    let s = Secrets { needles: [], short: [] }
+    for v in values {
+        if length(v.1) < MIN_SECRET { s.short.push(v.0.clone()); continue }
+        s.needles.push(Needle { name: v.0.clone(), text: std.bytes.of_str(v.1) })
+        if !v.1.contains("\n") { continue }
+        for l in v.1.lines() { if length(l) >= MIN_SECRET { s.needles.push(Needle { name: v.0.clone(), text: std.bytes.of_str(l) }) } }
+    }
+    s
+}
+
+priv fn length(text: str) -> u64 { let n: u64 = 0; for _ in text.chars() { n += 1 }; n }
+
+priv fn Secrets.longest(s: Secrets) -> u64 { let n: u64 = 0; for x in s.needles { n = std.num.max(n, x.text.len()) }; n }
+
+/// The name of a variable whose value is in `text`, which has to be decoded.
+pub fn Secrets.found_in(s: Secrets, text: str) -> Option<str> {
+    let t = std.bytes.of_str(text)
+    for x in s.needles { if std.bytes.find(t, 0, t.len(), x.text) < t.len() { return .Some(x.name.clone()) } }
+    .None
+}
+
+/// The text for a message: `[NAME]` in place of each value. It has to be the whole text, and `extension.shortened` comes after it.
+pub fn Secrets.replaced(s: Secrets, text: str) -> str { s.shown(std.bytes.of_str(text), 0, false) }
+
+/// The text from `from` on. All values are looked for in the original, also those that begin before `from`; where they overlap, all that they cover is replaced. With `is_cut`,
+/// so is the beginning of a value at the end of the text.
+priv fn Secrets.shown(s: Secrets, t: [u8], from: u64, is_cut: bool) -> str {
+    // Begin, end, and which one.
+    let found: Vec<(u64, u64, u64)> = []
+    for i in 0..s.needles.len() {
+        let n = s.needles[i].text.view_of()
+        let at = std.bytes.find(t, 0, t.len(), n)
+        while at < t.len() { found.push((at, at + n.len(), i)); at = std.bytes.find(t, at + 1, t.len(), n) }
+        if !is_cut { continue }
+        for k in 1..n.len() { if k <= t.len() && t[t.len() - k] == n[0] && t[t.len() - k..] == n[..k] { found.push((t.len() - k, t.len(), i)) } }
+    }
+    found.sort_by { (a: (u64, u64, u64), b: (u64, u64, u64)) -> Ordering => match a.0.cmp(b.0) { .Equal => b.1.cmp(a.1), other => other } }
+    let out = std.bytes.Bytes.new()
+    let at = std.num.min(from, t.len())
+    let i: u64 = 0
+    while i < found.len() {
+        let (begin, end, which) = found[i]
+        i += 1
+        while i < found.len() && found[i].0 < end { end = std.num.max(end, found[i].1); i += 1 }
+        if end <= at { continue }
+        if begin > at { out.push_bytes(t[at..begin]) }
+        out.push_str("[${s.needles[which].name}]")
+        at = end
+    }
+    out.push_bytes(t[at..])
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn failure(name: str, category: extension.Category, text: str) -> extension.Failure { extension.Failure { extension: name.clone(), category, text: text.clone() } }
+
+/// About `run`, with its place in the description.
+priv fn of_run(e: extension.Extension, category: extension.Category, text: str) -> extension.Failure {
+    extension.Failure { file: "${e.folder()}/${extension.DESCRIPTION_FILE}", line: extension.line_of(e.description.lines, "run"), ..failure(e.name, category, text) }
+}
+
+priv fn brief(text: str) -> str { bloodbinder.shown(extension.shortened(text)) }
+
+priv fn quoted(text: str) -> str { std.text.fmt_quoted(extension.shortened(text)) }
