@@ -4,6 +4,7 @@ Package {
     entry: "bloodbinder.main"
     deps: [
         Dep { name: "highlight", source: .Path { path: "packages/highlight" }, caps: [] }
+        Dep { name: "lua", source: .Blood, caps: [] }
         Dep { name: "md", source: .Blood, caps: [] }
         Dep { name: "toml", source: .Blood, caps: [] }
         Dep { name: "yaml", source: .Blood, caps: [] }
