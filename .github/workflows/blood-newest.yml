@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Blood version, such as 0.0.29; empty for the newest. A version that was tried before is tried again."
+        description: "Blood version, such as 0.0.30; empty for the newest. A version that was tried before is tried again."
         required: false
         type: string
 

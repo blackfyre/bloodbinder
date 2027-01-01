@@ -25,7 +25,7 @@ tools/measure.pl        # time and memory of the program that tools/release.sh m
 tools/try-blood.sh      # tries the newest Blood release on a copy
 ```
 
-Blood 0.0.29 has no formatter (`blood fmt` answers "formatting is not implemented yet"), so match the surrounding code.
+Blood 0.0.30 has no formatter (`blood fmt` answers "formatting is not implemented yet"), so match the surrounding code.
 Run `tools/check.sh` before a commit.
 
 ## Rules
