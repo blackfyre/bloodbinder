@@ -141,6 +141,7 @@ A hyphen, as in `{%-` or `-%}`, removes the white space on that side.
 
 - **In a condition**, `false`, 0, an empty text, an empty list and an empty value count as no.
 - **An unknown name is an error**, with file, line and the nearest known name. For a value that can be missing, write `default` or `is defined`.
+  A name that can be right on no page, such as `page.titel`, is also found in a part that no page runs. A template that no page uses is not looked at.
 - **An empty value is an error** where it would be written, such as `page.date` of a page without a date. Ask first: `{% if page.date %}`.
 - **There is no arithmetic**, and there are no functions of your own.
 

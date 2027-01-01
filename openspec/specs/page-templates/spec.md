@@ -79,6 +79,18 @@ An unknown name, filter, block or template SHALL fail the build with the templat
 - **WHEN** a template has `{{ page.params.author | default("unknown") }}` and the page sets no author
 - **THEN** the result is `unknown`
 
+### Requirement: Mistakes in parts that no page runs
+An unknown name SHALL also fail the build in a part of a template that no page runs, when it can be right on no page: nothing of the program and no template has it, or it is no entry of the site, a page, a file,
+a heading, a code block or a loop. Names that belong to the author, names that a template asks for with `is defined`, `default` or `in`, and templates that no page uses SHALL be left alone.
+
+#### Scenario: Misspelt name in a branch that is not taken
+- **WHEN** `page.html` has `{% if page.description %}{{ page.descripton }}{% endif %}` and no page has a description
+- **THEN** the build fails as for any misspelt name
+
+#### Scenario: Name that can be right
+- **WHEN** a branch that is not taken has `{{ page.params.author }}`, or a template asks `{% if page.subtitle is defined %}` and uses `page.subtitle` behind it
+- **THEN** no message is given
+
 ### Requirement: Data of templates
 Every template SHALL get the site with the address of its style sheet and the page, with everything that navigation, the place of the page in the site and a table of contents need: the pages above and below a page, headings, addresses, language, dates and the site's and the page's own parameters. A page SHALL lead to other pages with all of their data, however large the site is.
 

@@ -1,0 +1,217 @@
+/// Finds unknown names in the parts of templates that no page runs, such as a branch of `if` that is never taken. What a name holds is known only when a page is
+/// written, so this looks for the names that can be right on no page, and is silent about all others.
+namespace template
+
+/// What a name or an entry can hold, shown by an example: `.Shared(0)` is the site and `.Shared(1)` any page, a list has one item, a map has its entries, and `.Nothing`
+/// stands for anything. A map without entries is one whose names belong to the author, such as `params`.
+priv struct Examples {
+    /// The entries of the site and of a page.
+    priv shared: Vec<Vec<Entry>>,
+    /// The names that templates can use, those of the program and those that any template gives to something. A template sees the names of those that include it.
+    priv names: Map<str, Value>,
+    /// Whether a name is new, or holds something else than before.
+    priv has_changed: bool,
+    /// Names that a template asks for with `is defined`, `default` or `in`. Its author knows that they can be missing.
+    priv asked: Set<str>,
+    /// A template asks for a name that is known only when it runs, so any can be meant.
+    priv any_asked: bool,
+    /// Whether each name that a template gives to something is in `names`. One that is not there is then a mistake, or given by nobody, and can hold anything.
+    priv is_complete: bool,
+    priv misses: Vec<Fault>,
+}
+
+/// Messages about the templates that `used` names, and those that they use. Others may be unfinished. `reported` are the messages of the pages.
+priv fn unknown_names(t: Templates, used: [str], reported: [bloodbinder.Message]) -> Vec<bloodbinder.Message> {
+    let x = examples()
+    // First what each name holds, while others are still to come. Then those that no template gives count as anything, and so does what comes from them.
+    for is_complete in [false, true] {
+        x.is_complete = is_complete
+        loop {
+            x.has_changed = false
+            for template in t.list { look_through(mut x, template) }
+            if !x.has_changed { break }
+        }
+    }
+    // What was missed before all of this was known can be right.
+    x.misses = []
+    let out: Vec<bloodbinder.Message> = []
+    let told = Set.new<str>()
+    for m in reported { let _ = told.insert("${m.file}:${m.line}:${first_words(m.text)}") }
+    for i in within_reach(t, used) {
+        look_through(mut x, t.list[i])
+        for miss in std.mem.take(mut x.misses) {
+            if told.insert("${t.list[i].file}:${miss.line}:${first_words(miss.text)}") { out.push(error(t.list[i].file, miss.line, miss.text)) }
+        }
+    }
+    out
+}
+
+/// A message without its hint, which names other names when a page is written.
+priv fn first_words(text: str) -> str { text.split(";")[0].split(" (in the ")[0].clone() }
+
+/// A small site, as templates get it, so that the names are the same ones.
+priv fn examples() -> Examples {
+    let file = pages.File { file: "a.txt", address: "/a.txt", url: "/a.txt" }
+    let page = pages.Page {
+        kind: .Page, file: "a.md", has_file: true, address: "/a/", url: "/a/", title: "", title_in_body: false, description: "", date: .None, updated: .None, weight: .None,
+        template: "", template_line: 0, params: [], body: "", body_line: 1, files: [file.clone()], parent: .Some(0), pages: [0], sections: [0],
+    }
+    let home = pages.Page { kind: .Home, parent: .None, ..page.clone() }
+    let inner = pages.Heading { level: 2, id: "", text: "", headings: [] }
+    let headings = [pages.Heading { level: 1, id: "", text: "", headings: [move inner] }]
+    let site = pages.Site { settings: pages.Settings { }, base_path: "/", pages: [move home, page.clone()], files: [move file], parts: [], drafts_left_out: 0 }
+    let code = pages.CodeBlock { language: "", id: "", classes: [""], attributes: [], html_attributes: [], source: "", lines: [[pages.Token { class: "", text: "" }]], line: 1 }
+    let shared: Vec<Vec<Entry>> = [site_entries(site, "/style.css"), page_entries(site, page, headings)]
+    shared[1].push(entry("content", .Nothing))
+    let names: Map<str, Value> = Map.new<str, Value>()
+    names.insert("page", .Shared(1))
+    names.insert("site", .Shared(0))
+    names.insert("code", code_data(code))
+    names.insert("loop", loop_state(0, 1))
+    Examples { shared, names, has_changed: false, asked: Set.new<str>(), any_asked: false, is_complete: false, misses: [] }
+}
+
+/// The positions of the templates that `used` names and of all that these use.
+priv fn within_reach(t: Templates, used: [str]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let seen = Set.new<u64>()
+    for name in used { if t.names.lookup(name) is .Some(i) && seen.insert(i) { out.push(i) } }
+    let next: u64 = 0
+    while next < out.len() {
+        let template = t.list[out[next]]
+        next += 1
+        for u in template.uses { if t.names.lookup(u.name) is .Some(i) && seen.insert(i) { out.push(i) } }
+        // A name that only shows when a page is written can be that of any template.
+        let is_open = includes_by_value(template.nodes)
+        for b in template.blocks { if includes_by_value(b.nodes) { is_open = true } }
+        if is_open { for i in 0..t.list.len() { if seen.insert(i) { out.push(i) } } }
+    }
+    out
+}
+
+priv fn look_through(mut x: Examples, template: Template) {
+    look_at_nodes(mut x, template.nodes)
+    for b in template.blocks { look_at_nodes(mut x, b.nodes) }
+}
+
+priv fn look_at_nodes(mut x: Examples, nodes: [Node]) {
+    for node in nodes {
+        match node {
+            .Text { .. } | .Super { .. } | .Block { .. } => {},
+            .Show { value, .. } => { let _ = example_of(mut x, value, true) },
+            .If { arms, other } => {
+                for arm in arms { let _ = example_of(mut x, arm.when, true); look_at_nodes(mut x, arm.body) }
+                look_at_nodes(mut x, other)
+            },
+            .For { key, name, list, body, other, .. } => {
+                let item: Option<Value> = match example_of(mut x, list, true) { .Some(.List(items)) => .Some(item_of(items)), .Some(_) => .Some(.Nothing), .None => .None }
+                if !key.is_empty() { note_name(mut x, key, .Some(.Nothing)) }
+                note_name(mut x, name, move item)
+                look_at_nodes(mut x, body)
+                look_at_nodes(mut x, other)
+            },
+            .Set { name, value, .. } => { let v = example_of(mut x, value, true); note_name(mut x, name, move v) },
+            .Include { file, given, .. } => {
+                let _ = example_of(mut x, file, true)
+                for g in given { let v = example_of(mut x, g.value, true); note_name(mut x, g.name, move v) }
+            },
+        }
+    }
+}
+
+priv fn item_of(items: [Value]) -> Value { if items.is_empty() { .Nothing } else { example_in(items[0]) } }
+
+/// An example with only what matters here.
+priv fn example_in(v: Value) -> Value {
+    match v {
+        .Shared(at) => .Shared(std.num.min(at, 1)),
+        .List(items) => .List(if items.is_empty() { [] } else { [example_in(items[0])] }),
+        .Map(entries) => if entries.is_empty() { .Nothing } else { v.clone() },
+        _ => .Nothing,
+    }
+}
+
+/// A name that a template gives to something. `v` is missing while it comes from a name that is not known yet.
+priv fn note_name(mut x: Examples, name: str, move v: Option<Value>) {
+    let new = move v ?? return
+    if x.names.lookup(name) is .Some(old) {
+        if is_alike(old, new) { return }
+        // It holds different things in different places.
+        if old is .Nothing { return }
+        x.names.insert(name.clone(), .Nothing)
+    } else { x.names.insert(name.clone(), move new) }
+    x.has_changed = true
+}
+
+/// Whether both have the same names. Of two maps, the first one stays, and the lists in it can be longer.
+priv fn is_alike(a: Value, b: Value) -> bool {
+    match (a, b) {
+        (.Nothing, .Nothing) => true,
+        (.Shared(x), .Shared(y)) => x == y,
+        (.List(x), .List(y)) => x.len() == y.len() && (x.is_empty() || is_alike(x[0], y[0])),
+        (.Map(x), .Map(y)) => {
+            if x.len() != y.len() { return false }
+            for i in 0..x.len() { if x[i].name != y[i].name { return false } }
+            true
+        },
+        _ => false,
+    }
+}
+
+/// What the expression gives, or nothing when it is not known yet. `wanted` is whether a missing name is an error, as for `find`.
+priv fn example_of(mut x: Examples, e: Expr, wanted: bool) -> Option<Value> {
+    match e {
+        .Fixed { .. } => .Some(.Nothing),
+        .Name { name, line } => {
+            if !wanted { let _ = x.asked.insert(name.clone()) }
+            if x.names.lookup(name) is .Some(v) { return .Some(example_in(v)) }
+            if !x.is_complete { return .None }
+            if wanted { let known = x.names.keys(); known.sort(); miss(mut x, name, line, known) }
+            .Some(.Nothing)
+        },
+        .List { items, .. } | .Join { parts: items, .. } | .And { parts: items } | .Or { parts: items } => { for item in items { let _ = example_of(mut x, item, true) }; .Some(.Nothing) },
+        .Map { items, .. } => { for g in items { let _ = example_of(mut x, g.value, true) }; .Some(.Nothing) },
+        .Not { value } => { let _ = example_of(mut x, value, true); .Some(.Nothing) },
+        .Defined { value } => { let _ = example_of(mut x, value, false); .Some(.Nothing) },
+        .Compare { how, left, right, .. } => {
+            let _ = example_of(mut x, left, true)
+            let whole = example_of(mut x, right, true)
+            if how is .In {
+                if left is .Fixed { value: .Text(name) } { let _ = x.asked.insert(name.clone()) } else if whole is .Some(.Shared(_)) | .Some(.Map(_)) { x.any_asked = true }
+            }
+            .Some(.Nothing)
+        },
+        .Chain { start, steps } => {
+            let v = example_of(mut x, start, is_reported(steps, wanted))
+            for i in 0..steps.len() {
+                let is_wanted = is_reported(steps[i..], wanted)
+                v = match steps[i] {
+                    .Key { name, line } => entry_of(mut x, v, name, line, is_wanted),
+                    .At { index: .Fixed { value: .Text(name) }, line } => entry_of(mut x, v, name, line, is_wanted),
+                    .At { index, .. } => {
+                        let _ = example_of(mut x, index, true)
+                        match v { .Some(.List(items)) => .Some(item_of(items)), .None => .None, _ => .Some(.Nothing) }
+                    },
+                    .Filter { name, args, .. } => {
+                        for a in args { let _ = example_of(mut x, a, true) }
+                        match (v, name) { (.Some(.List(items)), "first" | "last") => .Some(item_of(items)), (_, "reverse") => v.clone(), (.None, "first" | "last") => .None, _ => .Some(.Nothing) }
+                    },
+                }
+            }
+            v
+        },
+    }
+}
+
+priv fn entry_of(mut x: Examples, v: Option<Value>, name: str, line: u64, wanted: bool) -> Option<Value> {
+    if !wanted { let _ = x.asked.insert(name.clone()) }
+    let whole = v ?? return .None
+    let entries = match whole { .Shared(at) => x.shared[at].clone(), .Map(own) => own.clone(), _ => return .Some(.Nothing) }
+    if position_in(entries, name) is .Some(k) { return .Some(example_in(entries[k].value)) }
+    if wanted { miss(mut x, name, line, [e.name.clone() for e in entries]) }
+    .Some(.Nothing)
+}
+
+priv fn miss(mut x: Examples, name: str, line: u64, known: [str]) {
+    if x.is_complete && !x.any_asked && !x.asked.contains(name) { x.misses.push(Fault { line, text: "unknown name `${bloodbinder.shown(name)}`${nearest_hint(name, known)}" }) }
+}
