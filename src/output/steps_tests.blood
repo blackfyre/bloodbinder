@@ -18,12 +18,6 @@ priv fn begin() needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } fails { std.s
     if bloodbinder.has_errors(write("/s", "/s/public", before(), false).messages) { fail std.sys.io(.Invalid, "first build") }
 }
 
-priv layer Interrupted: std.sim.CutSweepTarget needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
-    fn setup() fails { std.sys.IoError } { begin()? }
-    fn run() fails { std.sys.IoError } { if bloodbinder.has_errors(write("/s", "/s/public", after(), false).messages) { fail std.sys.io(.Invalid, "second build") } }
-    fn verify() -> bool fails { std.sys.IoError } { is_repaired() }
-}
-
 /// Whether the next build works, leaves nothing behind and keeps the foreign files.
 priv fn is_repaired() -> bool needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
     let r = write("/s", "/s/public", after(), false)
@@ -32,14 +26,46 @@ priv fn is_repaired() -> bool needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks }
     false
 }
 
-test "after a power failure at any step, the next build works and keeps foreign files" {
-    provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Env.Test, std.tasks.PoolTasks, Interrupted } {
-        let sweep = std.sim.sim_fs_cut_sweep()?
-        assert sweep.baseline()
-        assert sweep.edges() > 30
-        assert sweep.first_bad() == (0, false)
-        assert sweep.passed()
+/// The power fails just before and just after every third step from `first` on, and with `first` 0 also after the build. Each time it is tried with 16 ways in which
+/// what was not yet safe on the disk is kept, lost or torn. This is what `std.sim.sim_fs_cut_sweep` does for all steps in one go, which takes too long for one test.
+priv fn power_fails(first: u64) needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks, std.sim.Disk } fails { std.sys.IoError } {
+    assert !interrupted(0, false)?
+    let .Cut { edges, .. } = std.sim.Disk.run(.CutState)? else { assert false; return }
+    assert edges > 30
+    for at in 0..edges + 1 {
+        if at % 3 != first { continue }
+        for before in [true, false] {
+            // Step 0 stands for a build that is not interrupted.
+            if at == 0 && before { continue }
+            for seed in 0u64..16 {
+                assert interrupted(at, before)? == (at > 0)
+                let _ = std.sim.Disk.run(.CutCrash { seed })?
+                assert is_repaired()
+            }
+        }
     }
+}
+
+/// Builds on a new disk until the step `at`, and says whether that step came.
+priv fn interrupted(at: u64, before: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks, std.sim.Disk } fails { std.sys.IoError } {
+    let _ = std.sim.Disk.run(.Reset)?
+    begin()?
+    let _ = std.sim.Disk.run(.Cut { at, before })?
+    let r = write("/s", "/s/public", after(), false)
+    assert at > 0 || !bloodbinder.has_errors(r.messages)
+    std.sim.Disk.run(.CutState)? is .Cut { hit: true, .. }
+}
+
+test "after a power failure at any step, the next build works and keeps foreign files, part 1 of 3" {
+    provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Env.Test, std.tasks.PoolTasks } { power_fails(0)? }
+}
+
+test "after a power failure at any step, the next build works and keeps foreign files, part 2 of 3" {
+    provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Env.Test, std.tasks.PoolTasks } { power_fails(1)? }
+}
+
+test "after a power failure at any step, the next build works and keeps foreign files, part 3 of 3" {
+    provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Env.Test, std.tasks.PoolTasks } { power_fails(2)? }
 }
 
 /// The program is ended, and what it did so far stays.

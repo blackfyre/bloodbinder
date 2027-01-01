@@ -17,9 +17,11 @@ priv fn read_settings(text: str, mut messages: Vec<bloodbinder.Message>) -> Conf
     match move read {
         .Err(fault) => messages.push(error(SETTINGS_FILE, fault.line, fault.text)),
         .Ok(fields) => {
-            for f in fields { use_setting(mut c, f, text[start..].clone()) catch { Fault { line, text: why } => messages.push(error(SETTINGS_FILE, line, why)) } }
-            warn_of_misplaced(SETTINGS_FILE, 1, text[start..].clone(), VALUE_KEYS, "setting", [f.name.clone() for f in fields], mut messages)
-            c.settings.word_lines = [(k.name.clone(), k.line) for k in keys_below(text[start..].clone(), ["params", "words"])]
+            // Copied once and not for each key, because both can be many.
+            let inside = text[start..].clone()
+            for f in fields { use_setting(mut c, f, inside) catch { Fault { line, text: why } => messages.push(error(SETTINGS_FILE, line, why)) } }
+            warn_of_misplaced(SETTINGS_FILE, 1, inside, VALUE_KEYS, "setting", [f.name.clone() for f in fields], mut messages)
+            c.settings.word_lines = [(k.name.clone(), k.line) for k in keys_below(inside, ["params", "words"])]
         },
     }
     c
