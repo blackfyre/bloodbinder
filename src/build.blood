@@ -16,7 +16,7 @@ pub fn Built.lines(b: Built) -> Vec<str> {
     out
 }
 
-/// What the command line says beside the options for reading. `time` is what a content source is told in place of the present time.
+/// What the command line says beside the options for reading. `time` overrides the build instant.
 pub struct Wishes { pub strict: bool = false, pub allowed: Vec<Allowed> = [], pub time: Option<pages.Date> = .None }
 
 /// `shipped` are the grammars that come with the program. With `strict`, a warning stops the build before it changes the output folder, as an error does.
@@ -43,13 +43,15 @@ pub fn build(folder: str, options: content.Options, wishes: Wishes, shipped: [hi
     // What an error in the middle of the work means for the folder is in its message.
     if stops { return Built { ok: false, messages, summary: "" } }
     let drafts = if site.drafts == 0 { "" } else { "; left out ${counted(site.drafts, "draft")}, which --drafts builds too" }
+    let future = if site.future == 0 { "" } else { "; left out ${counted(site.future, "future post")}" }
+    let expired = if site.expired == 0 { "" } else { "; left out ${counted(site.expired, "expired post")}" }
     // The whole path, so that it can be found from anywhere.
     let place = std.sys.Fs.resolve(site.to) ?? site.to.clone()
-    let summary = "${counted(site.pages, "page")} in ${shown(place)}: ${counted(report.written, "file")} written, ${report.unchanged} unchanged, ${report.removed} removed$drafts"
+    let summary = "${counted(site.pages, "page")} in ${shown(place)}: ${counted(report.written, "file")} written, ${report.unchanged} unchanged, ${report.removed} removed$drafts$future$expired"
     Built { ok: true, messages, summary }
 }
 
-priv struct Made { priv to: str, priv files: Vec<output.File>, priv pages: u64, priv drafts: u64 }
+priv struct Made { priv to: str, priv files: Vec<output.File>, priv pages: u64, priv drafts: u64, priv future: u64, priv expired: u64 }
 
 priv struct Extra { priv failed: Vec<extension.Failure>, priv interrupted: Option<programs.Interrupted> }
 
@@ -57,7 +59,12 @@ priv struct Extra { priv failed: Vec<extension.Failure>, priv interrupted: Optio
 priv fn make(folder: str, options: content.Options, wishes: Wishes, shipped: [highlight.Listed], mut messages: Vec<Message>, mut extra: Extra) -> Option<Made>
     needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, agreement.Owners } fails { Wrong, std.sys.IoError } {
     let began = std.sys.Clock.wall()
-    let reading = content.read(folder, content.Options { other_folder: "bloodbinder build FOLDER", ..options.clone() })
+    let now = if wishes.time is .Some(date) { date.seconds } else {
+        let ns = began.ns
+        // Publication compares whole seconds. A fractional second before 1970 rounds down too.
+        ns / 1_000_000_000 - (if ns % 1_000_000_000 < 0 { 1 } else { 0 })
+    }
+    let reading = content.read(folder, content.Options { other_folder: "bloodbinder build FOLDER", now, ..options.clone() })
     for m in reading.messages { messages.push(m.clone()) }
     let .Some(site) = reading.site else { return .None }
     check_allowed(wishes.allowed, sources_of(site.extensions))?
@@ -127,7 +134,7 @@ priv fn make(folder: str, options: content.Options, wishes: Wishes, shipped: [hi
     for i in 0..site.pages.len() { files.push(output.File { address: site.pages[i].address.clone(), body: .Bytes(std.bytes.of_str(pages[i])), source: site.pages[i].file.clone() }) }
     if !not_found.is_empty() { files.push(output.File { address: template.NOT_FOUND.clone(), body: .Bytes(std.bytes.of_str(not_found)) }) }
     files.push(output.File { address: style.address.clone(), body: .Bytes(std.bytes.of_str(style.text)) })
-    .Some(Made { to: site.settings.output.clone(), files, pages: site.pages.len(), drafts: site.drafts_left_out })
+    .Some(Made { to: site.settings.output.clone(), files, pages: site.pages.len(), drafts: site.drafts_left_out, future: site.future_left_out, expired: site.expired_left_out })
 }
 
 /// All files of the site that are copied.

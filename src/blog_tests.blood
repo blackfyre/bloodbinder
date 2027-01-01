@@ -1,0 +1,300 @@
+/// Builds of the internal blog settings, before the section list is available.
+namespace bloodbinder
+
+priv const BLOG: str = "[blog]\nsection = 'news'\n"
+
+priv fn build_blog(folder: str, clock: str, drafts: bool = false, strict: bool = true, allowed: [Allowed] = []) -> Built
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, agreement.Owners, std.tasks.Tasks }
+    fails { Wrong, std.sys.IoError } {
+    build(folder, content.Options { enable_blog: true, drafts }, Wishes { time: content.date_of(clock), strict, allowed: allowed.to_vec() }, [])?
+}
+
+test "the command refuses blog settings until the section list is ready" {
+    provide { InMemory } {
+        put([("/s/bloodbinder.toml", BLOG), ("/s/news/post.md", "# Post")])?
+        let r = ran(["build", "/s", "--strict"])?
+        assert r.code == 1 && r.errors.contains("bloodbinder.toml:1: error: `[blog]` is not ready")
+        assert !std.sys.Fs.exists("/s/public")?
+    }
+}
+
+test "blog publication uses inclusive date and exclusive expiry in UTC and removes old files" {
+    provide { InMemory, std.sys.Stdio.Capture } {
+        put([
+            ("/s/bloodbinder.toml", BLOG),
+            ("/s/news/local/oak/index.md", "---\ndate: 2030-05-02T01:00+01:00\nexpires: '2030-05-03'\nurl: /oak/\n---\n# Oak"),
+            ("/s/news/local/oak/notes.txt", "Owned by Oak"),
+            ("/s/news/local/early-draft.md", "---\ndraft: true\ndate: 2030-05-02\nexpires: '2030-05-03'\n---\n# Dated draft"),
+            ("/s/news/draft/index.md", "---\ndraft: true\nexpires: '2030-05-03'\n---\n# Undated draft"),
+            ("/s/news/draft/draft.txt", "Owned by the draft"),
+            ("/s/news/finished.md", "---\ndate: 2030-05-01\nexpires: '2030-05-02'\n---\n# Done"),
+            ("/s/news/loose.txt", "Not owned by a post"),
+            ("/s/newsroom/tomorrow.md", "---\ndate: 2090-05-03\nurl: /news/tomorrow/\n---\n# Ordinary"),
+            ("/s/about.md", "# About"),
+        ])?
+        let first = build_blog("/s", "2030-05-01T23:59:59Z")?
+        expect(first.ok, std.text.join(first.lines(), "\n"))
+        assert first.summary.contains("left out 2 drafts") && first.summary.contains("left out 1 future post")
+        let initial = paths("/s/public")
+        for path in ["news/index.html", "news/loose.txt", "news/tomorrow/index.html", "about/index.html", "news/finished/index.html"] {
+            assert initial.find_index({ p => p == path }) is .Some(_)
+        }
+        assert initial.find_index({ p => p == "news/local/index.html" || p.starts_with("oak/") || p.starts_with("news/draft/") }) is .None
+        let early_preview = build_blog("/s", "2030-05-01T23:59:59Z", true)?
+        assert early_preview.ok && early_preview.summary.contains("left out 2 future posts")
+        assert std.sys.Fs.exists("/s/public/news/draft/draft.txt")? && !std.sys.Fs.exists("/s/public/oak/notes.txt")?
+        let at_date = build_blog("/s", "2030-05-02T00:00:00Z", true)?
+        assert at_date.ok && at_date.summary.contains("left out 1 expired post")
+        for path in ["oak/index.html", "oak/notes.txt", "news/local/early-draft/index.html", "news/draft/draft.txt"] {
+            assert std.sys.Fs.exists("/s/public/$path")?
+        }
+        let bytes = all_of("/s/public")?
+        assert build_blog("/s", "2030-05-02T22:00:00-01:00", true)?.ok
+        assert all_of("/s/public")? == bytes
+        let expired = build_blog("/s", "2030-05-03T00:00:00Z", true)?
+        assert expired.ok && expired.summary.contains("left out 4 expired posts")
+        assert std.sys.Fs.exists("/s/public/news/index.html")?
+        assert paths("/s/public").find_index({ p => p.starts_with("oak/") || p.starts_with("news/draft/") || p.starts_with("news/local/") }) is .None
+    }
+}
+
+test "blog links report draft, publication and expiry for pages and owned files" {
+    provide { InMemory, std.sys.Stdio.Capture } {
+        put([
+            ("/s/bloodbinder.toml", BLOG),
+            ("/s/news/draft.md", "---\ndraft: true\n---\n# Draft"),
+            ("/s/news/future/index.md", "---\ndate: 2030-05-03\nurl: /later/\n---\n# Future"),
+            ("/s/news/future/secret.txt", "Not due"),
+            ("/s/news/old/index.md", "---\ndate: 2030-05-01\nexpires: '2030-05-02'\n---\n# Expired"),
+            ("/s/news/old/handout/index.html", "Expired file"),
+            ("/s/index.md", "[D](news/draft.md)\n\n[F](/later/)\n\n[Owned](news/future/secret.txt)\n\n[Old handout](/news/old/handout/)"),
+        ])?
+        let made = build_blog("/s", "2030-05-02")?
+        let messages = made.lines()
+        assert !made.ok && messages.len() == 4 && !std.sys.Fs.exists("/s/public")?
+        assert messages[0].contains("index.md:1: error:") && messages[0].contains("draft") && messages[0].contains("--drafts")
+        assert messages[1].contains("news/future/index.md") && messages[1].contains("not due until 2030-05-03") && messages[1].contains("--clock")
+        assert messages[2].contains("news/future/secret.txt") && messages[2].contains("not due until 2030-05-03")
+        assert messages[3].contains("news/old/handout/index.html") && messages[3].contains("expired at 2030-05-02") && messages[3].contains("--clock")
+    }
+}
+
+test "blog settings point to an exact source section" {
+    provide { InMemory, std.sys.Stdio.Capture } {
+        put([("/s/index.md", "# Home"), ("/s/News/post.md", "# Ordinary"), ("/s/leaf/index.md", "# A page")])?
+        for (settings, why) in [
+            ("[blog]\n", "needs `section`"), ("blog = true", "a `[blog]` table"), ("[blog]\nsection = false", "`blog.section`"),
+            ("[blog]\nsection = '../News'", "the relative path"), ("[blog]\nsection = '/News'", "the relative path"),
+            ("[blog]\nsection = 'news/'", "the relative path"), ("[blog]\nsection = 'news'\npage_size = 1", "unknown blog setting `page_size`"),
+            (BLOG, "no section at that source path"), ("[blog]\nsection = 'leaf'", "no section at that source path"),
+        ] {
+            put([("/s/bloodbinder.toml", settings.clone())])?
+            let made = build_blog("/s", "2030-05-02")?
+            assert !made.ok && made.messages[0].file == "bloodbinder.toml" && made.messages[0].line > 0
+            expect_text(settings, made.messages[0].text, why)
+        }
+        put([("/s/bloodbinder.toml", "[blog]\nsection = 'News'"), ("/s/News/post.md", "---\ndate: 2030-05-04\n---\n")])?
+        assert build_blog("/s", "2030-05-02")?.ok
+        assert std.sys.Fs.exists("/s/public/news/index.html")? && !std.sys.Fs.exists("/s/public/news/post/index.html")?
+    }
+}
+
+test "blog validates post fields before filtering and keeps strict warnings outside posts" {
+    provide { InMemory, std.sys.Stdio.Capture } {
+        put([("/s/bloodbinder.toml", BLOG), ("/s/news/_index.md", "---\ndraft: true\n---\n# News")])?
+        let yaml = "---\ndate: 2030-05-02T01:00+01:00\n"
+        for (text, line, why) in [
+            ("\n\n---\ntitle: No date\n---\n", 3u64, "needs a publication date"),
+            ("${yaml}expires: '2030-05-02'\n---\n", 3u64, "later than the publication date"),
+            ("${yaml}summary: [A]\n---\n", 3u64, "`summary` is a list"),
+            ("${yaml}id: 'bad ID'\n---\n", 3u64, "no whitespace"),
+            ("${yaml}id: ''\n---\n", 3u64, "non-empty text"),
+            ("${yaml}id: '${std.text.repeat("é", 256)}x'\n---\n", 3u64, "512 UTF-8 bytes"),
+            ("${yaml}id: 'a\u{FFFF}'\n---\n", 3u64, "forbidden in XML"),
+            ("+++\ndate = 2030-05-02\nexpires = 2030-05-04\n+++\n", 3u64, "a quoted date"),
+        ] {
+            put([("/s/news/post.md", text.clone())])?
+            let made = build_blog("/s", "2030-05-01")?
+            assert !made.ok && made.messages[0].file == "news/post.md" && made.messages[0].line == line
+            expect_text(text, made.messages[0].text, why)
+        }
+        put([("/s/news/_index.md", "# News"), ("/s/news/post.md", "+++\ndate = 2030-05-01\nexpires = '2030-05-04'\nsummary = 'Our post'\nid = '${std.text.repeat("é", 256)}'\n[params]\nsummary = 'Own key'\nexpires = true\nid = 3\n+++\nPost")])?
+        let .Some(now) = content.date_of("2030-05-02") else { assert false; return }
+        let r = content.read("/s", content.Options { enable_blog: true, now: now.seconds })
+        assert r.messages.is_empty()
+        let .Some(site) = r.site else { assert false; return }
+        let .Some(post) = site.pages[2].post else { assert false; return }
+        assert post.summary == .Some("Our post") && post.id == .Some(std.text.repeat("é", 256)) && post.expires is .Some(_)
+        assert site.pages[2].params.len() == 3
+        assert build_blog("/s", "2030-05-02")?.ok
+        put([("/s/about.md", "---\nsummary: Own\nexpires: Old\nid: 7\n---\n# About"), ("/s/news/_index.md", "---\nsummary: Section\n---\n# News")])?
+        let strict = build_blog("/s", "2030-05-02")?
+        assert !strict.ok && strict.messages.len() == 4
+        for line in strict.lines() { expect_text("inactive fields", line, "warning: unknown key") }
+        let ordinary = content.read("/s", content.Options { enable_blog: true, now: now.seconds })
+        let .Some(mixed) = ordinary.site else { assert false; return }
+        for p in mixed.pages {
+            if p.file == "about.md" { assert p.post is .None && p.params.len() == 3 }
+            if p.file == "news/_index.md" { assert p.post is .None && p.params.len() == 1 }
+        }
+    }
+}
+
+test "blog refuses filesystem links that would publish excluded posts or their owned files" {
+    provide { InMemory, std.sys.Stdio.Capture } {
+        put([
+            ("/s/bloodbinder.toml", BLOG),
+            ("/s/news/future.md", "---\ndate: 2030-05-03\n---\n# Future"),
+            ("/s/news/local/old/index.md", "---\ndate: 2030-05-01\nexpires: '2030-05-03'\n---\n# Expiry"),
+            ("/s/news/local/old/plan.txt", "The plan"),
+            ("/s/news/draft.md", "---\ndraft: true\n---\n# Draft"),
+        ])?
+        std.sys.Fs.symlink("news/future.md", "/s/about.md")?
+        std.sys.Fs.symlink("future.md", "/s/news/same-date.md")?
+        std.sys.Fs.symlink("news/draft.md", "/s/txt.txt")?
+        let early = build_blog("/s", "2030-05-02", false, false)?
+        assert !early.ok && early.messages.len() == 2 && !std.sys.Fs.exists("/s/public")?
+        assert early.messages[0].file == "about.md" && early.messages[0].text.contains("news/future.md") && early.messages[0].text.contains("--clock")
+        assert early.messages[1].file == "txt.txt" && early.messages[1].text.contains("news/draft.md") && early.messages[1].text.contains("--drafts")
+        std.sys.Fs.remove("/s/txt.txt")?
+        std.sys.Fs.symlink("news/local", "/s/catalogue")?
+        let late = build_blog("/s", "2030-05-03", false, false)?
+        assert !late.ok && !std.sys.Fs.exists("/s/public")?
+        let found = late.messages.find_index({ m => m.file == "catalogue/old/plan.txt" && m.text.contains("news/local/old/plan.txt") && m.text.contains("expired") && m.text.contains("--clock") })
+        assert found is .Some(_)
+        std.sys.Fs.remove("/s/catalogue")?
+        std.sys.Fs.symlink("news/draft.md", "/s/txt.txt")?
+        let preview = build_blog("/s", "2030-05-03", true)?
+        expect(preview.ok, std.text.join(preview.lines(), "\n"))
+        assert std.sys.Fs.exists("/s/public/about/index.html")? && std.sys.Fs.exists("/s/public/txt.txt")?
+        assert std.sys.Fs.exists("/s/public/news/same-date/index.html")?
+        let before = all_of("/s/public")?
+        assert !build_blog("/s", "2030-05-02", false, false)?.ok
+        assert all_of("/s/public")? == before
+    }
+}
+
+test "blog rules on one source path do not hide a different published resolved target" {
+    provide { InMemory, std.sys.Stdio.Capture } {
+        put([
+            ("/s/bloodbinder.toml", BLOG),
+            ("/s/news/_index.md", "# News"),
+            ("/s/ordinary.md", "---\ndate: 2030-05-03\n---\n# Ordinary"),
+        ])?
+        std.sys.Fs.symlink("../ordinary.md", "/s/news/future.md")?
+        std.sys.Fs.symlink("ordinary.md", "/s/also.md")?
+        std.sys.Fs.symlink("news/future.md", "/s/chain.md")?
+        let made = build_blog("/s", "2030-05-02")?
+        expect(made.ok, std.text.join(made.lines(), "\n"))
+        assert std.sys.Fs.exists("/s/public/ordinary/index.html")?
+        assert std.sys.Fs.exists("/s/public/also/index.html")? && std.sys.Fs.exists("/s/public/chain/index.html")?
+        assert !std.sys.Fs.exists("/s/public/news/future/index.html")?
+    }
+}
+
+priv layer BlogClock: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: -1 } }
+    fn zone_offset(_at: std.time.Timestamp) -> i64 { 0 }
+    fn sleep(_duration: std.time.Duration) { }
+}
+
+test "blog uses the wall clock when no fixed clock is supplied" {
+    provide { InMemory, std.sys.Stdio.Capture } {
+        put([
+            ("/s/bloodbinder.toml", BLOG),
+            ("/s/news/now.md", "---\ndate: 1969-12-31T23:59:59Z\n---\n"),
+            ("/s/news/later.md", "---\ndate: 1970-01-01\n---\n"),
+        ])?
+        let made = provide { BlogClock } {
+            build("/s", content.Options { enable_blog: true }, Wishes { strict: true }, [])?
+        }
+        expect(made.ok, std.text.join(made.lines(), "\n"))
+        assert std.sys.Fs.exists("/s/public/news/now/index.html")? && !std.sys.Fs.exists("/s/public/news/later/index.html")?
+    }
+}
+
+test "blog builds use the same fixed clock for local and returned posts in either answer order" {
+    let received_clock = r#"IFS= read -r request
+case "$request" in
+    *'"time":"2030-05-02T00:00:00Z"'*) ;;
+    *) exit 85 ;;
+esac
+"#
+    let given = r#"echo '{"page":{"path":"now.md","date":"2030-05-02T01:00+01:00","summary":"Now","id":"urn:example:now"}}'
+echo '{"page":{"path":"later.md","date":"2030-05-03"}}'
+echo '{"page":{"path":"old.md","date":"2030-05-01","expires":"2030-05-02"}}'
+echo '{"page":{"path":"draft.md","draft":true}}'"#
+    let first = ""
+    for reverse in [false, true] {
+        provide { Disk, std.sys.Stdio.Capture } {
+            let dir = std.r#test.TempDir.with_prefix("blog")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            let lines = given.lines()
+            if reverse { lines.reverse() }
+            let program = "$received_clock${std.text.join(lines, "\n")}\n$DONE"
+            make_site(root, program, [
+                ("bloodbinder.toml", "$BLOG[extensions.books]\nrun = true\nfolder = 'news/books'\n"),
+                ("news/local.md", "---\ndate: 2030-05-02T01:00+01:00\n---\n# Local"),
+            ])?
+            let made = provide { std.tasks.Tasks.Deterministic } { build_blog("$root/site", "2030-05-02T01:00+01:00", true, true, [Allowed { name: "books" }])? }
+            expect(made.ok, std.text.join(made.lines(), "\n"))
+            assert made.summary.contains("left out 1 future post") && made.summary.contains("left out 1 expired post")
+            let files = paths("$root/site/public")
+            for path in ["news/local/index.html", "news/books/now/index.html", "news/books/draft/index.html"] {
+                assert files.find_index({ p => p == path }) is .Some(_)
+            }
+            assert files.find_index({ p => p == "news/books/later/index.html" || p == "news/books/old/index.html" }) is .None
+            let bytes = all_of("$root/site/public")?
+            if reverse { assert bytes == first } else { first = bytes }
+        }
+    }
+}
+
+test "blog section selection waits for content sources and validates local dates before running them" {
+    for case in ["source only", "no section", "local error", "returned error", "alias excluded after answers", "source owns linked file"] {
+        provide { Disk, std.sys.Stdio.Capture } {
+            let dir = std.r#test.TempDir.with_prefix("blog")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            let line = match case {
+                "source only" => r#"echo '{"page":{"path":"future.md","date":"2030-05-03"}}'"#,
+                "returned error" => r#"echo '{"page":{"path":"undated.md"}}'"#,
+                "alias excluded after answers" => r#"echo '{"page":{"path":"_index.md","draft":true}}'"#,
+                "source owns linked file" => r#"echo '{"page":{"path":"future/index.md","date":"2030-05-03"}}'"#,
+                _ => "",
+            }
+            let folder = if case == "alias excluded after answers" { "mirror" } else { "news" }
+            let files: Vec<(str, str)> = [("bloodbinder.toml", "$BLOG[extensions.books]\nrun = true\nfolder = '$folder'\n")]
+            if case == "local error" { files.push(("news/no-date.md", "# No date")) }
+            if case == "alias excluded after answers" {
+                files.push(("news/future.md", "---\ndate: 2030-05-03\ntemplate: missing.html\n---\n[Future](/news/future.md)"))
+            }
+            if case == "source owns linked file" { files.push(("news/future/plan.txt", "The plan")) }
+            make_site(root, "$line\n$DONE", files)?
+            if case == "alias excluded after answers" {
+                std.sys.Fs.make_dir_all("$root/site/mirror")?
+                std.sys.Fs.symlink("../news/future.md", "$root/site/mirror/copy.md")?
+            }
+            if case == "source owns linked file" { std.sys.Fs.symlink("news/future/plan.txt", "$root/site/plan.txt")? }
+            let made = provide { std.tasks.Tasks.Deterministic } { build_blog("$root/site", "2030-05-02", false, true, [Allowed { name: "books" }])? }
+            if case == "source only" || case == "alias excluded after answers" {
+                expect(made.ok, std.text.join(made.lines(), "\n"))
+                assert std.sys.Fs.exists("$root/site/public/news/index.html")?
+                assert !std.sys.Fs.exists("$root/site/public/news/future/index.html")?
+                assert !std.sys.Fs.exists("$root/site/public/mirror/copy/index.html")?
+            } else {
+                assert !made.ok && !std.sys.Fs.exists("$root/site/public")?
+                let wanted = match case {
+                    "local error" => "news/no-date.md:1: error: the post needs a publication date",
+                    "returned error" => "extension books: answer: line 1, page undated.md: the post needs a publication date",
+                    "source owns linked file" => "plan.txt: error: this link leads to news/future/plan.txt, but its post is not due until 2030-05-03",
+                    _ => "no section at that source path",
+                }
+                expect_text(case, std.text.join(made.lines(), "\n"), wanted)
+            }
+            assert has_run(root) == (case != "local error")
+        }
+    }
+}

@@ -85,7 +85,7 @@ priv fn run_all(p: Plan, w: programs.Watch, mut copies: Vec<agreement.Copy>, mut
     }
     for i in 0..all.len() {
         ran.push(all[i].clone())
-        let answers = sources.ask(copies[i].extension, all[i], requests[i], programs.Limits { }, w) catch {
+        let answers = sources.ask(copies[i].extension, all[i], requests[i], programs.Limits { }, w, p.settings.blog_section) catch {
             extension.Failure { extension: name, category, text, file, line, output } => { out.failures.push(extension.Failure { extension: name, category, text, file, line, output }); return },
             other => fail other,
         }

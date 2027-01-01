@@ -9,6 +9,10 @@ priv struct Front {
     priv description: str = "",
     priv date: Option<pages.Date> = .None,
     priv updated: Option<pages.Date> = .None,
+    priv is_post: bool = false,
+    priv post: pages.Post = pages.Post { },
+    priv opening_line: u64 = 1,
+    priv expires_line: u64 = 0,
     priv draft: bool = false,
     priv draft_line: u64 = 0,
     priv weight: Option<i64> = .None,
@@ -39,10 +43,11 @@ priv fn line_at(b: [u8], from: u64) -> (u64, u64) {
 }
 
 /// Reads a Markdown file. Everything that is wrong or odd goes to `messages`; after an error the result is incomplete.
-priv fn read_front(file: str, written: str, mut messages: Vec<bloodbinder.Message>) -> Front {
+priv fn read_front(file: str, written: str, mut messages: Vec<bloodbinder.Message>, is_post: bool = false) -> Front {
     let text = with_line_feeds(written)
     let b: [u8] = text
-    let front = Front { }
+    let front = Front { is_post }
+    let before = messages.len()
     // Nobody sees white space before the first line, so it must not turn a draft into a page.
     let start = after_white_space(text, 0)
     let first_line = 1 + breaks_before(b, start)
@@ -52,8 +57,10 @@ priv fn read_front(file: str, written: str, mut messages: Vec<bloodbinder.Messag
         // Some editors put a mark at the start that says "this is UTF-8".
         front.body = if text.starts_with("\u{FEFF}") { text[3..].clone() } else { text.clone() }
         tell_misplaced(file, front.body, 1, mut messages)
+        check_post_at(file, front, before, mut messages)
         return front
     }
+    front.opening_line = first_line
     let at = next
     let line = first_line + 1
     let closing: Option<u64> = .None
@@ -89,6 +96,7 @@ priv fn read_front(file: str, written: str, mut messages: Vec<bloodbinder.Messag
     for i in pages.repeated([p.name.clone() for p in front.params]) {
         messages.push(error(file, front.param_lines[i], "`${bloodbinder.shown(front.params[i].name)}` is there twice, once below `params` and once beside it; expected it below `params` only"))
     }
+    check_post_at(file, front, before, mut messages)
     front
 }
 
@@ -383,6 +391,7 @@ pub struct Given { pub extension: str, pub path: str, priv front: Front, priv no
 pub struct Refused { pub category: extension.Category, pub text: str }
 
 /// What a page of a source can say.
+priv const POST_KEYS: [str; 3] = ["summary", "expires", "id"]
 priv const GIVEN_KEYS: [str; 11] = ["path", "title", "description", "date", "updated", "draft", "weight", "slug", "template", "params", "body"]
 
 /// A page has as many values as front matter can have. A path is at most so long, and a part of an address fits into the name of a file.
@@ -391,12 +400,17 @@ priv const MAX_PATH: u64 = 500
 priv const MAX_PART: u64 = 255
 
 /// Checks a page of the content source `name`, whose pages are in `folder`. Front matter forgives more, because its author reads the warnings. A program gets an error for each doubt.
-pub fn given(name: str, folder: str, fields: [pages.Entry]) -> Given fails { Refused } {
-    let front = Front { extension: name.clone() }
+pub fn given(name: str, folder: str, fields: [pages.Entry], section: str = "") -> Given fails { Refused } {
+    let post = if fields.find_index({ f => f.name == "path" }) is .Some(i) && fields[i].value is .Text(path) {
+        is_blog_post("$folder/$path", section)
+    } else { false }
+    let front = Front { extension: name.clone(), is_post: post }
     let path = ""
     for f in fields {
-        if !is_one_of(f.name, GIVEN_KEYS) {
-            let (like, _) = nearest(f.name, GIVEN_KEYS)
+        if !is_one_of(f.name, GIVEN_KEYS) && !(post && is_one_of(f.name, POST_KEYS)) {
+            let known = GIVEN_KEYS.to_vec()
+            if post { for key in POST_KEYS { known.push(key.clone()) } }
+            let (like, _) = nearest(f.name, known)
             fail no_page("unknown field `${brief(f.name)}`; the nearest known field is `$like`. What only your templates know goes into `params`. A newer version of Bloodbinder may know more fields")
         }
         if f.value is .Nothing { fail no_page("`${f.name}` is null; expected a value, or a page without this field") }
@@ -412,6 +426,7 @@ pub fn given(name: str, folder: str, fields: [pages.Entry]) -> Given fails { Ref
         } catch { Fault { text, .. } => fail no_page(text) }
     }
     check_path(path, folder)?
+    check_post(front) catch { Fault { text, .. } => fail no_page(text) }
     if front.slug is .Some(slug) { check_slug(slug, path)? }
     if front.body.starts_with("\u{FEFF}") { front.body = front.body[3..].clone() }
     let out = Given { extension: name.clone(), path: "$folder/$path", front, notes: [] }
@@ -424,6 +439,7 @@ pub fn different_fields(a: Given, b: Given) -> Vec<str> {
     let (x, y) = (a.front.clone(), b.front.clone())
     let out: Vec<str> = []
     for (name, is_same) in [
+        ("summary", x.post.summary == y.post.summary), ("expires", written_date(x.post.expires) == written_date(y.post.expires)), ("id", x.post.id == y.post.id),
         ("title", x.title == y.title), ("description", x.description == y.description), ("date", written_date(x.date) == written_date(y.date)), ("updated", written_date(x.updated) == written_date(y.updated)),
         ("draft", x.draft == y.draft), ("weight", x.weight == y.weight), ("slug", x.slug == y.slug), ("template", x.template == y.template),
         ("params", entries_text(x.params) == entries_text(y.params)), ("body", x.body == y.body),
@@ -514,6 +530,22 @@ priv fn check_body(mut g: Given) fails { Refused } {
 }
 
 priv fn use_field(mut front: Front, file: str, f: Field, mut messages: Vec<bloodbinder.Message>) fails { Fault } {
+    if front.is_post && is_one_of(f.name, POST_KEYS) {
+        let .Text(text) = f.value else { fail wrong(f, if f.name == "expires" { "a quoted date" } else { "text" }) }
+        match f.name {
+            "summary" => front.post.summary = .Some(text.clone()),
+            "expires" => {
+                let .Some(date) = date_of(text) else { fail wrong(f, DATE_FORMS) }
+                front.post.expires = .Some(date)
+                front.expires_line = f.line
+            },
+            _ => {
+                if !valid_post_id(text) { fail wrong(f, "non-empty text of at most 512 UTF-8 bytes with no whitespace or characters forbidden in XML") }
+                front.post.id = .Some(text.clone())
+            },
+        }
+        return
+    }
     // `title:` with nothing after it is the same as no title.
     let (_, distance) = nearest(f.name, PAGE_KEYS)
     if distance == 0 && f.value is .Nothing { return }

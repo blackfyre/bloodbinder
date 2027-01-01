@@ -77,6 +77,7 @@ pub struct Answers { pub pages: Vec<content.Given>, pub warnings: Vec<bloodbinde
 pub struct Conversation {
     priv name: str,
     priv folder: str,
+    priv blog_section: str,
     priv pages: Vec<content.Given>,
     /// The line that gave each path, and the folders in all paths.
     priv lines: Map<str, u64>,
@@ -87,8 +88,8 @@ pub struct Conversation {
     priv done: u64,
 }
 
-pub fn Conversation.new(e: extension.Extension) -> Conversation {
-    Conversation { name: e.name.clone(), folder: e.table.folder.clone(), pages: [], lines: Map.new<str, u64>(), folders: Set.new<str>(), values: 0, warnings: [], done: 0 }
+pub fn Conversation.new(e: extension.Extension, blog_section: str = "") -> Conversation {
+    Conversation { name: e.name.clone(), folder: e.table.folder.clone(), blog_section: blog_section.clone(), pages: [], lines: Map.new<str, u64>(), folders: Set.new<str>(), values: 0, warnings: [], done: 0 }
 }
 
 /// What follows from a line, for `programs.run`. `secrets` are those of the program.
@@ -105,9 +106,9 @@ pub fn Conversation.end(move c: Conversation, f: programs.Finished) -> Answers f
 }
 
 /// The whole conversation with a program.
-pub fn ask(e: extension.Extension, r: programs.Ready, request: str, limits: programs.Limits, w: programs.Watch) -> Answers
+pub fn ask(e: extension.Extension, r: programs.Ready, request: str, limits: programs.Limits, w: programs.Watch, blog_section: str = "") -> Answers
     needs { std.sys.Process, std.sys.Signals, std.sys.Fs, std.sys.Clock } fails { extension.Failure, programs.Interrupted } {
-    let c = Conversation.new(e)
+    let c = Conversation.new(e, blog_section)
     let f = programs.run(r, request, limits, w, { line => c.take(line, r.secrets()) })?
     (move c).end(f)?
 }
@@ -177,7 +178,7 @@ priv fn Conversation.take_page(mut c: Conversation, number: u64, root: std.json.
     c.values += content.MAX_VALUES_OF_PAGE - left
     if c.values > MAX_VALUES { fail failure(c.name, .Limit, "$place: all pages together have more than $MAX_VALUES values; expected at most so many") }
     let .Map(entries) = value else { return }
-    let page = content.given(c.name, c.folder, entries) catch { content.Refused { category, text } => fail failure(c.name, category, "${with_page(place, root, secrets)}: $text") }
+    let page = content.given(c.name, c.folder, entries, c.blog_section) catch { content.Refused { category, text } => fail failure(c.name, category, "${with_page(place, root, secrets)}: $text") }
     let path = page.path.clone()
     if c.lines.lookup(path) is .Some(first) { fail c.refused(place, root, "line $first has a page with the same path; expected each path once", secrets) }
     c.lines.insert(path.clone(), number)

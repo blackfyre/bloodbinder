@@ -1,0 +1,6 @@
+<!doctype html>
+<title>{{ page.title }}</title>
+<h1>{{ page.title | upper }}</h1>
+<p>{{ site.params.blog }} / {{ site.params.menu }} / {{ site.params.sitemap }}</p>
+<p>{{ page.params.summary }}: {{ page.params.tags | join(", ") }}</p>
+{{ page.content }}

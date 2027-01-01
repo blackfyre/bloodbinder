@@ -87,6 +87,21 @@
           "type": "string",
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}([Tt ][0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?([Zz]|[+-][0-9]{2}:[0-9]{2})?)?$"
         },
+        "summary": {
+          "description": "Plain text on a post.",
+          "type": "string"
+        },
+        "expires": {
+          "description": "The time when a post becomes excluded.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}([Tt ][0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?([Zz]|[+-][0-9]{2}:[0-9]{2})?)?$"
+        },
+        "id": {
+          "description": "A post's permanent identifier. The build checks its byte length and characters.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
         "draft": {
           "type": "boolean"
         },

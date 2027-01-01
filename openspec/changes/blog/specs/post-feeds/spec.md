@@ -55,7 +55,7 @@ Never add build time.
 
 ### Requirement: Permanent identifiers
 With a feed enabled each non-draft post, even outside the limit or publication interval, SHALL supply `id`.
-Require non-empty text of at most 512 UTF-8 bytes with no whitespace or XML-invalid characters.
+Whether or not the feed is enabled, require a supplied `id` to be non-empty text of at most 512 UTF-8 bytes with no whitespace or XML-invalid characters.
 Reject duplicates across those posts with both origins. Write the exact value as XML text in `guid` with `isPermaLink="false"`.
 Never derive it from a location. Use only a supplied value in the feed.
 
