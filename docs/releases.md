@@ -183,13 +183,19 @@ The maintainer has set all of this. It was read with the commands of step 3 on 1
   gh workflow run pages.yml --ref main
   ```
 
-  The workflow `release` works only on `main`. A correction on another branch needs an edit of that workflow first.
+- **A correction while `main` holds more than corrections** is made on a branch from the tag of the last release. The workflow `release` works on `main` and on `release-0.1`, from which version 0.1.2
+  comes; another branch needs an edit of that workflow first, on the branch itself. Differences from the steps above:
+  - **Step 3** does not apply, because the workflow `check` runs only for `main`. The workflow `release` runs the same checks before it makes the draft, except `tools/test-tools.sh`: run this one by hand.
+  - **Step 4** has `--ref release-0.1` in place of `--ref main`. Commit nothing to either branch until the draft is there.
+  - **The commit has other workflows than `main`**, so the step "Make the draft" can fail with 403 or 404. This way was not tried yet. The checked files are then still there for seven days:
+    `gh run download NUMBER -n release` gets them, and an administrator makes the draft with the last command of that step and the commit of the run.
+  - **The newest version** is published as in step 7. The workflow `pages` then publishes the documentation from its tag.
 
 ## What can fail
 
 | What fails | How to notice it | What to do |
 |---|---|---|
-| The workflow `release` was started on another branch, or `pages` by hand on another branch or a tag | The run ends at once, and its jobs are skipped | Start it with `--ref main` |
+| The workflow `release` was started on another branch than `main` or `release-0.1`, or `pages` by hand on another branch than `main` or a tag | The run ends at once, and its jobs are skipped | Start it with `--ref main`, or `release` with `--ref release-0.1` |
 | The version is 0.0.0, or has a tag already | The step "Read the version" fails and says so | Set the version in a pull request |
 | A check fails, or the build is not repeatable | The step "Run the checks" or "Build it again and compare" fails. No draft is there | Correct it on `main` and start again. After a fault of the network, `gh run rerun NUMBER` is enough |
 | There is a draft or a release of this version | The step "Make the draft" fails and says so | Remove the draft, see below |
