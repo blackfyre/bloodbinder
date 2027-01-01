@@ -22,39 +22,89 @@ priv struct Examples {
     priv elements: Vec<Value>,
 }
 
-/// Messages about the templates that `used` names, and those that they use. Others may be unfinished. `reported` are the messages of the pages.
-priv fn unknown_names(t: Templates, used: [str], reported: [bloodbinder.Message]) -> Vec<bloodbinder.Message> {
-    let x = examples()
+/// Check the templates that the pages use and their helpers. Attribute static errors to the first body call when there is one.
+priv fn check_names(t: Templates, used: [str], page_templates: [str], mut found: Findings) {
+    let active = within_reach(t, used)
+    let active_set = Set.new<u64>()
+    for i in active { let _ = active_set.insert(i) }
+    let body_places = body_places_of(t, found)
+    let page_reach = if body_places.is_empty() { [] } else { within_reach(t, page_templates) }
+    let has_table = active.find_index({ i => t.list[i].name == TABLE_TEMPLATE }) is .Some(_)
+    let x = examples(has_table)
+    if active.find_index({ i => is_shortcode_template(t.list[i].name) }) is .Some(_) {
+        x.names.insert("shortcode", shortcode_data("", [], ""))
+    }
     // First what each name holds, while others are still to come. Then those that no template gives count as anything, and so does what comes from them.
     for is_complete in [false, true] {
         x.is_complete = is_complete
         loop {
             x.has_changed = false
-            for template in t.list { set_element(mut x, t, template.name); look_through(mut x, template) }
+            for i in 0..t.list.len() {
+                let template = t.list[i]
+                if template.fault is .Some(_) || (checked_when_used(template.name) && !active_set.contains(i)) { continue }
+                set_element(mut x, t, template.name)
+                look_through(mut x, template)
+            }
             if !x.has_changed { break }
         }
     }
     // What was missed before all of this was known can be right.
     x.misses = []
-    let out: Vec<bloodbinder.Message> = []
     let told = Set.new<str>()
-    for m in reported { let _ = told.insert("${m.file}:${m.line}:${first_words(m.text)}") }
-    for i in within_reach(t, used) {
-        set_element(mut x, t, t.list[i].name)
-        look_through(mut x, t.list[i])
+    for f in found.list {
+        let m = f.message
+        let _ = told.insert("${m.file}:${m.line}:${first_words(m.text)}")
+    }
+    for i in active {
+        let template = t.list[i]
+        if template.fault is .Some(_) { continue }
+        let place = body_places.lookup(i)
+        let body_only = place is .Some(_) && !page_reach.contains(i)
+        if body_only { x.shared[1].truncate(x.shared[1].len() - 1) }
+        set_element(mut x, t, template.name)
+        look_through(mut x, template)
+        if body_only { x.shared[1].push(entry("content", .Nothing)) }
         for miss in std.mem.take(mut x.misses) {
-            if told.insert("${t.list[i].file}:${miss.line}:${first_words(miss.text)}") { out.push(error(t.list[i].file, miss.line, miss.text)) }
+            if told.insert("${template.file}:${miss.line}:${first_words(miss.text)}") {
+                let m = error(template.file, miss.line, miss.text)
+                if place is .Some(p) { note(m, p.page, p.description, mut found, p.owner) }
+                else { note(m, 0, "", mut found) }
+            }
         }
     }
-    out
+}
+
+/// Visit each quoted helper once, in order of the body calls that can reach it.
+priv fn body_places_of(t: Templates, found: Findings) -> Map<u64, BodyPlace> {
+    let places = Map.new<u64, BodyPlace>()
+    for name in found.chosen {
+        let .Some(place) = found.body_places.lookup(name) else { continue }
+        let .Some(first) = t.names.lookup(name) else { continue }
+        if places.contains(first) { continue }
+        let pending: Vec<u64> = [first]
+        places.insert(first, place.clone())
+        let next: u64 = 0
+        while next < pending.len() {
+            let i = pending[next]
+            next += 1
+            for u in t.list[i].uses {
+                if t.names.lookup(u.name) is .Some(k) && !places.contains(k) {
+                    places.insert(k, place.clone())
+                    pending.push(k)
+                }
+            }
+        }
+    }
+    places
 }
 
 /// Sets what `element` holds in the template `name`, unless a template gives this name to something else.
 priv fn set_element(mut x: Examples, t: Templates, name: str) {
     if x.names.lookup("element") is .Some(.Nothing) { return }
-    let at = ELEMENT_TEMPLATES.find_index({ e => e == name }) ?? 4
+    let all = ELEMENT_TEMPLATES.len()
+    let at = ELEMENT_TEMPLATES.find_index({ e => e == name }) ?? all
     // One that another template includes can get another element.
-    if at < 4 && t.list.find_index({ other => other.uses.find_index({ u => u.name == name }) is .Some(_) }) is .Some(_) { at = 4 }
+    if at < all && t.list.find_index({ other => other.uses.find_index({ u => u.name == name }) is .Some(_) }) is .Some(_) { at = all }
     x.names.insert("element", x.elements[at].clone())
 }
 
@@ -62,7 +112,7 @@ priv fn set_element(mut x: Examples, t: Templates, name: str) {
 priv fn first_words(text: str) -> str { text.split(";")[0].split(" (in the ")[0].clone() }
 
 /// A small site, as templates get it, so that the names are the same ones.
-priv fn examples() -> Examples {
+priv fn examples(has_table: bool) -> Examples {
     let file = pages.File { file: "a.txt", address: "/a.txt", url: "/a.txt" }
     let page = pages.Page {
         kind: .Page, file: "a.md", has_file: true, address: "/a/", url: "/a/", title: "", title_in_body: false, description: "", date: .None, updated: .None, weight: .None,
@@ -90,8 +140,16 @@ priv fn examples() -> Examples {
         if data is .Map(entries) { for e in entries { if position_in(all, e.name) is .None { all.push(e.clone()) } } }
         elements.push(move data)
     }
+    let table = pages.Element { shape: .Table { align: [], head: [], rows: [] }, id: "", classes: [""], attributes: [], html_attributes: [], parts: [], line: 1 }
+    let fields = element_fields(table)
+    fields.push(entry("head", .List([cell_data("", "")])))
+    fields.push(entry("rows", .List([.List([cell_data("", "")])])))
+    if has_table {
+        for e in fields { if position_in(all, e.name) is .None { all.push(e.clone()) } }
+    }
+    elements.push(.Map(fields))
     elements.push(.Map(all))
-    names.insert("element", elements[4].clone())
+    names.insert("element", elements[ELEMENT_TEMPLATES.len()].clone())
     Examples { elements, shared, names, has_changed: false, asked: Set.new<str>(), any_asked: false, is_complete: false, misses: [] }
 }
 

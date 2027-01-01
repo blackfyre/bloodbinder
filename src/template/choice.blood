@@ -81,11 +81,12 @@ priv fn misspelt_files(site: pages.Site, own: [str], used: [str], t: Templates) 
         for u in template.uses { names.push(u.name.clone()) }
     }
     let built_in = [s.name.clone() for s in built_in_templates()]
+    let has_table = contains_name(own, TABLE_TEMPLATE)
     for part in site.parts {
         if !part.starts_with(FOLDER) { continue }
         let name = part[FOLDER.len()..].clone()
         if contains_name(built_in, name) || contains_name(names, name) { continue }
-        if unknown_elements(part, names) is .Some(m) { out.push(move m); continue }
+        if unknown_elements(part, names, has_table) is .Some(m) { out.push(move m); continue }
         let .Some(like) = close_name(name, built_in) else { continue }
         if contains_name(own, like) { continue }
         out.push(bloodbinder.Message { level: .Warning, file: part.clone(), line: 0, text: "nothing uses this file; expected the name `$like`, if it is there to replace that built-in template. Rename it, or remove it" })

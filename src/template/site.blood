@@ -6,12 +6,23 @@ namespace template
 pub struct Written { pub pages: Option<Vec<str>>, pub not_found: str = "", pub messages: Vec<bloodbinder.Message> }
 
 /// A message about a template, the place in the site where it came up first, and the pages that have it.
-priv struct Finding { priv message: bloodbinder.Message, priv place: str, priv pages: Set<u64> }
+priv struct Finding { priv message: bloodbinder.Message, priv place: str, priv pages: Set<u64>, priv owner: str }
+
+priv struct BodyPlace { priv page: u64, priv description: str, priv owner: str }
 
 /// One mistake in a template comes up on every page that uses it, and is reported once.
 /// `chosen` are the templates that the pages included by a name that a value gave, and those that wrote a part of their text. `work` is what functions did for the page
 /// that is being written.
-priv struct Findings { priv list: Vec<Finding>, priv known: Map<str, u64>, priv failed: bool, priv chosen: Vec<str>, priv work: Work = Work { } }
+priv struct Findings {
+    priv list: Vec<Finding> = [],
+    priv known: Map<str, u64> = Map.new<str, u64>(),
+    priv failed: bool = false,
+    priv chosen: Vec<str> = [],
+    priv body_places: Map<str, BodyPlace> = Map.new<str, BodyPlace>(),
+    priv page_includes: Vec<str> = [],
+    priv source_counts: Map<str, u64> = Map.new<str, u64>(),
+    priv work: Work = Work { },
+}
 
 /// Most servers and hosts look here for the page that answers an unknown address.
 pub const NOT_FOUND: str = "/404.html"
@@ -39,7 +50,7 @@ pub fn write_loaded(site: pages.Site, contents: [pages.Content], own: [Source], 
     let .Some(t) = templates else { return stopped(messages) }
     if bloodbinder.has_errors(messages) { return stopped(messages) }
 
-    let found = Findings { list: [], known: Map.new<str, u64>(), failed: false, chosen: [] }
+    let found = Findings { }
     let data = Data { names: [], shared: shared_data(site, contents, style) }
     let shortcodes = shortcodes_of(site.parts)
     let texts: Vec<str> = []
@@ -47,9 +58,10 @@ pub fn write_loaded(site: pages.Site, contents: [pages.Content], own: [Source], 
     // what each script has until then would take its memory once for every page.
     let spent: Vec<Work> = []
     for i in 0..contents.len() {
-        found.work = Work { }
-        texts.push(content_html(t, mut data, i, site.pages[i].file, contents[i].parts, shortcodes, .Page, mut found))
-        spent.push(Work { steps: found.work.steps, size: found.work.size })
+        let parts = contents[i].parts
+        found.work = Work { shared: has_custom_blocks(parts) }
+        texts.push(content_html(t, mut data, i, site.pages[i], parts, shortcodes, .Page, mut found))
+        spent.push(Work { steps: found.work.steps, size: found.work.size, shared: found.work.shared, called_function: found.work.called_function })
     }
     // Only now, so that a template for code cannot find the content of some pages and not of others.
     for i in 0..texts.len() { data.shared[i + 1].push(entry("content", .Marked { text: std.mem.take(mut texts[i]), form: .Html })) }
@@ -69,15 +81,16 @@ pub fn write_loaded(site: pages.Site, contents: [pages.Content], own: [Source], 
         found.work = Work { }
         not_found = rendered_page(t, choose(p, names).name, data, site.pages.len(), "page for unknown addresses", names, mut found)
     }
-    let failed = found.failed
-    let chosen = found.chosen.clone()
-    messages = reported(move found)
     let used = [c.name.clone() for c in choices]
     // Only what these pages use, and not what a draft would use.
     let run = used.clone()
     if !has_own { run.push(NOT_FOUND[1..].clone()) }
-    for name in chosen { run.push(name.clone()) }
-    for m in unknown_names(t, run, messages) { messages.push(m.clone()); failed = true }
+    let page_templates = run.clone()
+    for name in found.page_includes { page_templates.push(name.clone()) }
+    for name in found.chosen { run.push(name.clone()) }
+    check_names(t, run, page_templates, mut found)
+    let failed = found.failed
+    messages = reported(move found)
     for name in [NOT_FOUND[1..].clone(), "code.html"] { used.push(name.clone()) }
     for l in site.left_out { if !l.template.is_empty() { used.push(l.template.clone()) } }
     for m in misspelt_files(site, names, used, t) { messages.push(m.clone()) }
@@ -148,37 +161,117 @@ priv fn stopped(messages: Vec<bloodbinder.Message>) -> Written {
     Written { pages: .None, messages: sorted }
 }
 
-/// The text of a page, with each code block written by the template `code.html`, and each element by its own. What stands inside an element is written first.
-priv fn content_html(t: Templates, mut data: Data, i: u64, file: str, parts: [pages.Part], shortcodes: Shortcodes, output: pages.Output, mut found: Findings) -> str {
+/// Use one budget for the entire body if any part uses a shortcode or table template.
+priv fn has_custom_blocks(parts: [pages.Part]) -> bool {
+    for part in parts {
+        match part {
+            .Shortcode { .. } => return true,
+            .Element { element } => if element.shape is .Table { .. } || has_custom_blocks(element.parts) { return true },
+            _ => {},
+        }
+    }
+    false
+}
+
+/// The text of a page. Write children before parents and carry the output form and work through every part.
+priv fn content_html(t: Templates, mut data: Data, i: u64, p: pages.Page, parts: [pages.Part], shortcodes: Shortcodes, output: pages.Output, mut found: Findings) -> str {
     let out = ""
+    let owner = if found.work.shared { p.extension } else { "" }
     for part in parts {
         match part {
             .Html { html: h } => out.push(h),
-            // Until the two renderers are connected, refuse new parts rather than publish an incomplete page.
             .Shortcode { call } => {
-                let reason = match shortcodes.lookup(call.name, output) {
-                    .Some(name) => "cannot render `$name` yet",
-                    .None => "unknown shortcode `${call.name}`; expected `templates/shortcodes/${call.name}.html`",
-                }
-                note(error(file, call.line, reason), i, file, mut found)
-            },
-            .Element { element } => {
-                if element.shape is .Table { .. } {
-                    note(error(file, element.line, "cannot render a table template yet"), i, file, mut found)
+                let place = block_place("shortcode `${call.name}`", p, call.line)
+                let .Some(name) = shortcodes.lookup(call.name, output) else {
+                    let why = "unknown shortcode `${call.name}`; expected `templates/shortcodes/${call.name}.html`"
+                    let m = error(p.file, call.line, why)
+                    if p.extension.is_empty() { note(m, i, place, mut found) }
+                    else { note(sources.of_page(p.extension, m), i, "", mut found, p.extension) }
                     continue
                 }
-                let inner = content_html(t, mut data, i, file, element.parts, shortcodes, output, mut found)
+                let inner = content_html(t, mut data, i, p, call.parts, shortcodes, output, mut found)
+                note_body_template(mut found, name, BodyPlace { page: i, description: place.clone(), owner: p.extension.clone() })
+                data.names = [entry("shortcode", shortcode_data(call.name, call.args, move inner)), entry("page", page_at(i)), entry("site", .Shared(0))]
+                out.push(rendered(t, name, data, i, place, mut found, p.extension))
+            },
+            .Element { element } => {
+                let value = if element.shape is .Table { .. } {
+                    table_value(t, mut data, i, p, element, shortcodes, output, mut found) catch {
+                        Fault { text, .. } => {
+                            note(error("$FOLDER$TABLE_TEMPLATE", 0, text), i, block_place("table", p, element.line), mut found, p.extension)
+                            continue
+                        },
+                    }
+                } else {
+                    let inner = content_html(t, mut data, i, p, element.parts, shortcodes, output, mut found)
+                    element_data(element, inner)
+                }
                 note_chosen(mut found, element_template(element.shape))
-                out.push(element_html(t, mut data, i, file, element, inner, mut found))
+                out.push(element_html(t, mut data, i, p, element, move value, mut found))
             },
             .Code { block } => {
                 note_chosen(mut found, "code.html")
                 data.names = [entry("code", code_data(block)), entry("page", page_at(i)), entry("site", .Shared(0))]
-                out.push(rendered(t, "code.html", data, i, "code block at ${bloodbinder.shown(file)}:${block.line}", mut found))
+                let place = if owner.is_empty() { "code block at ${bloodbinder.shown(p.file)}:${block.line}" } else { block_place("code block", p, block.line) }
+                out.push(rendered(t, "code.html", data, i, place, mut found, owner))
             },
         }
+        if found.work.shared && out.len() > MAX_OUTPUT {
+            let m = error(p.file, p.body_line, too_much_output())
+            if p.extension.is_empty() { note(m, i, "body of ${bloodbinder.shown(p.file)}", mut found) }
+            else { note(sources.of_page(p.extension, m), i, "", mut found, p.extension) }
+            return ""
+        }
+        if found.work.output > MAX_OUTPUT { break }
     }
     out
+}
+
+/// The message names the original file or the text supplied by an extension.
+priv fn block_place(what: str, p: pages.Page, line: u64) -> str {
+    if p.extension.is_empty() { return "$what at ${bloodbinder.shown(p.file)}:$line" }
+    "$what in extension ${p.extension}, page ${bloodbinder.shown(extension.shortened(p.file))}, line $line of its text"
+}
+
+priv fn note_body_template(mut found: Findings, name: str, place: BodyPlace) {
+    note_chosen(mut found, name)
+    if !found.body_places.contains(name) { found.body_places.insert(name.clone(), place.clone()) }
+}
+
+priv fn too_much_output() -> str { "this page is larger than $MAX_OUTPUT bytes; expected a smaller one" }
+
+/// Build head and rows in their original order. Check the storage for every cell, including padding, before making the lists.
+priv fn table_value(t: Templates, mut data: Data, i: u64, p: pages.Page, e: pages.Element, shortcodes: Shortcodes, output: pages.Output, mut found: Findings) -> Value fails { Fault } {
+    let .Table { align, head, rows } = e.shape else { return .Nothing }
+    let fields = element_fields(e)
+    let size = PART_SIZE * (3 + rows.len()) + "head".len() + "rows".len()
+    for f in fields { size += f.name.len() + size_of(f.value) }
+    let cells = head.len()
+    for row in rows { cells += row.len() }
+    let each = size_of(cell_data("", ""))
+    check_size(size, cells, each, 0)?
+    size += cells * each
+    found.work.steps += cells
+    if found.work.steps > MAX_STEPS { fail too_many_steps(0, found.work.called_function) }
+
+    let headings = cell_values(t, mut data, i, p, e.parts, head, align, shortcodes, output, mut found, mut size)?
+    let body: Vec<Value> = Vec.with_capacity(rows.len())
+    for row in rows { body.push(cell_values(t, mut data, i, p, e.parts, row, align, shortcodes, output, mut found, mut size)?) }
+    fields.push(entry("head", move headings))
+    fields.push(entry("rows", .List(body)))
+    .Map(fields)
+}
+
+priv fn cell_values(t: Templates, mut data: Data, i: u64, p: pages.Page, parts: [pages.Part], row: [pages.Cell], align: [str], shortcodes: Shortcodes, output: pages.Output, mut found: Findings, mut size: u64) -> Value fails { Fault } {
+    let values: Vec<Value> = Vec.with_capacity(row.len())
+    for k in 0..row.len() {
+        let c = row[k]
+        let html = content_html(t, mut data, i, p, parts[c.start..c.end], shortcodes, output, mut found)
+        size += align[k].len() + html.len()
+        check_size(size, 0, 0, 0)?
+        values.push(cell_data(align[k], move html))
+    }
+    .List(values)
 }
 
 /// A whole page. An empty one is seldom meant, so it gives a warning about the site's own template that writes it: the outermost base template decides what a
@@ -186,7 +279,7 @@ priv fn content_html(t: Templates, mut data: Data, i: u64, file: str, parts: [pa
 priv fn rendered_page(t: Templates, name: str, data: Data, i: u64, place: str, own: [str], mut found: Findings) -> str {
     let had_failed = found.failed
     found.failed = false
-    let html = rendered(t, name, data, i, place, mut found)
+    let html = rendered(t, name, data, i, place, mut found, "", true)
     let chain = base_chain(t.list, t.names, name)
     if !found.failed && html.trim().is_empty() && !chain.is_empty() {
         let last = t.list[chain[chain.len() - 1]]
@@ -220,35 +313,56 @@ priv fn without_controls(html: str) -> str {
 }
 
 /// `i` is the page, and `place` says for messages what the template is used for.
-priv fn rendered(t: Templates, name: str, data: Data, i: u64, place: str, mut found: Findings) -> str {
+priv fn rendered(t: Templates, name: str, data: Data, i: u64, place: str, mut found: Findings, owner: str = "", whole_page: bool = false) -> str {
     let Rendering { html: out, messages, chosen, work } = t.render(name, data, std.mem.replace(mut found.work, Work { }))
     found.work = move work
-    for m in messages { note(m, i, place, mut found) }
-    for c in chosen { note_chosen(mut found, c) }
+    for m in messages { note(m, i, place, mut found, owner) }
+    let body = found.body_places.lookup(name)
+    for c in chosen {
+        note_chosen(mut found, c)
+        if whole_page && !contains_name(found.page_includes, c) { found.page_includes.push(c.clone()) }
+        if !whole_page && body is .Some(origin) && !found.body_places.contains(c) { found.body_places.insert(c.clone(), origin.clone()) }
+    }
     out ?? ""
 }
 
 priv fn note_chosen(mut found: Findings, name: str) { if !contains_name(found.chosen, name) { found.chosen.push(name.clone()) } }
 
-priv fn note(m: bloodbinder.Message, i: u64, place: str, mut found: Findings) {
+priv fn note(m: bloodbinder.Message, i: u64, place: str, mut found: Findings, owner: str = "") {
     if m.level is .Error { found.failed = true }
     let key = m.line_of_text()
     if found.known.lookup(key) is .Some(k) {
         let _ = found.list[k].pages.insert(i)
         return
     }
+    if !owner.is_empty() {
+        let kind = if m.level is .Error { "errors" } else { "warnings" }
+        let source_key = "$i $kind"
+        let count = found.source_counts.lookup(source_key) ?? 0
+        if count > sources.MAX_OF_PAGE { return }
+        found.source_counts.insert(source_key, count + 1)
+        if count == sources.MAX_OF_PAGE {
+            let on = Set.new<u64>()
+            let _ = on.insert(i)
+            found.list.push(Finding { message: bloodbinder.Message { level: m.level, file: "", line: 0, text: "this page has more $kind, which are not shown" }, place: place.clone(), pages: move on, owner: owner.clone() })
+            return
+        }
+    }
     found.known.insert(key, found.list.len())
     let on = Set.new<u64>()
     let _ = on.insert(i)
-    found.list.push(Finding { message: m.clone(), place: place.clone(), pages: move on })
+    found.list.push(Finding { message: m.clone(), place: place.clone(), pages: move on, owner: owner.clone() })
 }
 
 priv fn reported(move found: Findings) -> Vec<bloodbinder.Message> {
     let out: Vec<bloodbinder.Message> = []
+    let told = sources.Told.new()
     for f in found.list {
         let others = f.pages.len() - 1
         let more = if others == 0 { "" } else if others == 1 { " and 1 more page" } else { " and $others more pages" }
-        out.push(bloodbinder.Message { text: "${f.message.text} (in the ${f.place}$more)", ..f.message.clone() })
+        let text = if f.place.is_empty() { f.message.text.clone() } else { "${f.message.text} (in the ${f.place}$more)" }
+        let m = bloodbinder.Message { text, ..f.message.clone() }
+        if f.owner.is_empty() { out.push(move m) } else { told.add_worded(mut out, f.owner, m) }
     }
     bloodbinder.sort_messages(mut out)
     out

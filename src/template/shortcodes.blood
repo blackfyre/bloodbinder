@@ -10,16 +10,36 @@ pub fn shortcodes_of(parts: [str]) -> Shortcodes {
     let feeds = Map.new<str, bool>()
     let variants = Set.new<str>()
     for part in parts {
-        if !part.starts_with(prefix) || !part.ends_with(".html") { continue }
+        if !part.starts_with(prefix) { continue }
         let feed = part.ends_with(".feed.html")
-        let name = part[prefix.len()..part.len() - (if feed { ".feed.html".len() } else { ".html".len() })]
-        if !pages.is_shortcode_name(name) { continue }
+        let .Some(name) = shortcode_stem(part, prefix.len()) else { continue }
         if feed { let _ = variants.insert(name.clone()) } else { feeds.insert(name.clone(), false) }
     }
     let names = feeds.keys()
     names.sort()
     for name in names { if variants.contains(name) { feeds.insert(name.clone(), true) } }
     Shortcodes { names, feeds }
+}
+
+priv fn shortcode_stem(file: str, prefix: u64) -> Option<str> {
+    if !file.ends_with(".html") { return .None }
+    let suffix = if file.ends_with(".feed.html") { ".feed.html" } else { ".html" }
+    let name = file[prefix..file.len() - suffix.len()]
+    if pages.is_shortcode_name(name) { .Some(name.clone()) } else { .None }
+}
+
+priv fn is_shortcode_template(name: str) -> bool {
+    name.starts_with("shortcodes/") && shortcode_stem(name, "shortcodes/".len()) is .Some(_)
+}
+
+priv fn checked_when_used(name: str) -> bool { name == TABLE_TEMPLATE || is_shortcode_template(name) }
+
+priv fn shortcode_data(name: str, args: [pages.Attribute], move body: str) -> Value {
+    .Map([
+        entry("name", text(name)),
+        entry("args", attributes_as(args)),
+        entry("content", .Marked { text: move body, form: .Html }),
+    ])
 }
 
 /// The template name relative to templates/, or nothing for an unknown call. Markdown checks with .Page.
