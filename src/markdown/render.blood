@@ -2,6 +2,8 @@
 ///
 /// Some things are known only at the end: the numbers of footnotes, identifiers, attributes that stand below their block, and the addresses of
 /// other pages. Their places in the output hold a zero byte, a letter, a number and a zero byte until `finish` fills them. No other zero byte reaches the output.
+///
+/// An element that the site has a template for is a `Piece`. Places of the kinds 'B' and 'E', or 'I' for one in a line of text, stand where it begins and ends.
 namespace markdown
 
 /// The attributes of one element. `names` are those of `others`; `add_other` keeps both. `line` is where the last of them are written and `mark_line` where `mark` is, for messages.
@@ -10,7 +12,8 @@ priv struct Slot { priv id: str, priv classes: Vec<str>, priv others: Vec<pages.
 /// A quote, list or item whose end has not come. A footnote's item collects its text apart from the page.
 @derive(Copy)
 priv enum Open {
-    Quote { slot: u64, alert: bool },
+    /// `is_piece` is whether a template writes it.
+    Quote { slot: u64, alert: bool, is_piece: bool },
     /// `slot` is there once an item was written: a list of footnotes only is not.
     List { slot: Option<u64>, ordered: bool },
     Item { slot: u64 },
@@ -25,8 +28,15 @@ priv struct Cursor {
 }
 
 /// A link or image whose end has not come. `written` is the address as the inline parser gives it, `end` what closes the element, and `slot` holds
-/// the attributes of an image. `link` is there when the address has to be looked up in the site.
-priv struct Target { priv written: str, priv address: str, priv title: str, priv refused: bool, priv end: str, priv slot: Option<u64>, priv link: Option<u64> }
+/// the attributes of an image. `link` is there when the address has to be looked up in the site, and `piece` when a template writes the element.
+priv struct Target { priv written: str, priv address: str, priv title: str, priv refused: bool, priv end: str, priv slot: Option<u64>, priv link: Option<u64>, priv piece: Option<u64> = .None }
+
+/// An element for its template, as far as it is known while the page is read. An address that has to be looked up is the place of its link, as in the output. `slot` has the
+/// attributes, and `has_title` says that the title of an image stands behind its address and not among them.
+priv struct Piece { priv shape: pages.Shape, priv slot: Option<u64>, priv line: u64, priv has_title: bool = false }
+
+/// Quotes inside each other for a template. Each level is a step deeper in the tree of the page, and the program's stack has an end.
+priv const MAX_QUOTES: u64 = 100
 
 /// An address without a scheme, which may lead to something in the site. `image` is the slot of the image that has it. `width` and `height` are what the
 /// author wrote for that image, or empty.
@@ -37,6 +47,10 @@ priv struct State {
     priv file: str,
     priv raw_html: bool,
     priv heading_ids: bool,
+    priv own: template.Elements,
+    priv pieces: Vec<Piece>,
+    /// How many quotes are open, when the site has a template for them.
+    priv quotes: u64,
     /// Where the lines of `p.text` start, and the number of the first line in the file.
     priv starts: Vec<u64>,
     priv first_line: u64,
@@ -90,7 +104,7 @@ priv fn state(p: Prepared, file: str, first_line: u64, options: Options) -> Stat
     let starts: Vec<u64> = [0]
     for i in 0..p.text.len() { if p.text.byte(i) == '\n' { starts.push(i + 1) } }
     let s = State {
-        p: p.clone(), file: file.clone(), raw_html: options.raw_html, heading_ids: options.heading_ids, starts, first_line,
+        p: p.clone(), file: file.clone(), raw_html: options.raw_html, heading_ids: options.heading_ids, own: options.own, pieces: [], quotes: 0, starts, first_line,
         out: [std.bytes.Bytes.new()], open: [], last: [.None], slots: [], headings: [], codes: [], code_slots: [], references: [], notes: [],
         note_of: Map.new<str, u64>(), note_at: Map.new<u64, u64>(), cursor: Cursor { text: "", at: 0, line: 0, last_break: 0 }, targets: [], in_link: 0, in_image: 0,
         waiting: [], image: .None, box: "", task: "", alone: .None, links: [], raw_ids: [], own_ids: [], text_only: "", after_alert: false, plain: "", skipping: "", html_line: 0, messages: [],
@@ -130,7 +144,22 @@ priv fn put_place(mut s: State, kind: str, number: u64) { put(mut s, "\u{0}$kind
 priv fn new_line(mut s: State) {
     let top = s.out.len() - 1
     let n = s.out[top].len()
-    if n > 0 && s.out[top].byte(n - 1) != '\n' { s.out[top].push_byte('\n') }
+    if n == 0 || s.out[top].byte(n - 1) == '\n' || (s.out[top].byte(n - 1) == 0 && is_edge(s.out[top].view_of())) { return }
+    s.out[top].push_byte('\n')
+}
+
+/// Whether the place at the end of `text` is where a quote for a template begins, or where a block for one ends. Its template writes the line breaks there.
+priv fn is_edge(text: [u8]) -> bool {
+    let start = text.len() - 1
+    while text[start - 1] != 0 { start -= 1 }
+    text[start] == 'B' || text[start] == 'E'
+}
+
+/// Where an element for a template begins.
+priv fn begin_piece(mut s: State, move shape: pages.Shape, slot: Option<u64>, line: u64) -> u64 {
+    s.pieces.push(Piece { shape: move shape, slot, line })
+    put_place(mut s, "B", s.pieces.len() - 1)
+    s.pieces.len() - 1
 }
 
 priv fn new_slot(mut s: State, element: Element, line: u64) -> u64 {
@@ -155,7 +184,7 @@ priv fn go_in(mut s: State, move what: Open) { s.open.push(move what); s.last.pu
 
 priv fn go_out(mut s: State) -> Open {
     let _ = s.last.pop() ?? .None
-    s.open.pop() ?? .Quote { slot: 0, alert: false }
+    s.open.pop() ?? .Quote { slot: 0, alert: false, is_piece: false }
 }
 
 priv fn give(mut s: State, slot: u64, list: [pages.Attribute], line: u64) {
@@ -198,10 +227,11 @@ priv fn write_blocks(mut s: State, batch: md.Batch, mut inlines: md.Inlines) {
             },
             .EndQuote { count } => for _ in 0..count {
                 let slot: Option<u64> = .None
-                let is_alert = false
-                if go_out(mut s) is .Quote { slot: found, alert } { slot = .Some(found); is_alert = alert }
+                let (is_alert, for_template) = (false, false)
+                if go_out(mut s) is .Quote { slot: found, alert, is_piece } { slot = .Some(found); is_alert = alert; for_template = is_piece }
                 new_line(mut s)
-                put(mut s, if is_alert { "</div>\n" } else { "</blockquote>\n" })
+                if s.own.quote { s.quotes -= 1 }
+                if for_template { end_block(mut s) } else { put(mut s, if is_alert { "</div>\n" } else { "</blockquote>\n" }) }
                 set_last(mut s, slot)
             },
             .Item { kind, position, task } => write_item(mut s, kind, position is .First { .. }, task, batch.sources[i].start, line),
@@ -234,7 +264,7 @@ priv fn write_blocks(mut s: State, batch: md.Batch, mut inlines: md.Inlines) {
                     write_inline(mut s, bytes, first, false, mut inlines)
                     if !task.is_empty() { put(mut s, "</label>") }
                     // Such a paragraph has no element of its own; the item takes its attributes.
-                    if s.alone is .Some(image) { set_last(mut s, .Some(image)) } else if s.open[s.open.len() - 1] is .Item { slot } { set_last(mut s, .Some(slot)) }
+                    if s.alone is .Some(image) { if task.is_empty() { mark_alone(mut s) }; set_last(mut s, .Some(image)) } else if s.open[s.open.len() - 1] is .Item { slot } { set_last(mut s, .Some(slot)) }
                     continue
                 }
                 s.out.push(std.bytes.Bytes.new())
@@ -244,6 +274,7 @@ priv fn write_blocks(mut s: State, batch: md.Batch, mut inlines: md.Inlines) {
                 new_line(mut s)
                 if s.box.is_empty() && s.alone is .Some(image) {
                     put(mut s, "$html\n")
+                    if task.is_empty() { mark_alone(mut s) }
                     set_last(mut s, .Some(image))
                     continue
                 }
@@ -261,6 +292,18 @@ priv fn write_blocks(mut s: State, batch: md.Batch, mut inlines: md.Inlines) {
         }
     }
 }
+
+/// The image that was written last is all that its paragraph holds.
+priv fn mark_alone(mut s: State) {
+    let last = s.pieces.len()
+    if !s.own.image || last == 0 { return }
+    if s.pieces[last - 1].shape is .Image { url, text, title, width, height, .. } {
+        s.pieces[last - 1].shape = .Image { url: url.clone(), text: text.clone(), title: title.clone(), width: width.clone(), height: height.clone(), alone: true }
+    }
+}
+
+/// The end of the innermost block for a template. `finish` knows which one it is.
+priv fn end_block(mut s: State) { put_place(mut s, "E", 0) }
 
 priv const ALERTS: [str; 5] = ["note", "tip", "important", "warning", "caution"]
 
@@ -289,6 +332,15 @@ priv fn write_quote(mut s: State, alert: str, line: u64) {
     let is_alert = !alert.is_empty()
     let slot = new_slot(mut s, if is_alert { .Alert } else { .Quote }, line)
     new_line(mut s)
+    if s.own.quote { s.quotes += 1 }
+    if s.own.quote && s.quotes == MAX_QUOTES + 1 {
+        s.messages.push(bloodbinder.Message { level: .Error, file: s.file.clone(), line, text: "quotes are more than $MAX_QUOTES deep inside each other here; expected less, because this site has a template for quotes" })
+    }
+    if s.own.quote && s.quotes <= MAX_QUOTES {
+        let _ = begin_piece(mut s, .Quote { kind: alert.clone() }, .Some(slot), line)
+        go_in(mut s, .Quote { slot, alert: is_alert, is_piece: true })
+        return
+    }
     put(mut s, if is_alert { "<div" } else { "<blockquote" })
     put_place(mut s, "A", slot)
     put(mut s, ">\n")
@@ -297,7 +349,7 @@ priv fn write_quote(mut s: State, alert: str, line: u64) {
         s.slots[slot].classes.push("alert-$alert")
         put(mut s, "<p class=\"alert-title\">${std.text.ascii_upper_str(alert[0..1].clone())}${alert[1..].clone()}</p>\n")
     }
-    go_in(mut s, .Quote { slot, alert: is_alert })
+    go_in(mut s, .Quote { slot, alert: is_alert, is_piece: false })
 }
 
 priv fn write_item(mut s: State, kind: md.ListKind, first: bool, task: md.TaskState, at: u64, line: u64) {
@@ -345,12 +397,18 @@ priv fn write_heading(mut s: State, level: u64, text: [u8], line: u64, mut inlin
         give(mut s, slot, [pages.Attribute { name: a.name.clone(), value: restored(s.p, a.value) } for a in found.0], line + std.bytes.count_byte(text, '\n'))
     }
     new_line(mut s)
-    put(mut s, "<h$level")
-    put_place(mut s, "A", slot)
-    put(mut s, ">")
+    let piece: Option<u64> = .None
+    if s.own.heading { piece = .Some(begin_piece(mut s, .Heading { level, text: "" }, .Some(slot), line)) } else {
+        put(mut s, "<h$level")
+        put_place(mut s, "A", slot)
+        put(mut s, ">")
+    }
     s.plain = ""
     write_inline(mut s, text[0..end], line, false, mut inlines)
-    put(mut s, "</h$level>\n")
+    if piece is .Some(k) {
+        s.pieces[k].shape = .Heading { level, text: s.plain.trim() }
+        end_block(mut s)
+    } else { put(mut s, "</h$level>\n") }
     let in_note = false
     for o in s.open { if o is .Note { .. } { in_note = true } }
     if s.heading_ids {

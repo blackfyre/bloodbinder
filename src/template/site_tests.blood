@@ -361,7 +361,7 @@ test "what stands inside an element is written, with its code by the template fo
         template: "", template_line: 0, params: [], body: "", body_line: 1, files: [], parent: .None, pages: [], sections: [],
     }
     let site = pages.Site { settings: pages.Settings { }, base_path: "/", pages: [page], files: [], parts: [], drafts_left_out: 0 }
-    let own = [own_template("home.html", "{{ page.content }}"), own_template("code.html", "[{{ code.source }}]")]
+    let own = [own_template("home.html", "{{ page.content }}"), own_template("code.html", "[{{ code.source }}]"), own_template("markdown/quote.html", "({{ element.content }})")]
     let w = write_site(site, [pages.Content { parts: [.Html { html: "a" }, .Element { element: quote }, .Html { html: "b" }], headings: [] }], own, "/style.css")
-    assert w.pages is .Some(all) && all[0].replace("\n", "") == "a<p>in</p>[x]b"
+    assert w.pages is .Some(all) && all[0].replace("\n", "") == "a(<p>in</p>[x])b"
 }

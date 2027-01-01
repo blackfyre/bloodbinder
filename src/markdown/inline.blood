@@ -258,33 +258,48 @@ priv fn write_event(mut s: State, ev: md.Inline, can_skip: bool) {
             let address = restored(s.p, dest)
             let refused = !quiet && !s.raw_html && !is_safe_address(address, false)
             let is_shown = !quiet && !refused
-            let link: Option<u64> = .None
-            if is_shown {
+            let (link, piece): (Option<u64>, Option<u64>) = (.None, .None)
+            if is_shown && s.own.link {
+                link = looked_up(mut s, address, .None)
+                let line = s.cursor.line
+                let shape = link_shape(address, title_text(s, title), link)
+                piece = .Some(begin_piece(mut s, move shape, .None, line))
+            } else if is_shown {
                 put(mut s, "<a href=\"")
                 link = put_address(mut s, address, .None)
                 put(mut s, "\"${title_of(s, title)}>")
             }
             s.in_link += 1
-            s.targets.push(Target { written: string(dest), address, title: title_text(s, title), refused, end: if is_shown { "</a>" } else { "" }, slot: .None, link })
+            s.targets.push(Target { written: string(dest), address, title: title_text(s, title), refused, end: if is_shown && piece is .None { "</a>" } else { "" }, slot: .None, link, piece })
         },
         .Image { dest, title, .. } => {
             let address = restored(s.p, dest)
             let refused = !quiet && !s.raw_html && !is_safe_address(address, true)
             s.in_image += 1
             let slot: Option<u64> = .None
-            let link: Option<u64> = .None
+            let (link, piece): (Option<u64>, Option<u64>) = (.None, .None)
             let end = ""
             // The description takes the place of a picture that is left out.
             if !quiet && !refused {
                 let k = new_slot(mut s, .Image, s.cursor.line)
                 slot = .Some(k)
                 if title is .Some(_) { let written = title_text(s, title); let _ = add_other(mut s.slots[k], "title", written) }
-                put(mut s, "<img src=\"")
-                link = put_address(mut s, address, slot)
-                put(mut s, "\" alt=\"")
-                end = "\""
+                if s.own.image {
+                    link = looked_up(mut s, address, slot)
+                    let shape = pages.Shape.Image { url: address_or_place(address, link), text: "", title: "", width: "", height: "", alone: false }
+                    let line = s.cursor.line
+                    piece = .Some(begin_piece(mut s, move shape, slot, line))
+                    if title is .Some(_) { s.pieces[s.pieces.len() - 1].has_title = true }
+                    // The description is a value of its own and not a part of the page.
+                    s.out.push(std.bytes.Bytes.new())
+                } else {
+                    put(mut s, "<img src=\"")
+                    link = put_address(mut s, address, slot)
+                    put(mut s, "\" alt=\"")
+                    end = "\""
+                }
             }
-            s.targets.push(Target { written: string(dest), address, title: title_text(s, title), refused, end, slot, link })
+            s.targets.push(Target { written: string(dest), address, title: title_text(s, title), refused, end, slot, link, piece })
         },
         .EndLink => {
             s.in_link -= 1
@@ -308,7 +323,13 @@ priv fn end_target(mut s: State) {
     if t.refused { warn_address(mut s, t.address, t.title, line) }
     if t.link is .Some(k) { s.links[k].line = line }
     put(mut s, t.end)
-    if t.slot is .Some(slot) {
+    if t.piece is .Some(k) {
+        if s.pieces[k].shape is .Image { url, .. } {
+            let text = without_references(string((s.out.pop() ?? std.bytes.Bytes.new()).view_of()))
+            s.pieces[k].shape = .Image { url: url.clone(), text, title: "", width: "", height: "", alone: false }
+        }
+        put_place(mut s, "I", k)
+    } else if t.slot is .Some(slot) {
         put_place(mut s, "A", slot)
         if t.link is .Some(k) { put_place(mut s, "S", k) }
         put(mut s, ">")
@@ -319,10 +340,24 @@ priv fn end_target(mut s: State) {
 
 /// Writes an address, or leaves its place open when it could lead to something in the site. Gives the number of that place.
 priv fn put_address(mut s: State, address: str, image: Option<u64>) -> Option<u64> {
-    if !is_local(address) { put(mut s, escaped(encoded_address(address))); return .None }
+    let link = looked_up(mut s, address, image)
+    if link is .Some(k) { put_place(mut s, "L", k) } else { put(mut s, escaped(encoded_address(address))) }
+    link
+}
+
+/// Remembers an address that could lead to something in the site. Gives the number of its link.
+priv fn looked_up(mut s: State, address: str, image: Option<u64>) -> Option<u64> {
+    if !is_local(address) { return .None }
     s.links.push(Link { address: address.clone(), image, line: s.cursor.line })
-    put_place(mut s, "L", s.links.len() - 1)
     .Some(s.links.len() - 1)
+}
+
+/// The address of a `Piece`. No written address holds a zero byte, so a place cannot be mistaken for one.
+priv fn address_or_place(address: str, link: Option<u64>) -> str { if link is .Some(k) { "\u{0}L$k\u{0}" } else { encoded_address(address) } }
+
+/// What has a scheme or names another host leads out of the site.
+priv fn link_shape(address: str, title: str, link: Option<u64>) -> pages.Shape {
+    .Link { url: address_or_place(address, link), title: title.clone(), external: !address.is_empty() && !is_local(address) }
 }
 
 priv fn title_text(s: State, title: Option<[u8]>) -> str { if title is .Some(t) { restored(s.p, t) } else { "" } }
@@ -441,9 +476,13 @@ priv fn write_autolink(mut s: State, kind: md.AutoKind, text: [u8]) {
     if kind is .Address && scheme_of(shown) is .Some(_) { scheme = "" }
     let address = "$scheme$shown"
     let is_link = s.in_image == 0 && s.in_link == 0 && (s.raw_html || is_safe_address(address, false))
-    if is_link { put(mut s, "<a href=\"${escaped(encoded_address(address))}\">") } else if s.in_image == 0 && s.in_link == 0 { warn_address(mut s, address, "", s.cursor.line) }
+    let piece: Option<u64> = .None
+    if is_link && s.own.link {
+        let line = s.cursor.line
+        piece = .Some(begin_piece(mut s, link_shape(address, "", .None), .None, line))
+    } else if is_link { put(mut s, "<a href=\"${escaped(encoded_address(address))}\">") } else if s.in_image == 0 && s.in_link == 0 { warn_address(mut s, address, "", s.cursor.line) }
     write_plain(mut s, shown)
-    if is_link { put(mut s, "</a>") }
+    if piece is .Some(k) { put_place(mut s, "I", k) } else if is_link { put(mut s, "</a>") }
     if end < text.len() { write_words(mut s, text[end..]) }
 }
 

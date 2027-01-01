@@ -1,0 +1,60 @@
+/// The templates of a site for elements of Markdown text. There are no built-in ones: an element without a template is written by the Markdown part.
+namespace template
+
+/// The folder in `templates` that holds them.
+priv const ELEMENT_FOLDER: str = "markdown/"
+
+/// For which elements a site has a template.
+@derive(Copy) pub struct Elements { pub image: bool = false, pub link: bool = false, pub heading: bool = false, pub quote: bool = false }
+
+priv const ELEMENT_TEMPLATES: [str; 4] = ["markdown/image.html", "markdown/link.html", "markdown/heading.html", "markdown/quote.html"]
+
+/// `parts` are those of a site.
+pub fn elements_of(parts: [str]) -> Elements {
+    let there = [contains_name(parts, "$FOLDER$name") for name in ELEMENT_TEMPLATES]
+    Elements { image: there[0], link: there[1], heading: there[2], quote: there[3] }
+}
+
+priv fn element_template(shape: pages.Shape) -> str {
+    match shape { .Image { .. } => ELEMENT_TEMPLATES[0], .Link { .. } => ELEMENT_TEMPLATES[1], .Heading { .. } => ELEMENT_TEMPLATES[2], .Quote { .. } => ELEMENT_TEMPLATES[3] }.clone()
+}
+
+/// Whether the element stands in a line of text, where a line break is a space.
+priv fn is_in_line(name: str) -> bool { name == ELEMENT_TEMPLATES[0] || name == ELEMENT_TEMPLATES[1] }
+
+/// The text of a template without the line break at the end of its file, when it writes an element in a line of text.
+priv fn element_source(s: Source) -> Source {
+    if !is_in_line(s.name) || !s.text.ends_with("\n") { return s.clone() }
+    let end = s.text.len() - 1
+    if end > 0 && s.text.byte(end - 1) == '\r' { end -= 1 }
+    Source { text: s.text[0..end].clone(), ..s.clone() }
+}
+
+/// An element written by its template. `content` is what stands inside it.
+priv fn element_html(t: Templates, mut data: Data, i: u64, file: str, e: pages.Element, content: str, mut found: Findings) -> str {
+    let name = element_template(e.shape)
+    let what = match e.shape { .Image { .. } => "image", .Link { .. } => "link", .Heading { .. } => "heading", .Quote { .. } => "quote" }
+    let place = "$what at ${bloodbinder.shown(file)}:${e.line}"
+    data.names = [entry("element", element_data(e, content)), entry("page", page_at(i)), entry("site", .Shared(0))]
+    let failed = std.mem.replace(mut found.failed, false)
+    let out = rendered(t, name, data, i, place, mut found)
+    if e.shape is .Heading { .. } && !found.failed && !e.id.is_empty() && !contains_name(markdown.identifiers_in(out), e.id) {
+        note(bloodbinder.Message { level: .Warning, file: "$FOLDER$name", line: 0, text: "this template does not write the identifier of a heading, where the table of contents and links lead to; expected `id=\"{{ element.id }}\"` in a tag" }, i, place, mut found)
+    }
+    found.failed = found.failed || failed
+    // The next block starts on a line of its own.
+    if !is_in_line(name) && !out.is_empty() && !out.ends_with("\n") { out.push("\n") }
+    out
+}
+
+/// Files for elements that nothing uses, because there is no such element. `used` are the templates that something uses.
+priv fn unknown_elements(part: str, used: [str]) -> Option<bloodbinder.Message> {
+    let name = part[FOLDER.len()..].clone()
+    if contains_name(ELEMENT_TEMPLATES, name) || contains_name(used, name) { return .None }
+    let like = close_name(name, ELEMENT_TEMPLATES)
+    let is_there = name.starts_with(ELEMENT_FOLDER) && name.ends_with(".html") && !name[ELEMENT_FOLDER.len()..].contains("/")
+    if like is .None && !is_there { return .None }
+    let hint = if like is .Some(l) { ". Is it `${l[ELEMENT_FOLDER.len()..]}`?" } else { "" }
+    let names = std.text.join(["`${n[ELEMENT_FOLDER.len()..]}`" for n in ELEMENT_TEMPLATES], ", ")
+    .Some(bloodbinder.Message { level: .Warning, file: part.clone(), line: 0, text: "nothing uses this file; expected one of $names in the folder `$FOLDER$ELEMENT_FOLDER`, which are the elements that can have a template$hint" })
+}

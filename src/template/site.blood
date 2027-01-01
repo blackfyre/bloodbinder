@@ -9,7 +9,7 @@ pub struct Written { pub pages: Option<Vec<str>>, pub not_found: str = "", pub m
 priv struct Finding { priv message: bloodbinder.Message, priv place: str, priv pages: Set<u64> }
 
 /// One mistake in a template comes up on every page that uses it, and is reported once.
-/// `chosen` are the templates that the pages included by a name that a value gave.
+/// `chosen` are the templates that the pages included by a name that a value gave, and those that wrote a part of their text.
 priv struct Findings { priv list: Vec<Finding>, priv known: Map<str, u64>, priv failed: bool, priv chosen: Vec<str> }
 
 /// Most servers and hosts look here for the page that answers an unknown address.
@@ -23,7 +23,7 @@ pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source], st
     let messages: Vec<bloodbinder.Message> = []
     for c in choices { if c.error is .Some(m) { messages.push(m.clone()) } }
     let sources = built_in_templates()
-    for s in own { sources.push(s.clone()) }
+    for s in own { sources.push(element_source(s)) }
     let Loading { templates, messages: faults } = load(sources)
     for m in faults { messages.push(m.clone()) }
     let .Some(t) = templates else { return stopped(messages) }
@@ -56,7 +56,6 @@ pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source], st
     // Only what these pages use, and not what a draft would use.
     let run = used.clone()
     if !has_own { run.push(NOT_FOUND[1..].clone()) }
-    if contents.find_index({ c => c.parts.find_index({ part => part is .Code { .. } }) is .Some(_) }) is .Some(_) { run.push("code.html") }
     for name in chosen { run.push(name.clone()) }
     for m in unknown_names(t, run, messages) { messages.push(m.clone()); failed = true }
     for name in [NOT_FOUND[1..].clone(), "code.html"] { used.push(name.clone()) }
@@ -129,15 +128,19 @@ priv fn stopped(messages: Vec<bloodbinder.Message>) -> Written {
     Written { pages: .None, messages: sorted }
 }
 
-/// The text of a page, with each code block written by the template `code.html`.
+/// The text of a page, with each code block written by the template `code.html`, and each element by its own. What stands inside an element is written first.
 priv fn content_html(t: Templates, mut data: Data, i: u64, file: str, parts: [pages.Part], mut found: Findings) -> str {
     let out = ""
     for part in parts {
         match part {
             .Html { html: h } => out.push(h),
-            // `markdown` makes no such part yet. Its template gets what stands inside it.
-            .Element { element } => out.push(content_html(t, mut data, i, file, element.parts, mut found)),
+            .Element { element } => {
+                let inner = content_html(t, mut data, i, file, element.parts, mut found)
+                note_chosen(mut found, element_template(element.shape))
+                out.push(element_html(t, mut data, i, file, element, inner, mut found))
+            },
             .Code { block } => {
+                note_chosen(mut found, "code.html")
                 data.names = [entry("code", code_data(block)), entry("page", page_at(i)), entry("site", .Shared(0))]
                 out.push(rendered(t, "code.html", data, i, "code block at ${bloodbinder.shown(file)}:${block.line}", mut found))
             },
@@ -188,9 +191,11 @@ priv fn without_controls(html: str) -> str {
 priv fn rendered(t: Templates, name: str, data: Data, i: u64, place: str, mut found: Findings) -> str {
     let Rendering { html: out, messages, chosen } = t.render(name, data)
     for m in messages { note(m, i, place, mut found) }
-    for c in chosen { if !contains_name(found.chosen, c) { found.chosen.push(c.clone()) } }
+    for c in chosen { note_chosen(mut found, c) }
     out ?? ""
 }
+
+priv fn note_chosen(mut found: Findings, name: str) { if !contains_name(found.chosen, name) { found.chosen.push(name.clone()) } }
 
 priv fn note(m: bloodbinder.Message, i: u64, place: str, mut found: Findings) {
     if m.level is .Error { found.failed = true }

@@ -1,5 +1,6 @@
 /// Renders the examples of the CommonMark specification and prints those whose result differs.
 /// Usage: commonmark_table FILE [NUMBER], where FILE is the specification's `spec.json`. With NUMBER it prints that example in full.
+/// Each example is also written with templates for images, links, headings and quotes that repeat the built-in form. When one of them then gives another result, the program ends with code 1.
 /// Run it through `tools/commonmark.sh`, which gets the right version.
 namespace commonmark_table
 
@@ -27,19 +28,55 @@ fn escaped(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").r
 /// HTML has two ways to write an element without content; the specification uses `<br />`.
 fn same_form(html: str) -> str { html.replace(" />", ">") }
 
+/// Templates and the Markdown part write these two signs in different ways.
+fn same_signs(html: str) -> str { html.replace("&#34;", "&quot;").replace("&#39;", "'") }
+
+const FORMS: [(str, str); 6] = [
+    ("page.html", "{{ page.content }}"),
+    ("code.html", "<pre><code{% if code.language %} class=\"language-{{ code.language }}\"{% endif %}>{{ code.source }}</code></pre>"),
+    ("markdown/image.html", "<img src=\"{{ element.url }}\" alt=\"{{ element.text }}\"{% if element.title %} title=\"{{ element.title }}\"{% endif %}{{ element.html_attributes }}>\n"),
+    ("markdown/link.html", "<a href=\"{{ element.url }}\"{% if element.title %} title=\"{{ element.title }}\"{% endif %}>{{ element.content }}</a>\n"),
+    ("markdown/heading.html", "<h{{ element.level }}{{ element.html_attributes }}>{{ element.content }}</h{{ element.level }}>\n"),
+    ("markdown/quote.html", "<blockquote{{ element.html_attributes }}>\n{{ element.content }}</blockquote>\n"),
+]
+
+/// Every example as a page whose elements are written by templates.
+fn with_templates(examples: [Example]) -> Vec<str> needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let options = markdown.Options { raw_html: true, heading_ids: false, own: template.Elements { image: true, link: true, heading: true, quote: true } }
+    let page = pages.Page {
+        kind: .Page, file: "a.md", has_file: true, address: "/a/", url: "/a/", title: "", title_in_body: false, description: "", date: .None, updated: .None, weight: .None,
+        template: "", template_line: 0, params: [], body: "", body_line: 1, files: [], parent: .None, pages: [], sections: [],
+    }
+    let site = pages.Site { settings: pages.Settings { }, base_path: "/", pages: [page.clone() for _ in examples], files: [], parts: [], drafts_left_out: 0 }
+    let sources = [template.Source { name: name.clone(), file: "templates/$name", text: text.clone() } for (name, text) in FORMS]
+    let written = template.write_site(site, [markdown.render(e.markdown, "a.md", 1, options).content.clone() for e in examples], sources, "/style.css")
+    // An example without any text gives an empty page, which is a warning.
+    for m in written.messages { if m.level is .Error { std.sys.Stdio.write_err_bytes("${m.line_of_text()}\n")? } }
+    let .Some(all) = written.pages else { return [] }
+    [same_signs(p) for p in all]
+}
+
 pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     provide { std.sys.Host } {
         let args = std.os.args()
         let examples = std.json.decode<Vec<Example>>(std.sys.Fs.read_text(args[0])?)?
         let one = if args.len() > 1 { std.text.parse_u64(args[1]) ?? 0 } else { 0 }
         let same: u64 = 0
+        let others = with_templates(examples)?
+        if others.len() != examples.len() { return 1 }
+        let differs = false
         for e in examples {
             let r = markdown.render(e.markdown, "example-${e.example}", 1, markdown.Options { raw_html: true, heading_ids: false })
             let result = html_of(r.content.parts)
+            if others[e.example - 1] != same_signs(result) {
+                differs = true
+                std.sys.Stdio.write_err_bytes("error: example ${e.example} gives another result with templates that repeat the built-in form\n--- Markdown\n${e.markdown}--- without\n$result\n--- with\n${others[e.example - 1]}\n")?
+            }
             let is_same = same_form(result) == same_form(e.html)
             if is_same { same += 1 } else if one == 0 { std.sys.Stdio.write_out("${e.example}\t${e.section}\n")? }
             if e.example == one { std.sys.Stdio.write_out("--- Markdown\n${e.markdown}--- expected\n${e.html}--- result\n$result\n")? }
         }
+        if differs { return 1 }
         std.sys.Stdio.write_out("$same of ${examples.len()} examples give the expected HTML\n")?
     }
     0

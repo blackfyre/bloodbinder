@@ -153,39 +153,42 @@ priv fn goal_of_address(index: Index, folder: str, path: str) -> Option<Goal> {
     if goal is .None { goal_of(index, folder, path) } else { goal }
 }
 
-/// The attributes that keep the place of a picture free, for what its author left open. `broken` are the files that have their warning.
-priv fn size_attributes(index: Index, folder: str, link: Link, mut broken: Set<str>, mut messages: Vec<bloodbinder.Message>) -> str {
+/// What a place holds: an address as plain text, or the width and height to add to an image. Each of these is a number, or empty when there is nothing to add.
+priv enum Filling { Address { url: str }, Sizes { width: str, height: str } }
+
+/// The sizes that keep the place of a picture free, for what its author left open. `broken` are the files that have their warning.
+priv fn sizes_of(index: Index, folder: str, link: Link, mut broken: Set<str>, mut messages: Vec<bloodbinder.Message>) -> Filling {
     // A part of an SVG file can have another shape than the whole.
-    if link.address.contains("#") { return "" }
+    if link.address.contains("#") { return .Sizes { width: "", height: "" } }
     let path = link.address[0..link.address.find("?") ?? link.address.len()].clone()
-    let .Some(.File { at }) = goal_of_address(index, folder, path) else { return "" }
+    let .Some(.File { at }) = goal_of_address(index, folder, path) else { return .Sizes { width: "", height: "" } }
     match index.others[at].size {
-        .Unknown => "",
+        .Unknown => .Sizes { width: "", height: "" },
         .Broken { why } => {
             if broken.insert(index.others[at].file.clone()) {
                 messages.push(bloodbinder.Message { level: .Warning, file: index.others[at].file.clone(), line: 0, text: "this picture cannot be shown: $why; expected a picture that a browser can open. Save it again" })
             }
-            ""
+            .Sizes { width: "", height: "" }
         },
         .Pixels { width, height } => {
             // One that the author left empty is given too: written again, it would be there twice.
             match (link.width, link.height) {
-                (.None, .None) => " width=\"$width\" height=\"$height\"",
-                (.Some(given), .None) => shaped("height", given, height, width),
-                (.None, .Some(given)) => shaped("width", given, width, height),
-                (.Some(_), .Some(_)) => "",
+                (.None, .None) => .Sizes { width: "$width", height: "$height" },
+                (.Some(given), .None) => .Sizes { width: "", height: shaped(given, height, width) },
+                (.None, .Some(given)) => .Sizes { width: shaped(given, width, height), height: "" },
+                (.Some(_), .Some(_)) => .Sizes { width: "", height: "" },
             }
         },
     }
 }
 
-/// The attribute `name` for a picture of which the author gave the other one as `given`: `given * part / whole`. Nothing when `given` is no number of pixels.
-priv fn shaped(name: str, given: str, part: u64, whole: u64) -> str {
+/// The width or height of a picture of which the author gave the other one as `given`: `given * part / whole`. Nothing when `given` is no number of pixels.
+priv fn shaped(given: str, part: u64, whole: u64) -> str {
     let n = std.num.parse_u64(given) ?? 0
     if n == 0 || n > picture.MAX_SIZE { return "" }
     // Both factors are at most `MAX_SIZE`, so there is room for the product.
     let size = std.num.max((n * part + whole / 2) / whole, 1)
-    if size > picture.MAX_SIZE { "" } else { " $name=\"$size\"" }
+    if size > picture.MAX_SIZE { "" } else { "$size" }
 }
 
 /// The address to write for a link on the page at `from`. When the link is broken, the message says so and the address stays as it is.
@@ -261,13 +264,14 @@ priv fn missing(index: Index, folder: str, path: str) -> str {
     "the site publishes nothing from ${bloodbinder.shown(if name.is_empty() { "/" } else { name })}; expected the path of a Markdown file, another file or the folder of a page, seen from $seen_from$hint"
 }
 
-/// Fills the places of each link: that of its address, of the kind 'L', and for an image that of its size, of the kind 'S'. `find` gives finished HTML.
-priv fn fill_links(mut content: pages.Content, find: (u8, u64) -> str) {
+/// Fills the places of each link: that of its address, of the kind 'L', and for an image that of its size, of the kind 'S'. An element for a template
+/// has the place of its link as its address, and an image the sizes of the same link.
+priv fn fill_links(mut content: pages.Content, find: (u8, u64) -> Filling) {
     let before = std.mem.take(mut content.parts)
     content.parts = filled(move before, find)
 }
 
-priv fn filled(move before: Vec<pages.Part>, find: (u8, u64) -> str) -> Vec<pages.Part> {
+priv fn filled(move before: Vec<pages.Part>, find: (u8, u64) -> Filling) -> Vec<pages.Part> {
     let parts: Vec<pages.Part> = []
     for part in move before {
         match move part {
@@ -277,7 +281,13 @@ priv fn filled(move before: Vec<pages.Part>, find: (u8, u64) -> str) -> Vec<page
                 let at: u64 = 0
                 while find_place(text, at) is .Some(place) {
                     out.push_bytes(text[at..place.start])
-                    out.push_str(find(place.kind, place.number))
+                    match find(place.kind, place.number) {
+                        .Address { url } => out.push_str(escaped(url)),
+                        .Sizes { width, height } => {
+                            if !width.is_empty() { out.push_str(" width=\"$width\"") }
+                            if !height.is_empty() { out.push_str(" height=\"$height\"") }
+                        },
+                    }
                     at = place.end
                 }
                 out.push_bytes(text[at..])
@@ -285,6 +295,7 @@ priv fn filled(move before: Vec<pages.Part>, find: (u8, u64) -> str) -> Vec<page
             },
             .Code { block } => parts.push(.Code { block }),
             .Element { element } => {
+                fill_element(mut element, find)
                 let inner = std.mem.take(mut element.parts)
                 element.parts = filled(move inner, find)
                 parts.push(.Element { element })
@@ -292,6 +303,24 @@ priv fn filled(move before: Vec<pages.Part>, find: (u8, u64) -> str) -> Vec<page
         }
     }
     parts
+}
+
+priv fn fill_element(mut e: pages.Element, find: (u8, u64) -> Filling) {
+    match e.shape {
+        .Link { url, title, external } => if find_place(url, 0) is .Some(place) && find(place.kind, place.number) is .Address { url: found } { e.shape = .Link { url: found, title: title.clone(), external } },
+        .Image { url, text, title, width, height, alone } => {
+            let .Some(place) = find_place(url, 0) else { return }
+            let address = ""
+            if find(place.kind, place.number) is .Address { url: found } { address = found }
+            let (wide, high) = (width.clone(), height.clone())
+            if find('S', place.number) is .Sizes { width: w, height: h } {
+                if !w.is_empty() { wide = w.clone(); e.html_attributes.push(pages.Attribute { name: "width", value: w }) }
+                if !h.is_empty() { high = h.clone(); e.html_attributes.push(pages.Attribute { name: "height", value: h }) }
+            }
+            e.shape = .Image { url: address, text: text.clone(), title: title.clone(), width: wide, height: high, alone }
+        },
+        _ => {},
+    }
 }
 
 /// Remembers the identifiers in raw HTML, so that links can lead to them and no other element gets one of them. For links, anything that looks like one counts. `line` is where `html` starts.
@@ -332,6 +361,13 @@ priv fn remember_ids(mut s: State, html: [u8], line: u64) {
 }
 
 priv fn without_references(id: str) -> str { id.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&") }
+
+/// The identifiers that the tags in finished HTML have, as a browser reads them.
+pub fn identifiers_in(html: str) -> Vec<str> {
+    let found: Vec<(str, u64)> = []
+    push_own_ids(html.replace("&#34;", "&quot;"), 0, mut found)
+    [f.0.clone() for f in found]
+}
 
 /// An identifier in raw HTML, with its line and the footnote that holds it.
 priv struct OwnId { priv id: str, priv line: u64, priv note: Option<u64> }
