@@ -28,6 +28,14 @@ cd "$out/two"
 expect 'a folder with two pages, without its name' 0 "3 pages in $out/two/public: 5 files written" build
 expect 'a second build has nothing to do' 0 '0 files written, 5 unchanged, 0 removed' build .
 cp -r public ../before
+# Each of these zones has another day at these times.
+mkdir -p "$out/dates/templates"
+printf '{%% for p in site.pages %%}{{ p.title }} {{ p.date | default("-") }} {{ p.updated | default("-") }}\n{%% endfor %%}' > "$out/dates/templates/home.html"
+printf -- '---\ndate: 2026-12-31T23:30:00+02:00\n---\n' > "$out/dates/a.md"
+printf -- '---\ndate: 2026-12-31T22:30:00Z\nupdated: 2027-01-01\n---\n' > "$out/dates/b.md"
+printf -- '---\ndate: 2027-01-01\n---\n' > "$out/dates/c.md"
+for zone in UTC-14 UTC+12; do TZ=$zone "$out/bloodbinder" build "$out/dates" --out "$out/$zone" > "$out/log" 2>&1 || :; done
+if [ "$(TZ=UTC-14 date -d @0 +%d)" != "$(TZ=UTC+12 date -d @0 +%d)" ] && grep -q 2027-01-01 "$out/UTC-14/index.html" && diff -r "$out/UTC-14" "$out/UTC+12" > "$out/log" 2>&1; then ok 'two time zones give the same dates'; else bad 'expected the same dates in two time zones'; fi
 # Without a limit, thirty folders with two links each to the next are read a thousand million times.
 for i in $(seq 0 30); do mkdir -p "$out/links/d$i"; echo x > "$out/links/d$i/t.txt"; done
 for i in $(seq 0 29); do for name in x y; do ln -s "../d$((i + 1))" "$out/links/d$i/$name"; done; done

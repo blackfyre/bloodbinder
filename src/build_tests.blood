@@ -289,6 +289,71 @@ test "the theme of the settings colours all pages" {
     }
 }
 
+test "a theme that is a link into an extension colours the pages, and another theme gives another address" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", "```go\nfunc f() {}\n```"), ("/s/bloodbinder.toml", "theme = 'colours.txt'"), ("/s/extensions/look/colours.txt", "background #ffffff #000000\ntext #111111 #eeeeee\nkeyword #123456 #fedcba\n")])?
+        std.sys.Fs.symlink("extensions/look/colours.txt", "/s/colours.txt")?
+        let addresses: Vec<str> = []
+        for colour in ["#123456", "#654321"] {
+            put([("/s/extensions/look/colours.txt", std.sys.Fs.read_text("/s/extensions/look/colours.txt")?.replace("#123456", colour))])?
+            assert ran(["build", "/s", "--strict"])?.code == 0
+            let found = paths("/s/public")
+            assert found.len() == 4 && found[0..3].to_vec() == ["404.html", "a/index.html", "index.html"]
+            assert std.sys.Fs.read_text("/s/public/${found[3]}")?.contains(".tok-keyword { color: $colour }")
+            for page in found[0..3] { assert std.sys.Fs.read_text("/s/public/$page")?.contains("href=\"/${found[3]}\"") }
+            addresses.push(found[3].clone())
+        }
+        assert addresses[0] != addresses[1]
+    }
+}
+
+test "a template that is a link to another one is used and not published" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/index.md", "# Home"), ("/s/a.md", "# A"), ("/s/templates/page.html", "<p>{{ page.title }}</p>")])?
+        std.sys.Fs.symlink("page.html", "/s/templates/home.html")?
+        assert ran(["build", "/s", "--strict"])?.code == 0
+        assert std.sys.Fs.read_text("/s/public/index.html")? == "<p>Home</p>" && std.sys.Fs.read_text("/s/public/a/index.html")? == "<p>A</p>" && paths("/s/public").len() == 4
+    }
+}
+
+/// The text without what stands from `start` to the next `end`, each time.
+priv fn without(text: str, start: str, end: str) -> str {
+    let parts = text.split(start)
+    "${parts[0]}${std.text.join([p[(p.find(end) ?? 0)..].clone() for p in parts[1..]], "")}"
+}
+
+test "a template of the site's own changes its part and leaves the rest of each page" {
+    let site = [("/s/bloodbinder.toml", "title = 'Mine'"), ("/s/a.md", "# A\n\n```go\nx\ny\n```\n\nText\n\n```\nz\n```\n"), ("/s/b/c.md", "# C")]
+    for (name, text, start, end, own) in [
+        ("footer.html", "<footer>Own</footer>", "<footer", "</footer>", "<footer>Own"),
+        ("code.html", "<div class=\"code\">{% for line in code.lines %}{{ loop.index }} {% for token in line.tokens %}{{ token.text }}{% endfor %}{% endfor %}</div>", "<div class=\"code\">", "</div>", "<div class=\"code\">1 x\n2 y\n"),
+    ] {
+        provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+            put(site)?
+            put([("/own/templates/$name", text.clone())])?
+            for (file, body) in site { put([("/own${file[2..]}", body.clone())])? }
+            for folder in ["/s", "/own"] { assert ran(["build", folder.clone(), "--strict"])?.code == 0 }
+            assert paths("/own/public") == paths("/s/public")
+            for page in paths("/s/public") {
+                if !page.ends_with(".html") { continue }
+                let (plain, changed) = (std.sys.Fs.read_text("/s/public/$page")?, std.sys.Fs.read_text("/own/public/$page")?)
+                assert without(changed, start, end) == without(plain, start, end)
+                assert changed.contains(own) == (name == "footer.html" || page == "a/index.html")
+            }
+        }
+    }
+}
+
+test "warnings about text that turns around and about an attribute that a library could run" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        put([("/s/a.md", "Text\n{data-x=1}\n\n```no\u{202E}such\nx\n```\n")])?
+        let r = ran(["build", "/s"])?
+        assert r.code == 0 && r.errors.contains("no\\u{202e}such") && !r.errors.contains("\u{202E}")
+        assert r.errors.contains("a.md:2: warning: the attribute `data-x` ") && r.errors.contains("raw_html")
+        assert !std.sys.Fs.read_text("/s/public/a/index.html")?.contains("data-x")
+    }
+}
+
 test "drafts are left out and counted, or built" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
         put([("/s/a.md", "# A"), ("/s/b.md", "---\ndraft: true\n---\n# Secret")])?
