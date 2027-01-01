@@ -145,6 +145,7 @@ priv fn element_data(e: pages.Element, content: str) -> Value {
             out.push(entry("text", text(words)))
         },
         .Quote { kind } => out.push(entry("kind", text(kind))),
+        .Table { .. } => return .Map(out),
     }
     out.push(entry("content", .Marked { text: content.clone(), form: .Html }))
     .Map(out)

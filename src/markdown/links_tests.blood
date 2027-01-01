@@ -208,3 +208,25 @@ test "links and code inside an element are finished like those beside it" {
     assert html.starts_with("link 0<b>link 1</b><div class=\"code\">") && html.contains("class=\"tok-")
     assert messages.is_empty()
 }
+
+test "shortcode children keep their cell boundaries through links and highlighting" {
+    let content = pages.shortcode_content()
+    let block = render("```css\na { color: red }\n```\n", "a.md", 1, Options { }).content.parts[0].clone()
+    let nested = pages.Shortcode { name: "box", line: 1, args: [], parts: [.Html { html: "\u{0}L0\u{0}" }, block] }
+    content.parts.push(.Shortcode { call: nested })
+    fill_links(mut content) { _, k => .Address { url: "link $k" } }
+    let messages: Vec<bloodbinder.Message> = []
+    let library = highlight.Library.open(built_in.grammars(), [])
+    colour(mut content, "a.md", mut library, mut messages)
+    let .Shortcode { call } = content.parts[0] else { assert false; return }
+    let .Element { element } = call.parts[1] else { assert false; return }
+    let .Table { head, rows, .. } = element.shape else { assert false; return }
+    let lines = pages.SHORTCODE_BODY.lines()
+    assert lines[call.line - 1].starts_with(":::note") && lines[element.line - 1].starts_with("| Tool")
+    let cell = rows[0][0]
+    assert head[1].end == cell.start && html_of_parts(element.parts[cell.start..cell.end]) == "<em>One</em> saw"
+    assert cell.end == rows[0][1].start && rows[0][1].end == element.parts.len()
+    let html = html_of(content)
+    assert html.starts_with("ToolCost<em>One</em> sawlink 0<div class=\"code\">") && html.contains("class=\"tok-")
+    assert messages.is_empty()
+}

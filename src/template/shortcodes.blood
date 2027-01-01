@@ -1,0 +1,30 @@
+/// The site files that Markdown can call. No built-in template or feed variant defines a name.
+namespace template
+
+/// Build once from Site.parts per pass. Markdown uses names in ASCII order for suggestions.
+/// The map distinguishes a missing name from an ordinary template without a feed variant.
+pub struct Shortcodes { pub names: Vec<str>, priv feeds: Map<str, bool> }
+
+pub fn shortcodes_of(parts: [str]) -> Shortcodes {
+    let prefix = "${FOLDER}shortcodes/"
+    let feeds = Map.new<str, bool>()
+    let variants = Set.new<str>()
+    for part in parts {
+        if !part.starts_with(prefix) || !part.ends_with(".html") { continue }
+        let feed = part.ends_with(".feed.html")
+        let name = part[prefix.len()..part.len() - (if feed { ".feed.html".len() } else { ".html".len() })]
+        if !pages.is_shortcode_name(name) { continue }
+        if feed { let _ = variants.insert(name.clone()) } else { feeds.insert(name.clone(), false) }
+    }
+    let names = feeds.keys()
+    names.sort()
+    for name in names { if variants.contains(name) { feeds.insert(name.clone(), true) } }
+    Shortcodes { names, feeds }
+}
+
+/// The template name relative to templates/, or nothing for an unknown call. Markdown checks with .Page.
+/// Rendering selects the form again at every depth, including inside an ordinary fallback for a feed.
+pub fn Shortcodes.lookup(index: Shortcodes, name: str, output: pages.Output) -> Option<str> {
+    let .Some(feed) = index.feeds.lookup(name) else { return .None }
+    .Some(if feed && output is .Feed { "shortcodes/$name.feed.html" } else { "shortcodes/$name.html" })
+}

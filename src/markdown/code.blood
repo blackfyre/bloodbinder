@@ -24,6 +24,11 @@ priv fn coloured(move before: Vec<pages.Part>, file: str, mut library: highlight
     for part in move before {
         match move part {
             .Html { html } => parts.push(.Html { html }),
+            .Shortcode { call } => {
+                let inner = std.mem.take(mut call.parts)
+                call.parts = coloured(move inner, file, mut library, mut messages)
+                parts.push(.Shortcode { call })
+            },
             .Element { element } => {
                 let inner = std.mem.take(mut element.parts)
                 element.parts = coloured(move inner, file, mut library, mut messages)

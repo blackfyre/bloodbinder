@@ -295,6 +295,11 @@ priv fn filled(move before: Vec<pages.Part>, find: (u8, u64) -> Filling) -> Vec<
                 parts.push(.Html { html: string(out.view_of()) })
             },
             .Code { block } => parts.push(.Code { block }),
+            .Shortcode { call } => {
+                let inner = std.mem.take(mut call.parts)
+                call.parts = filled(move inner, find)
+                parts.push(.Shortcode { call })
+            },
             .Element { element } => {
                 fill_element(mut element, find)
                 let inner = std.mem.take(mut element.parts)

@@ -41,13 +41,14 @@ pub fn write_loaded(site: pages.Site, contents: [pages.Content], own: [Source], 
 
     let found = Findings { list: [], known: Map.new<str, u64>(), failed: false, chosen: [] }
     let data = Data { names: [], shared: shared_data(site, contents, style) }
+    let shortcodes = shortcodes_of(site.parts)
     let texts: Vec<str> = []
     // The steps and the size of results that functions took for the text of a page count for its template too. Scripts start anew for that one: the texts of all pages are written first, and to keep
     // what each script has until then would take its memory once for every page.
     let spent: Vec<Work> = []
     for i in 0..contents.len() {
         found.work = Work { }
-        texts.push(content_html(t, mut data, i, site.pages[i].file, contents[i].parts, mut found))
+        texts.push(content_html(t, mut data, i, site.pages[i].file, contents[i].parts, shortcodes, .Page, mut found))
         spent.push(Work { steps: found.work.steps, size: found.work.size })
     }
     // Only now, so that a template for code cannot find the content of some pages and not of others.
@@ -148,13 +149,25 @@ priv fn stopped(messages: Vec<bloodbinder.Message>) -> Written {
 }
 
 /// The text of a page, with each code block written by the template `code.html`, and each element by its own. What stands inside an element is written first.
-priv fn content_html(t: Templates, mut data: Data, i: u64, file: str, parts: [pages.Part], mut found: Findings) -> str {
+priv fn content_html(t: Templates, mut data: Data, i: u64, file: str, parts: [pages.Part], shortcodes: Shortcodes, output: pages.Output, mut found: Findings) -> str {
     let out = ""
     for part in parts {
         match part {
             .Html { html: h } => out.push(h),
+            // Until the two renderers are connected, refuse new parts rather than publish an incomplete page.
+            .Shortcode { call } => {
+                let reason = match shortcodes.lookup(call.name, output) {
+                    .Some(name) => "cannot render `$name` yet",
+                    .None => "unknown shortcode `${call.name}`; expected `templates/shortcodes/${call.name}.html`",
+                }
+                note(error(file, call.line, reason), i, file, mut found)
+            },
             .Element { element } => {
-                let inner = content_html(t, mut data, i, file, element.parts, mut found)
+                if element.shape is .Table { .. } {
+                    note(error(file, element.line, "cannot render a table template yet"), i, file, mut found)
+                    continue
+                }
+                let inner = content_html(t, mut data, i, file, element.parts, shortcodes, output, mut found)
                 note_chosen(mut found, element_template(element.shape))
                 out.push(element_html(t, mut data, i, file, element, inner, mut found))
             },

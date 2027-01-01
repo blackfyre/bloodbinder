@@ -367,3 +367,18 @@ test "what stands inside an element is written, with its code by the template fo
     let w = write_site(site, [pages.Content { parts: [.Html { html: "a" }, .Element { element: quote }, .Html { html: "b" }], headings: [] }], own, "/style.css")
     assert w.pages is .Some(all) && all[0].replace("\n", "") == "a(<p>in</p>[x])b"
 }
+
+test "a shortcode or table part without its template never gives a partial page" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s")?
+        std.sys.Fs.write("/s/index.md", std.bytes.of_str(pages.SHORTCODE_BODY))?
+        let .Some(site) = content.read("/s", content.Options { }).site else { assert false; return }
+        let example = pages.shortcode_content()
+        let .Shortcode { call } = example.parts[0] else { assert false; return }
+        for part in [example.parts[0].clone(), call.parts[1].clone()] {
+            let body = pages.Content { parts: [.Html { html: "before" }, part.clone()], headings: [] }
+            let w = write_site(site, [body], [], "/style.css")
+            assert w.pages is .None && bloodbinder.has_errors(w.messages)
+        }
+    }
+}
