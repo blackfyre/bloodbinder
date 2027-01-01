@@ -7,7 +7,7 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 root=${BLOODBINDER_ROOT:-$here}
 export BLOODBINDER_ROOT="$root"
-parts='pins workflow imports grammars check test addresses lint licences built_in chroma commonmark random example command look release docs extensions openspec schemas spikes'
+parts='pins workflow imports grammars check test addresses lint licences built_in chroma commonmark random example command look links release docs extensions openspec schemas spikes'
 
 # The Blood version has to be the same in the workspace, the container and the trials that the checks build.
 part_pins() {
@@ -40,6 +40,7 @@ part_random() { "$here/dev" sh tools/chroma.sh --random; }
 part_command() { "$here/dev" sh tools/command.sh; }
 part_example() { "$here/dev" sh tools/example.sh; }
 part_look() { "$here/tools/look.sh"; }
+part_links() { "$here/tools/links.sh"; }
 # What it leaves in out/release is what it checked.
 part_release() { "$here/tools/release.sh" && "$here/tools/check-release.sh"; }
 # It takes the program that the part "release" made. Alone, it makes that program first.
@@ -72,9 +73,9 @@ lane() {
   done
 }
 # The image is built once, before the lanes ask for it together. If that fails, the parts that need it fail and say why.
-case "$chosen" in *" check "*|*" test "*|*" addresses "*|*" lint "*|*" licences "*|*" chroma "*|*" commonmark "*|*" random "*|*" example "*|*" command "*|*" look "*|*" release "*|*" docs "*|*" extensions "*|*" spikes "*) "$here/dev" true || : ;; esac
+case "$chosen" in *" check "*|*" test "*|*" addresses "*|*" lint "*|*" licences "*|*" chroma "*|*" commonmark "*|*" random "*|*" example "*|*" command "*|*" look "*|*" links "*|*" release "*|*" docs "*|*" extensions "*|*" spikes "*) "$here/dev" true || : ;; esac
 lane pins workflow imports grammars built_in schemas &
-lane check test addresses lint licences chroma commonmark random example command look release docs extensions &
+lane check test addresses lint licences chroma commonmark random example command look links release docs extensions &
 lane openspec &
 lane spikes &
 wait

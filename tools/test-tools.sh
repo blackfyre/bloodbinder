@@ -5,7 +5,7 @@
 # shellcheck disable=SC2059,SC2329 # the text to print holds the line breaks; functions are called by name
 set -eu
 # Each group with the number of its cases, written down so that a case that never ran is noticed.
-groups='sources:106 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 docs:13 extensions:10 trial:36 versions:6'
+groups='sources:106 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 links:2 docs:13 extensions:10 trial:36 versions:6'
 names=$(for group in $groups; do printf '%s ' "${group%:*}"; done)
 [ "${1:-}" != --list ] || { echo "$names"; exit 0; }
 # shellcheck disable=SC2086 # one word per group
@@ -24,7 +24,7 @@ trap 'rm -rf "$work"; podman volume rm "$BLOODBINDER_CACHE_VOLUME" > /dev/null 2
 (cd "$root" && git ls-files -co --exclude-standard -z | tar --null -T - -cf "$work/files.tar")
 # Built once, before the groups ask for them together. The groups "sources" and "trial" need no container.
 for group; do case "$group" in sources|trial) ;; *) "$root/dev" true; break ;; esac; done
-! runs look || "$root/tools/look.sh" --image > /dev/null
+if runs look || runs links; then "$root/tools/look.sh" --image > /dev/null; fi
 
 ok() { echo "ok    $1"; }
 bad() { echo "FAIL  $1"; sed 's/^/      /' "$2"; echo "$1" >> "$work/failed"; }
@@ -327,7 +327,7 @@ runs spikes && {
 } > "$work/spikes.out" &
 runs look && {
   # As a Blood release that is tried could leave the copy.
-  copy="$work/links"; fresh "$copy"
+  copy="$work/look-links"; fresh "$copy"
   mkdir "$work/elsewhere-look"; echo x > "$work/elsewhere-look/mine"
   mv "$copy/tools/look" "$copy/tools/look-before"; ln -s "$work/elsewhere-look" "$copy/tools/look"
   expect 'the example site is not made through a link' 1 'expected folders and files, without links' env BLOODBINDER_ROOT="$copy" "$root/tools/look.sh" --site
@@ -342,6 +342,11 @@ runs look && {
   mistake look 'own.css: --link is' "sed -i 's/href=\"{{ site.base_path }}own.css\"/href=\"{{ site.style }}\"/' docs/site/look.md"
   mistake look 'a request for the script http://other.example/x.js' "sed -i 's|^|<script src=\"http://other.example/x.js\"></script>|' built-in/templates/head.html && tools/built-in.pl"
 } > "$work/look.out" &
+runs links && {
+  # Raw HTML keeps an address that the build does not check. One is a missing file, the other a missing fragment.
+  mistake links '/bloodbinder/: the link to /bloodbinder/nosuch/ leads nowhere' "printf '\nraw_html = true\n' >> docs/site/bloodbinder.toml && printf '\n<a href=\"/bloodbinder/nosuch/\">broken</a>\n' >> docs/site/index.md"
+  mistake links '/bloodbinder/: the link to /bloodbinder/#nosuch leads nowhere: no element has the identifier "nosuch"' "printf '\nraw_html = true\n' >> docs/site/bloodbinder.toml && printf '\n<a href=\"#nosuch\">broken</a>\n' >> docs/site/index.md"
+} > "$work/links.out" &
 runs trial && {
   sum=$(printf '%064d' 0)
   passed="version=9.9.9\nstatus=passed\nsha256=$sum\nstep=\nerror=\n"
