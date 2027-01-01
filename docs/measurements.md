@@ -70,7 +70,7 @@ Twice as many pages should take about twice the time. For the first build this i
 - **Many folders.** The navigation on each page names up to 100 folders at the top, so the site itself grows faster: 13 MB for 1,000 pages in 20 folders, 61 MB for 4,000 pages in 80
   folders. A build with nothing to do took 0.70 s and 3.55 s of the processor. Without the navigation it took 0.62 s and 2.22 s. This follows from what the pages show. Of more than 100 folders
   beside each other, the navigation names only the one that holds the page. The template still looks at each folder on each page, so the time keeps growing faster than the site.
-- **A template of a site that keeps or goes through a long list on each page**, such as `{% set all = site.pages %}` or a loop over `site.pages`. The list is copied once each time.
+- **A template of a site that goes through a long list on each page**, such as a loop over `site.pages`. Each page then takes as many turns as the site has pages.
 
 A question about a list, such as `site.home.pages | length`, was a third case and is repaired. On each page, the built-in template `base.html` asks how many pages the home page has, and
 the program copied the whole list to answer. A build with nothing to do, with pages of two lines in one folder, the middle of five runs in which both programs took turns:
@@ -83,6 +83,14 @@ the program copied the whole list to answer. A build with nothing to do, with pa
 | 8,000 | 7.15 s | 0.49 s |
 
 The load was 7 at the beginning and 23 at the end. The last row is from other runs shortly before, three of each program, at a falling load that was 7 at the end.
+
+A template that gives a list of the site a name, or goes through it, was a fourth case: the list was copied on each page. Now the name leads to the list itself. This was measured like the odd pages below,
+with pages of two lines in one folder, the middle of three builds with nothing to do, and a `footer.html` of the site's own:
+
+| Footer | Pages | Processor before | Processor after |
+|---|---|---|---|
+| `{% set all = site.pages %}` and the length of `all` | 1,000, 2,000 and 4,000 | 0.11 s, 0.27 s, 0.83 s | 0.06 s, 0.13 s, 0.27 s |
+| a loop over `site.pages` that looks for the present page | 500, 1,000 and 2,000 | 0.09 s, 0.32 s, 1.17 s | 0.08 s, 0.20 s, 0.67 s |
 
 The limit of 100 folders was measured like the odd pages below, with folders of one short page each, and the middle of three builds with nothing to do:
 
@@ -107,5 +115,5 @@ The load was 19 at the beginning and 7 at the end. The numbers are processor tim
 
 ## Not measured
 
-Other machines and disks, a machine without other work, the program in its container image, sites with many pictures or other files, templates and grammars of a
-site's own, and more than 2,000 made pages, or 8,000 pages of two lines.
+Other machines and disks, a machine without other work, the program in its container image, sites with many pictures or other files, other templates of a site's own
+and its grammars, and more than 2,000 made pages, or 8,000 pages of two lines.

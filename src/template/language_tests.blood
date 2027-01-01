@@ -399,14 +399,14 @@ test "a loop of includes is named also when the tags in it reach the limit first
 test "large values count as memory and as steps" {
     let v = [Entry { name: "v", value: text(std.text.repeat("abcdefghij", 1_000_000)) }]
     let sets = ""
-    for i in 0..40u64 { sets.push("{% set n$i = v %}\n") }
+    for i in 0..40u64 { sets.push("{% set n$i = v ~ \"\" %}\n") }
     assert shown_page([("page.html", sets)], v) == "page.html:26: error: all names together take more than about 256000000 bytes; expected fewer or smaller values\n"
-    let with_ = std.text.join(["n$i: v" for i in 0..40u64], ", ")
+    let with_ = std.text.join(["n$i: v ~ \"\"" for i in 0..40u64], ", ")
     assert shown_page([("page.html", "\n{% include \"a\" with { $with_ } %}"), ("a", "")], v).starts_with("page.html:2: error: all names together")
-    let includes = std.text.repeat("{% include \"a\" with {n: v} %}", 40)
+    let includes = std.text.repeat("{% include \"a\" with {n: v ~ \"\"} %}", 40)
     assert shown_page([("page.html", includes), ("a", "")], v) == ""
     // Names that are gone, or that get another value, take no memory.
-    assert shown_page([("page.html", "{% for i in [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30] %}{% set n = v %}{% set n = v %}{% endfor %}.")], v) == "."
+    assert shown_page([("page.html", "{% for i in [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30] %}{% set n = v ~ \"\" %}{% set n = v ~ \"\" %}{% endfor %}.")], v) == "."
     let list = "[${std.text.join(["1" for _ in 0..100], ",")}]"
     let small = [Entry { name: "v", value: text(std.text.repeat("abcdefghij", 200_000)) }]
     assert shown_page([("page.html", "{% set l = $list %}{% for a in l %}{% for b in l %}\n{% if v == v %}{% endif %}{% endfor %}{% endfor %}")], small).starts_with("page.html:2: error: this page takes more than 10000000 steps")
@@ -438,10 +438,15 @@ test "a question about a list or a map takes no copy of it" {
         let source = "{% if $question %}yes{% endif %}"
         if memory_for(source, 10) != memory_for(source, 10_000) { copied.push(question.clone()) }
     }
-    // A name of the template is a copy, and a question about it takes no other one.
-    let only = "{% set l = list %}yes"
+    // A name for something in the data is no copy, also by way of another name or a template.
+    for source in ["{% set l = page.pages %}{% set k = l %}{% if k | length > 5 and l[3] and k == page.pages %}yes{% endif %}", "{% include \"page.html\" with {l: list} %}", "{% for a, b in {x: 1} %}{% set l = map %}{% set l = list %}{% if l[3] %}yes{% endif %}{% endfor %}"] {
+        let whole = if source.contains("include") { "{% if l is defined %}{% if l[3] %}yes{% endif %}{% else %}$source{% endif %}" } else { source.clone() }
+        if memory_for(whole, 10) != memory_for(whole, 10_000) { copied.push(source.clone()) }
+    }
+    // A name for a list that the template made is a copy, and a question about it takes no other one.
+    let only = "{% set l = list | reverse %}yes"
     for question in ["l", "l | length", "l | first", "l[3]", "not l or l", "l == l", "l is defined"] {
-        let source = "{% set l = list %}{% if $question %}yes{% endif %}"
+        let source = "{% set l = list | reverse %}{% if $question %}yes{% endif %}"
         if memory_for(source, 10) - memory_for(only, 10) != memory_for(source, 10_000) - memory_for(only, 10_000) { copied.push("$question, of a name") }
     }
     assert std.text.join(copied, "; ") == ""
@@ -459,9 +464,9 @@ test "a question about a long list is one step" {
 test "too many steps are reported at the name of the large value" {
     let v = [Entry { name: "v", value: text(std.text.repeat("abcdefghij", 200_000)) }]
     let list = "[${std.text.join(["1" for _ in 0..100], ",")}]"
-    let uses: [(str, u64); 3] = [("{% set x =\nv %}", 2), ("{{\nv\n| length }}", 2), ("{% if v\n== \"\" %}{% endif %}", 1)]
+    let uses: [(str, u64); 3] = [("{% set x =\nw %}", 2), ("{{\nv\n| length }}", 2), ("{% if v\n== \"\" %}{% endif %}", 1)]
     for (use, line) in uses {
-        let got = shown_page([("page.html", "{% set l = $list %}{% for a in l %}{% for b in l %}$use{% endfor %}{% endfor %}")], v)
+        let got = shown_page([("page.html", "{% set l = $list %}{% set w = v ~ \"\" %}{% for a in l %}{% for b in l %}$use{% endfor %}{% endfor %}")], v)
         assert got.starts_with("page.html:$line: error: this page takes more than 10000000 steps")
     }
 }
@@ -479,4 +484,16 @@ test "a large site is no mistake" {
     let got = shown_page([("page.html", "{% for p in site.pages %}{% if loop.index == 4999 %}{{ site.pages[loop.index].title }}{% endif %}{% if site.pages[0].title == p.title %}{{ loop.index }} {% endif %}{% endfor %}")], site)
     assert got == "1 t4999"
     assert shown_page([("page.html", "{% for p in site.pages | reverse %}{% if loop.first %}{{ p.title }}{% endif %}{% endfor %}")], site) == "t4999"
+}
+
+test "what a name or a loop takes from the data stays as it is" {
+    let data = [Entry { name: "l", value: .List([.Whole(1), .Whole(2)]) }, Entry { name: "m", value: map([("a", map([("t", text("x"))])), ("b", map([("t", text("y"))]))]) }]
+    for (source, expected) in [
+        // A name that the loop changes, or that gets another value, is none of the data.
+        ("{% for l in l %}{{ l }}{% endfor %}{{ l | length }}", "122"), ("{% set k = l %}{% set l = [3] %}{{ k | length }}{{ l[0] }}{% for x in k %}{{ x }}{% set k = [9] %}{% endfor %}{{ k[0] }}", "23121"),
+        ("{% for k, v in m %}{{ k }}{{ v.t }}{% set w = v %}{% for a, b in w %}{{ a }}{{ b }}{% endfor %}{% endfor %}", "axtxbyty"), ("{% set v = m.a %}{{ v.t }}{% set v = v.t %}{{ v }}{{ v | upper }}", "xxX"),
+        ("{% for x in l %}{% for y in l %}{{ x }}{{ y }} {% endfor %}{% endfor %}", "11 12 21 22 "), ("{% set k = l | first %}{{ k }}{% for x in l | reverse %}{{ x }}{% endfor %}", "121"),
+    ] { assert "$source ${shown_page([("page.html", source.clone())], data)}" == "$source $expected" }
+    // The message has the line where the name is used.
+    assert shown_page([("page.html", "{% set k = m %}\n{{\nk.c }}")], data).starts_with("page.html:3: error: unknown name `c`; the nearest known name is `a`")
 }
