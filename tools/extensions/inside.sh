@@ -55,6 +55,30 @@ if [ "$1" = administrator ]; then
   if [ -e .local ]; then find .local > log; bad 'the administrator: expected that no agreement is kept'; else ok 'the administrator: no agreement is kept'; fi
   run build books; starts_nothing 'the administrator: nothing starts without --allow-run' 1 'extension books: not-allowed: '
   builds 'the administrator: a build with --allow-run' books/public/books/dune/index.html '<p>A <em>desert</em>.</p>' books --allow-run books
+
+  # --- Folders of another account, which could exchange the copy of a program before it starts, or a record. Only the administrator can make them, and they are in /tmp, so that
+  # they go with the container. 4711 is the other account, and 4712 is Ann's.
+  mkdir /tmp/theirs /tmp/ann; chown 4711 /tmp/theirs; site /tmp/ann/site "touch /tmp/ann/ran; $good"; chown -R 4712 /tmp/ann; chmod 755 "$HOME"
+  # refuses NAME VARIABLE COMMAND...: nothing starts and nothing is made, and the message names the folder and the variable.
+  refuses() {
+    what=$1 variable=$2; shift 2; code=0
+    env "$@" > log 2>&1 || code=$?
+    if [ -e /tmp/ann/ran ]; then bad "$what: a program ran"; rm /tmp/ann/ran
+    elif [ "$code" -ne 1 ] || ! grep -qF 'the folder /tmp/theirs belongs to another account' log || ! grep -qF "\`$variable\` to a folder of your own" log; then bad "$what: expected the exit code 1, got $code, the folder and \`$variable\`"
+    elif [ -n "$(ls -A /tmp/theirs)" ]; then ls -lR /tmp/theirs > log; bad "$what: expected nothing in the folder"
+    else ok "$what"; fi
+  }
+  ann='setpriv --reuid 4712 --regid 4712 --clear-groups env HOME=/tmp/ann'
+  for rights in 755 1777; do
+    chmod $rights /tmp/theirs
+    refuses "the administrator with the home folder of somebody else ($rights)" XDG_CACHE_HOME HOME=/tmp/theirs bloodbinder build /tmp/ann/site --allow-run books
+    refuses "the administrator with a cache at somebody else's ($rights)" XDG_CACHE_HOME XDG_CACHE_HOME=/tmp/theirs bloodbinder build /tmp/ann/site --allow-run books
+    refuses "an account with a cache at somebody else's ($rights)" XDG_CACHE_HOME $ann XDG_CACHE_HOME=/tmp/theirs bloodbinder build /tmp/ann/site --allow-run books
+    refuses "an account with records at somebody else's ($rights)" XDG_STATE_HOME $ann XDG_STATE_HOME=/tmp/theirs bloodbinder build /tmp/ann/site
+  done
+  # /tmp is open to all too, but belongs to the administrator.
+  code=0; $ann bloodbinder build /tmp/ann/site --allow-run books > log 2>&1 || code=$?
+  if [ "$code" -eq 0 ] && [ -e /tmp/ann/ran ] && [ -f /tmp/ann/site/public/books/dune/index.html ]; then ok 'an account with a home folder of its own in /tmp'; else bad "an account with a home folder of its own in /tmp: expected the exit code 0, got $code"; fi
   exit $failed
 fi
 

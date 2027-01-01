@@ -2,12 +2,12 @@
 namespace bloodbinder
 
 /// Folders in memory. What else a command may need is the real one; only a site that runs a program uses it.
-priv layer InMemory = { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, std.sys.SystemProcess, std.sys.Signals.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.Tty.Live }
+priv layer InMemory = { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, std.sys.SystemProcess, std.sys.Signals.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.Tty.Live, std.os.Libc, agreement.Owners.System }
 
 /// What a command printed, and its exit code.
 priv struct Ran { priv code: u8, priv out: str, priv errors: str }
 
-priv fn ran(args: [str]) -> Ran needs { std.sys.Fs, std.sys.Env, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { std.Malformed } {
+priv fn ran(args: [str]) -> Ran needs { std.sys.Fs, std.sys.Env, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, agreement.Owners, std.tasks.Tasks } fails { std.Malformed } {
     let r = Ran { code: 0, out: "", errors: "" }
     provide { std.sys.Stdio.Capture } {
         r.code = run(args)
@@ -608,7 +608,7 @@ test "an output that cannot be written is an error, and one that nobody reads an
 }
 
 /// What a build of a new folder with these files writes to the error output, without its last line.
-priv fn told_by_build(files: [(str, str)], options: [str]) -> str needs { std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+priv fn told_by_build(files: [(str, str)], options: [str]) -> str needs { std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, agreement.Owners, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     provide { std.sys.MemFs, std.sys.Env.Test } {
         put([("/s/${f.0}", f.1.clone()) for f in files])?
         let args: Vec<str> = ["build", "/s"]

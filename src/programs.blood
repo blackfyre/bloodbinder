@@ -33,18 +33,28 @@ pub fn find(e: extension.Extension, copy: str, project: str) -> Command needs { 
     let .Source { run, env } = e.description.work else { fail of_run(e, .Settings, "it has no program") }
     let real_project = std.sys.Fs.resolve(project) catch { std.sys.IoError { kind, .. } => fail failure(e.name, .Start, "the project folder ${brief(project)} cannot be read: ${kind.message()}") }
     let real_copy = std.sys.Fs.resolve(copy) catch { std.sys.IoError { kind, .. } => fail failure(e.name, .Start, "the private copy of its folder cannot be read: ${kind.message()}") }
-    if is_inside(real_copy, real_project) { fail failure(e.name, .Start, "the private copy of its folder is ${brief(real_copy)}, in the project folder ${brief(real_project)}; expected a folder outside") }
+    let site = Project { path: real_project.clone(), id: (try std.sys.Fs.stat(real_project)).ok().and_then({ move s => s.file_id() }) }
+    if site.holds(real_copy) { fail failure(e.name, .Start, "the private copy of its folder is ${brief(real_copy)}, in the project folder ${brief(real_project)}; expected a folder outside") }
     for i in 1..run.len() {
         // The program runs in the copy, so a relative part begins there.
-        if is_inside(real_or_written(if run[i].starts_with("/") { run[i].clone() } else { "$real_copy/${run[i]}" }), real_project) {
+        if site.holds(real_or_written(if run[i].starts_with("/") { run[i].clone() } else { "$real_copy/${run[i]}" })) {
             fail of_run(e, .Settings, "`run` names ${quoted(run[i])}, which is in the project folder ${brief(real_project)}. The agreement would not notice a change to it; expected the file in the folder of the extension, and its path from there")
         }
     }
     let c = Command { extension: e.name.clone(), folder: real_copy.clone(), program: run[0].clone(), real: run[0].clone(), is_own: run[0].contains("/") && !run[0].starts_with("/"), args: run[1..].to_vec(), path: "", variables: env.clone() }
     let value: Option<std.bytes.Bytes> = std.sys.Env.var_bytes("PATH")
     let folders: Vec<str> = []
-    if value is .Some(bytes) { folders = folders_outside(bytes.view_of(), real_project) }
+    if value is .Some(bytes) { folders = folders_outside(bytes.view_of(), site) }
     c.path = std.text.join(folders, ":")
+    // `env tool` and the like look for a part of the command in `PATH`. What a program looks for beyond that cannot be seen here.
+    for i in 1..run.len() {
+        if run[i].is_empty() || run[i].contains("/") { continue }
+        // All places count: a program goes on to the next one when this account may not execute the first.
+        for at in all_in(folders, run[i]) {
+            let real = real_or_written(at)
+            if site.holds(real) { fail of_run(e, .Start, "`run` names ${quoted(run[i])}, and a program of this name was found at ${brief(at)}, which is a link to ${brief(real)} in the project folder. The agreement would not notice a change to it; expected the file in the folder of the extension, and its path from there with a `/` in it, such as `./${extension.shortened(run[i])}`") }
+        }
+    }
     if c.is_own {
         let at = "$real_copy/${run[0]}"
         let real = std.sys.Fs.resolve(at) catch { std.sys.IoError { kind, .. } => fail of_run(e, .Start, "the program ${quoted(run[0])} of the extension cannot be read: ${kind.message()}") }
@@ -54,23 +64,53 @@ pub fn find(e: extension.Extension, copy: str, project: str) -> Command needs { 
     }
     if run[0].starts_with("/") {
         c.real = real_or_written(run[0])
-        if is_inside(c.real, real_project) { fail of_run(e, .Settings, "`run` begins with ${quoted(run[0])}, which is ${brief(c.real)} in the project folder; expected a program outside, or a file in the folder of the extension by its path from there") }
+        if site.holds(c.real) { fail of_run(e, .Settings, "`run` begins with ${quoted(run[0])}, which is ${brief(c.real)} in the project folder; expected a program outside, or a file in the folder of the extension by its path from there") }
         if !is_program(run[0]) { fail of_run(e, .Start, "there is no program ${quoted(run[0])}; expected a file that can be executed") }
         return c
     }
-    for folder in folders {
-        let at = if folder.ends_with("/") { "$folder${run[0]}" } else { "$folder/${run[0]}" }
-        if !is_program(at) { continue }
+    if found_in(folders, run[0]) is .Some(at) {
         c.program = at.clone()
         c.real = real_or_written(at)
-        if is_inside(c.real, real_project) { fail of_run(e, .Start, "the program ${quoted(run[0])} was found at ${brief(at)}, which is a link to ${brief(c.real)} in the project folder; expected a program outside of it") }
+        if site.holds(c.real) { fail of_run(e, .Start, "the program ${quoted(run[0])} was found at ${brief(at)}, which is a link to ${brief(c.real)} in the project folder; expected a program outside of it") }
         return c
     }
     fail of_run(e, .Start, "the program ${quoted(run[0])} was not found in the folders of `PATH`, where relative folders and those of the project do not count; expected an installed program, or the path of a file of the extension, such as `./${brief(run[0])}`")
 }
 
+/// The project folder. `id` finds it also by a second name, such as that of a bind mount.
+priv struct Project { priv path: str, priv id: Option<std.sys.FileId> }
+
+/// Whether the real path `path` is the project folder or lies in it. A second name that only a folder inside the project has is not noticed.
+priv fn Project.holds(p: Project, path: str) -> bool needs { std.sys.Fs } {
+    if is_inside(path, p.path) { return true }
+    let .Some(id) = p.id else { return false }
+    let way = path.clone()
+    loop {
+        let there = try std.sys.Fs.stat(way)
+        if there is .Ok(s) && s.file_id() == .Some(id) { return true }
+        let above = std.path.parent(way) ?? return false
+        if above == way || above.is_empty() { return false }
+        way = above
+    }
+}
+
+/// Where the first program of this name is.
+priv fn found_in(folders: [str], name: str) -> Option<str> needs { std.sys.Fs } {
+    let all = all_in(folders, name)
+    if all.is_empty() { .None } else { .Some(all[0].clone()) }
+}
+
+priv fn all_in(folders: [str], name: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for folder in folders {
+        let at = if folder.ends_with("/") { "$folder$name" } else { "$folder/$name" }
+        if is_program(at) { out.push(at) }
+    }
+    out
+}
+
 /// The folders of `PATH` that count: absolute, there, and with a real path outside the project. An empty part stands for the present folder and does not count.
-priv fn folders_outside(path: [u8], project: str) -> Vec<str> needs { std.sys.Fs } {
+priv fn folders_outside(path: [u8], site: Project) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = []
     let from: u64 = 0
     while from <= path.len() {
@@ -79,7 +119,7 @@ priv fn folders_outside(path: [u8], project: str) -> Vec<str> needs { std.sys.Fs
         from = to + 1
         if !folder.starts_with("/") { continue }
         let real = std.sys.Fs.resolve(folder) ?? ""
-        if real.is_empty() || !(std.sys.Fs.exists(real) ?? false) || is_inside(real, project) { continue }
+        if real.is_empty() || !(std.sys.Fs.exists(real) ?? false) || site.holds(real) { continue }
         out.push(folder)
     }
     out
@@ -432,7 +472,7 @@ pub fn ErrorEnd.lines(e: ErrorEnd, secrets: Secrets, is_cut: bool) -> Vec<str> {
 /// A value with fewer characters is not looked for: it could be a word that stands anywhere.
 pub const MIN_SECRET: u64 = 8
 
-/// The values that a program was given, each whole and each of its lines. This finds a value as it is and not in another form.
+/// The values that a program was given, each whole and each of its lines, and both also without white space at their ends: many ways to read a value drop it. This finds a value as it is and not in another form.
 pub struct Secrets { priv needles: Vec<Needle>, priv short: Vec<str> }
 
 priv struct Needle { priv name: str, priv text: Vec<u8> }
@@ -441,12 +481,20 @@ priv struct Needle { priv name: str, priv text: Vec<u8> }
 priv fn secrets_of(values: [(str, str)]) -> Secrets {
     let s = Secrets { needles: [], short: [] }
     for v in values {
-        if length(v.1) < MIN_SECRET { s.short.push(v.0.clone()); continue }
-        s.needles.push(Needle { name: v.0.clone(), text: std.bytes.of_str(v.1) })
-        if !v.1.contains("\n") { continue }
-        for l in v.1.lines() { if length(l) >= MIN_SECRET { s.needles.push(Needle { name: v.0.clone(), text: std.bytes.of_str(l) }) } }
+        // White space at the ends does not make a value longer, because a program can take it away.
+        if length(v.1.trim()) < MIN_SECRET { s.short.push(v.0.clone()) }
+        s.add(v.0, v.1)
+        if v.1.contains("\n") { for l in v.1.lines() { s.add(v.0, l) } }
     }
     s
+}
+
+priv fn Secrets.add(mut s: Secrets, name: str, text: str) {
+    let short = text.trim().clone()
+    if length(short) < MIN_SECRET { return }
+    // The whole text first, so that a message shows one name for it and not the white space as well.
+    if short != text { s.needles.push(Needle { name: name.clone(), text: std.bytes.of_str(text) }) }
+    s.needles.push(Needle { name: name.clone(), text: std.bytes.of_str(short) })
 }
 
 priv fn length(text: str) -> u64 { let n: u64 = 0; for _ in text.chars() { n += 1 }; n }
@@ -462,6 +510,23 @@ pub fn Secrets.found_in(s: Secrets, text: str) -> Option<str> {
 
 /// The text for a message: `[NAME]` in place of each value. It has to be the whole text, and `extension.shortened` comes after it.
 pub fn Secrets.replaced(s: Secrets, text: str) -> str { s.shown(std.bytes.of_str(text), 0, false) }
+
+/// A path with the name of a variable in place of each value that one of these programs was given. The values of two programs can overlap, and then a part of one would stay. So a path with values of several is not shown.
+/// A value with `/` in it is the name of several folders, and the path of an outer one has only a part of it, so `with_parts` each part counts. That is for
+/// paths in the private copy only: a part such as `articles` is often the name of an ordinary folder of the site.
+pub fn without_secrets(path: str, ran: [Ready], with_parts: bool) -> str {
+    let (out, names): (str, Vec<str>) = (path.clone(), [])
+    for r in ran {
+        let s = Secrets { needles: [], short: [] }
+        for n in r.secrets().needles {
+            let text = std.text.from_utf8_lossy(n.text.view_of())
+            s.add(n.name, text)
+            if with_parts && text.contains("/") { for part in text.split("/") { s.add(n.name, part) } }
+        }
+        if s.found_in(path) is .Some(name) { names.push(name); out = s.replaced(path) }
+    }
+    if names.len() > 1 { "[${std.text.join(names, ", ")}]" } else { out }
+}
 
 /// The text from `from` on. All values are looked for in the original, also those that begin before `from`; where they overlap, all that they cover is replaced. With `is_cut`,
 /// so is the beginning of a value at the end of the text.

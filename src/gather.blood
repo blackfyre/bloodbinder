@@ -30,7 +30,7 @@ priv fn check_allowed(allowed: [Allowed], sources: [extension.Extension]) fails 
 /// Runs the programs of `p`. Everything that can be wrong without them has to be looked at before. The signals are watched from before the first copy until the last one is gone, so
 /// this has to come before any parallel work.
 priv fn gather(p: Plan) -> Gathered
-    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, agreement.Owners } fails { std.sys.IoError } {
     let out = Gathered { answers: [], warnings: [], failures: [] }
     if p.sources.is_empty() { return out }
     let w = programs.Watch.open() catch { programs.NotWatched { why } => {
@@ -42,7 +42,7 @@ priv fn gather(p: Plan) -> Gathered
     let ran: Vec<programs.Ready> = []
     let trouble: Option<std.sys.IoError> = .None
     try { run_all(p, w, mut copies, mut ran, mut out)? } catch { std.sys.IoError { kind, path } => trouble = .Some(std.sys.IoError { kind, path }), other => out.interrupted = .Some(other) }
-    Vec.drain_with(move copies) { move c => if agreement.remove(move c) is .Some(m) { out.warnings.push(m.clone()) } }
+    Vec.drain_with(move copies) { move c => if agreement.remove(move c, ran) is .Some(m) { out.warnings.push(m.clone()) } }
     let closed = try (move w).close()
     if closed is .Err(i) && out.interrupted is .None { out.interrupted = .Some(i.clone()) }
     // From here on a second signal ends the command at once, and nothing of a program is left.
@@ -53,7 +53,7 @@ priv fn gather(p: Plan) -> Gathered
 
 /// Makes the copies, asks for the agreements and runs the programs. No program starts unless all may run, have what they were granted, and the person was told what `--allow-run` allows.
 priv fn run_all(p: Plan, w: programs.Watch, mut copies: Vec<agreement.Copy>, mut ran: Vec<programs.Ready>, mut out: Gathered)
-    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random } fails { std.sys.IoError, programs.Interrupted } {
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, agreement.Owners } fails { std.sys.IoError, programs.Interrupted } {
     let agreed: Vec<agreement.Agreed> = []
     for e in p.sources {
         // A program can change the copy in which it runs, so each run has one of its own. All are made and compared before the first run.

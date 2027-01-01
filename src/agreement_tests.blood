@@ -36,14 +36,14 @@ priv fn make_site(root: str) needs { std.sys.Fs, std.sys.Env.TestControl } fails
 }
 
 /// The copy of `books` in the site at `folder`, as a command makes it.
-priv fn copy_at(folder: str) -> Copy needs { std.sys.Fs, std.sys.Env, std.sys.Random } fails { extension.Failure } {
+priv fn copy_at(folder: str) -> Copy needs { std.sys.Fs, std.sys.Env, std.sys.Random, Owners } fails { extension.Failure } {
     let r = content.read(folder, content.Options { })
     let .Some(site) = r.site else { fail extension.Failure { extension: "books", category: .Settings, text: std.text.join([m.line_of_text() for m in r.messages], "\n") } }
     copy(folder, site.settings, site.extensions[0])?
 }
 
 /// Agrees as `allow` does, and returns the fingerprint.
-priv fn agree(folder: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Random } fails { extension.Failure } {
+priv fn agree(folder: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Random, Owners } fails { extension.Failure } {
     let c = copy_at(folder)?
     defer { let _ = remove(move c) }
     let shown = terms(c)
@@ -52,7 +52,7 @@ priv fn agree(folder: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Rando
 }
 
 /// `ok`, or why no program would start.
-priv fn build(folder: str, how: Permission) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Random } {
+priv fn build(folder: str, how: Permission) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Random, Owners } {
     try {
         let c = copy_at(folder)?
         defer { let _ = remove(move c) }
@@ -66,7 +66,7 @@ priv fn expect(what: str, text: str, wanted: str) needs { std.test.Asserts } { i
 priv fn names_in(folder: str) -> str needs { std.sys.Fs } { std.text.join([e.name.clone() for e in std.sys.Fs.list(folder) ?? []], " ") }
 
 test "an agreement holds for the next build, and nothing of a copy stays" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
         let dir = std.r#test.TempDir.with_prefix("agreement")?
         defer std.r#test.TempDir.close(move dir)?
         let root = dir.path().clone()
@@ -113,7 +113,7 @@ priv fn change(root: str, what: str) -> str needs { std.sys.Fs, std.sys.Env.Test
 }
 
 test "each change of a byte, name, mode, setting or place ends the agreement" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
         for (what, said) in [
             ("byte", "changed: books.py."), ("name", "new: library.py; gone: books.py."), ("mode", "changed: books.py, before cannot be executed, now can be executed."), ("empty folder", "new: empty."),
             ("hidden file", "new: data/.x."), ("file gone", "gone: data/books.json."), ("folder for a file", "changed: data/books.json, before cannot be executed, now a folder."), ("link", "this is a link"),
@@ -141,7 +141,7 @@ test "each change of a byte, name, mode, setting or place ends the agreement" {
 }
 
 test "a link in place of a file, folder or extension ends both forms of agreement" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
         for path in ["books/books.py", "books/data", "books"] {
             let dir = std.r#test.TempDir.with_prefix("agreement")?
             defer std.r#test.TempDir.close(move dir)?
@@ -159,7 +159,7 @@ test "a link in place of a file, folder or extension ends both forms of agreemen
 }
 
 test "two sites with books have separate agreements by real path" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
         let dir = std.r#test.TempDir.with_prefix("agreement")?
         defer std.r#test.TempDir.close(move dir)?
         let root = dir.path().clone()
@@ -183,7 +183,7 @@ test "two sites with books have separate agreements by real path" {
 }
 
 test "a changed address of the site ends the agreement, and the option for one build does not" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
         let dir = std.r#test.TempDir.with_prefix("agreement")?
         defer std.r#test.TempDir.close(move dir)?
         let root = dir.path().clone()
@@ -200,7 +200,7 @@ test "a changed address of the site ends the agreement, and the option for one b
 }
 
 test "an older version does not get its agreement back" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
         let dir = std.r#test.TempDir.with_prefix("agreement")?
         defer std.r#test.TempDir.close(move dir)?
         let root = dir.path().clone()
@@ -215,7 +215,7 @@ test "an older version does not get its agreement back" {
 }
 
 test "the copy is what is compared, and what was shown is what is recorded" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
         let dir = std.r#test.TempDir.with_prefix("agreement")?
         defer std.r#test.TempDir.close(move dir)?
         let root = dir.path().clone()
@@ -235,7 +235,7 @@ test "the copy is what is compared, and what was shown is what is recorded" {
 }
 
 test "the description that counts is the one in the copy" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
         for (description, said) in [
             (BOOKS.replace("BOOKS_TOKEN", "DEPLOY_KEY"), "DEPLOY_KEY"), (BOOKS.replace("interface = 1", "interface = 2"), "version: "), ("interface = 1\nkind = 'functions'\nfile = 'a.lua'\nfunctions = ['a']\n", "has no program"),
             ("run = [", "not valid TOML"),
@@ -254,7 +254,7 @@ test "the description that counts is the one in the copy" {
 }
 
 test "the copy has nothing above it that belongs to the site" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
         let dir = std.r#test.TempDir.with_prefix("agreement")?
         defer std.r#test.TempDir.close(move dir)?
         let root = dir.path().clone()
@@ -272,7 +272,7 @@ test "the copy has nothing above it that belongs to the site" {
 }
 
 test "records and copies in the project folder are not used" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
         for (variable, value, said) in [
             ("XDG_STATE_HOME", "site/state", "lies in the project folder"), ("XDG_STATE_HOME", "link", "lies in the project folder"), ("XDG_CACHE_HOME", "site/cache", "lies in the project folder"), ("XDG_CACHE_HOME", "site", "lies in the project folder"),
         ] {
@@ -294,7 +294,7 @@ test "records and copies in the project folder are not used" {
 }
 
 test "a folder for records that is relative, a link, or open to others is not used" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
         for (what, said) in [("relative", "is no absolute path"), ("link", "is a link"), ("written by all", "other accounts could write to"), ("written by a group", "other accounts could write to"), ("below a folder of all", "every account can write to"), ("read by all", "ok"), ("sticky", "ok")] {
             let dir = std.r#test.TempDir.with_prefix("agreement")?
             defer std.r#test.TempDir.close(move dir)?
@@ -318,7 +318,7 @@ test "a folder for records that is relative, a link, or open to others is not us
 }
 
 test "a private copy needs an absolute path and a folder of our own" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
         for (what, said) in [("relative", "is no absolute path"), ("link", "is a link"), ("file", "is not a folder"), ("rights", "other accounts could write to")] {
             let dir = std.r#test.TempDir.with_prefix("agreement")?
             defer std.r#test.TempDir.close(move dir)?
@@ -341,7 +341,7 @@ test "a private copy needs an absolute path and a folder of our own" {
 }
 
 test "a folder of another account is not used" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
         // Everything in `/usr` belongs to the administrator, whom these tests do not run as.
         let why = try { make_private("/usr/share", "the folder")?; "" } catch { Unusable { why } => why, std.sys.IoError { kind, .. } => kind.message() }
         assert std.os.current_euid() != .Some(0) && why.contains("belongs to another account")
@@ -349,7 +349,7 @@ test "a folder of another account is not used" {
 }
 
 test "a record that is damaged, a link, or made for something else is no agreement" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
         for (what, said) in [("empty", "is not in the expected form"), ("format", "has the format 2"), ("other site", "belongs to another extension"), ("link", "cannot be read"), ("folder", "cannot be read"), ("long", "cannot be read")] {
             let dir = std.r#test.TempDir.with_prefix("agreement")?
             defer std.r#test.TempDir.close(move dir)?
@@ -377,7 +377,7 @@ test "a record that is damaged, a link, or made for something else is no agreeme
 }
 
 test "the project folder is the outermost one with .git, and the home folder does not count" {
-    provide { std.sys.SystemFs, std.sys.Env.Test } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.os.Libc, Owners.System } {
         let dir = std.r#test.TempDir.with_prefix("agreement")?
         defer std.r#test.TempDir.close(move dir)?
         let root = dir.path().clone()
@@ -398,7 +398,7 @@ test "the project folder is the outermost one with .git, and the home folder doe
 }
 
 test "what cannot be part of an extension stops the copy" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc, Owners.System } {
         for (what, said) in [
             ("pipe", "extensions/books/x: error: extension books: settings: this is neither a file nor a folder"), ("link to a folder", "extensions/books/x: error: extension books: settings: this is a link"),
             ("many", "extension books: limit: the extension has more than 1000 files and folders"), ("large", "extensions/books/x: error: extension books: limit: with this file the extension has more than 50 MB"),
@@ -428,7 +428,7 @@ test "what cannot be part of an extension stops the copy" {
 }
 
 test "the largest extension is copied with every entry" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
         let dir = std.r#test.TempDir.with_prefix("agreement")?
         defer std.r#test.TempDir.close(move dir)?
         let root = dir.path().clone()
@@ -464,7 +464,7 @@ priv fn spoil(path: str, root: str, what: str) needs { std.sys.Fs } fails { std.
 }
 
 test "a copy is removed whatever the program did to it, and nothing else is" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
         for what in ["no rights", "no right to write", "folders of the program", "no right to the copy", "links", "folder moved away", "link to a moved folder", "another folder in its place", "a link in its place", "gone"] {
             let dir = std.r#test.TempDir.with_prefix("agreement")?
             defer std.r#test.TempDir.close(move dir)?
@@ -498,7 +498,7 @@ test "a copy is removed whatever the program did to it, and nothing else is" {
 }
 
 test "a folder that the program made and that nobody can open is named" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
         let dir = std.r#test.TempDir.with_prefix("agreement")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path().clone()
@@ -515,7 +515,7 @@ test "a folder that the program made and that nobody can open is named" {
 }
 
 test "a folder on another file system keeps the copy as it is" {
-    provide { std.sys.SystemFs, std.sys.Env.Test } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.os.Libc, Owners.System } {
         // Nothing can be mounted here, so another number stands for another device.
         let dir = std.r#test.TempDir.with_prefix("agreement")?
         defer std.r#test.TempDir.close(move dir)?
@@ -529,7 +529,7 @@ test "a folder on another file system keeps the copy as it is" {
 }
 
 test "an agreement can be taken back when the site is gone" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
         let dir = std.r#test.TempDir.with_prefix("agreement")?
         defer std.r#test.TempDir.close(move dir)?
         let root = dir.path().clone()
@@ -586,7 +586,7 @@ test "the command in a message can be typed as it stands" {
 }
 
 test "the program that runs is the one in the copy that was agreed to" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.sys.SystemProcess, std.sys.Signals.Live, std.sys.Clock.Live } {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.sys.SystemProcess, std.sys.Signals.Live, std.sys.Clock.Live, std.os.Libc, Owners.System } {
         let dir = std.r#test.TempDir.with_prefix("agreement")?
         defer std.r#test.TempDir.close(move dir)?
         let root = dir.path().clone()

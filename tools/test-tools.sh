@@ -5,7 +5,7 @@
 # shellcheck disable=SC2059,SC2329 # the text to print holds the line breaks; functions are called by name
 set -eu
 # Each group with the number of its cases, written down so that a case that never ran is noticed.
-groups='sources:87 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 docs:12 extensions:7 trial:36 versions:6'
+groups='sources:106 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 docs:12 extensions:8 trial:36 versions:6'
 names=$(for group in $groups; do printf '%s ' "${group%:*}"; done)
 [ "${1:-}" != --list ] || { echo "$names"; exit 0; }
 # shellcheck disable=SC2086 # one word per group
@@ -107,6 +107,21 @@ runs sources && {
   mistake imports "only src/agreement.blood may be in the namespace 'agreement'" "echo 'namespace agreement' > src/agreed.blood"
   for use in 'std.sys.Process.start(c)' 'provide { std.sys.SystemProcess } { }' 'let c = std.sys.Command { }'; do
     mistake imports 'only src/programs.blood may start or end a process' "echo \"fn f() { $use }\" >> src/main.blood"
+  done
+  # What can start a program is not known by two words only: everything of the library that reaches the system has to be on the list.
+  for use in 'std.sys.spawn_io(std.sys.command(\"x\"), o)' 'std.os.execve(a, b, c)' 'std.net.connect(a)' 'std.sys.System.run(c)' 'let s = std.sys' 'std . r#os . execve(a)'; do
+    mistake imports 'is not on the list of what this file may use of the system' "echo \"fn f() needs { std.sys.Fs } { $use }\" >> src/explain.blood"
+  done
+  mistake imports 'src/explain.blood:' "printf 'fn f() { std.\n  os.\n  execve(a) }\n' >> src/explain.blood"
+  mistake imports '`std.os.Libc` is not on the list' "echo 'fn f() needs { std.os.Libc } { }' >> src/explain.blood"
+  mistake imports 'may have no second name here' "echo 'fn f() { let s = std; s.os.execve(a) }' >> src/explain.blood"
+  for use in 'extern fn system(c: *u8) -> i32' '@export fn f() { }' 'namespace std.os'; do
+    mistake imports 'no function of the system may be declared' "echo '$use' >> src/explain.blood"
+  done
+  mistake imports 'no function of the system may be declared or linked' "sed -i 's/ffi: Ffi { }/ffi: Ffi { link: [Link { name: \"c\" }] }/' package.blood"
+  mistake imports 'no function of the system may be declared or linked' "sed -i 's/deps: \[/ffi: Ffi { }, &/' packages/highlight/package.blood"
+  for name in /dev/stderr /dev//stderr /dev/tty /dev/fd/2 /proc/self/fd/1; do
+    mistake imports 'only src/terminal.blood may open the terminal by its name' "echo 'fn f() { std.sys.Fs.write(\"$name\", b) }' >> src/explain.blood"
   done
   mistake imports "package 'regex' may not be used" "echo 'fn f() { regex.compile() }' > src/content.blood"
   mistake imports "package 'md' may not be used" "printf '%s\n' 'fn f() { g(\"\${md.parse(\"x\")}\") }' >> src/main.blood"
@@ -215,7 +230,7 @@ runs build && {
   mistake test 'assert failed' "sed -i 's/== \"/== \"9/' packages/highlight/src/highlight_tests.blood"
   # One byte after the end of a block of memory is read. Without the address checks, this test passes.
   # shellcheck disable=SC2016 # the text is for the shell that makes the mistake
-  mistake addresses 'heap-buffer-overflow' 'sed -i "s/^    deps: \[/    ffi: Ffi { symbols: [\"malloc\"] }\n&/" package.blood
+  mistake addresses 'heap-buffer-overflow' 'sed -i "s/^    ffi: Ffi { }/    ffi: Ffi { symbols: [\"malloc\"] }/" package.blood
     printf "%s\n" "extern service Memory { fn malloc(size: u64) -> u64 = \"malloc\" }" "test \"reads too far\" { provide { std.Unsafe, Memory } { assert std.ffi.Ptr.read<u8>(std.ffi.Ptr.from_raw<u8>(Memory.malloc(8) + 8)) < 255 || true } }" >> src/main_tests.blood'
   mistake lint 'needless_clone' "printf 'fn f(a: str) -> str { let b = a.clone()\n b.clone() }\n' >> src/main.blood"
 } > "$work/build.out" &
@@ -432,6 +447,8 @@ runs extensions && {
   mistake extensions "FAIL  a stranger's site: build stranger: a program ran" "sed -i 's/permission_for(e.name, p.allowed))?/agreement.Permission.Once)?/' src/gather.blood"
   mistake extensions 'FAIL  an answer before the question does not count' "sed -i '/let mode = std.sys.Tty.raw_mode(fd)?/d; /std.sys.Tty.restore(fd, mode)?/d' src/terminal.blood"
   mistake extensions 'FAIL  the administrator is not asked' "sed -i 's/current_euid() is .Some(id) \&\& id == 0/current_euid() is .Some(id) \&\& id == 99999/' src/agreement.blood"
+  # The rights alone do not show whose a folder is.
+  mistake extensions 'FAIL  the administrator with the home folder of somebody else (755): a program ran' "sed -i 's/if id != me \&\& (is_last || id != 0)/if false/' src/agreement.blood"
   # The program itself ends, and its child does not.
   mistake extensions "FAIL  the failure 'timeout': 1 processes and 0 copies remain" "sed -i 's/if has_ended { (move child).abort() }/if false { (move child).abort() }/; s/let left = processes_of(.*/let left: Vec<u64> = []/' src/programs.blood"
   mistake extensions 'FAIL  an answer before the question does not count: 0 processes and 1 copies remain' "sed -i 's/let is_ours = c.open.is_empty() .*/let is_ours = false/' src/agreement.blood"
