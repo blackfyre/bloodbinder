@@ -19,7 +19,7 @@ An arrow means "is needed by".
 
 ## 1. Shared shape (one worker)
 
-- [ ] 1.1 Decide with the maintainer the open points of `design.md`, and bring the specifications to the decisions; verify with `openspec validate --all --strict`
+- [ ] 1.1 Compare the specifications with the decisions of `design.md` and with the version of Blood that is pinned then, and surface what no longer fits; verify with `openspec validate --all --strict`
 - [ ] 1.2 Write `schemas/extension.json`, `schemas/content-source-1/` and `schemas/functions-1/` with valid and invalid examples for each scenario that is about a message; verify that each example is named after its scenario and its category. Owns `schemas/`
 - [ ] 1.3 Add the types that the modules share: a described extension, a failure with its category, and the parts of a page as a tree; verify with `./dev blood check` and that two builds of `docs/site`, before and after, are the same. Owns `src/pages.blood`, `src/extension.blood` and, until this task ends, each file that uses `Part`
 - [ ] 1.4 Read the tables `[extensions.NAME]` and each `extension.toml` with known keys and lines, and keep the list of their files apart from what is published; verify the scenarios "Folder that nothing names", "Table without a folder", "Name that leads elsewhere", "Misspelt key", "Script that lies elsewhere", "Folder that is the site", and those of `site-build` on settings. Owns `src/content/settings.blood`, `src/content/extensions.blood` and their tests

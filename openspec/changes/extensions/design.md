@@ -197,6 +197,9 @@ The list in `tools/check-imports.pl` gets `lua` for `functions`, and the use of 
 | Highlighting by a program | later | Grammar files cover it. No request |
 | Files from a source, such as pictures | later | Needs a way to hand over files that is not a path. Until then a picture is linked at its web address |
 
+**Decided:** this change stays with two kinds and the templates for four elements. Shortcodes and the template for tables follow directly after it in a change of their own, before phase 3, because the feeds of phase 3 need the second form of
+shortcodes. Checks and build steps wait for a real need: each is an interface that has to be kept stable, and there is no real use yet to try it on.
+
 **Diagrams** need no point of their own. Blood's package `mermaid` turns text into SVG and would be a built-in filter; until then a function can do it. In both cases `code.html` decides, because it already gets
 language and source as data and writes what it wants. "Text is never lost" stays a rule of the built-in template.
 
@@ -212,7 +215,8 @@ The settings come with the site, so `run = true` was written by whoever made the
 | D. Trust in places, such as everything below `~/sites` | One line for all sites | A downloaded site lands there too, and a change of the program is not noticed |
 | E. No question, but a fence around the program | Nothing for the person | Holds only on some systems, see decision 5 |
 
-**Recommended: B, with A for automatic jobs.** *Open: the maintainer decides.* The specifications describe this choice.
+**Decided: B, and A with a fingerprint for automatic jobs.** The record is the only way that comes from outside the site, notices a changed program and is given at a moment when the person looks at the extension. A job has no place for a record, and
+the fingerprint gives it the same protection against a change. C teaches people to answer yes, D trusts whatever lands in a folder, and E does not hold on most systems.
 
 The record has the real path of the source folder, the path of the program as found and its real path, and SHA-256 of: each file and folder of the extension with its path, and for files whether they can be executed; the table in `bloodbinder.toml`, with the settings
 and the granted variables; `base_url` and `language`. It keeps the table and the list of files as well, so that the next `allow` can show what is different. Reasons:
@@ -344,7 +348,7 @@ such as `bwrap` or more code, and some systems forbid it to normal accounts. Rul
 | b. A fence where the system has all rules | Works on new systems only. The same extension behaves differently on two machines, and authors must list what they need, such as folders and the network |
 | c. A fence always, and no program without it | Programs would not work on most systems of today |
 
-**Recommended: a.** *Open: the maintainer decides.* Way b can follow without breaking the messages: it adds keys to `extension.toml`. A person who wants a fence today can build in a container.
+**Decided: a.** The agreement is the only protection, and the documentation says so plainly. A fence that holds on some systems only would promise more than it does, and one that is always needed would shut most systems out. Way b can follow without breaking the messages: it adds keys to `extension.toml`. A person who wants a fence today can build in a container.
 
 What a program gets is small in any case: `PATH` without relative folders and folders of the project, the granted variables, one message, and a session of its own without the terminal. This keeps secrets from honest programs and from their error messages. It does not stop a
 program from reading the same secrets elsewhere. **Limit:** a file that was already open in whatever started Bloodbinder, beyond input, output and error output, stays open in the program. The trial saw this with Blood 0.0.29, and its way to start a program has no option against it. **Limit:** such a program cannot open `/dev/tty`, but one that finds the device
@@ -494,6 +498,8 @@ Nothing has to be changed in a site of version 0.1.0. Going back means removing 
 
 ## Open Questions
 
-For the maintainer, each with its recommendation above: how the person agrees (2), whether a program is fenced in (5), and whether shortcodes, checks and build steps leave phase 2 (1).
+Not known:
 
-Not known: how any of this behaves on macOS, on a kernel other than the one named, and with an interpreter other than those in the trials.
+- how any of this behaves on macOS, on a kernel other than the one named, and with an interpreter other than those in the trials;
+- whether Blood's way to receive Ctrl-C works together with the threads that Bloodbinder uses. Task 2.3 begins with this;
+- what the finished feature costs in a build. Task 5.3 measures it.

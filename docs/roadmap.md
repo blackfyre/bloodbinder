@@ -9,7 +9,7 @@ gets its own OpenSpec change when it begins.
 | | |
 |---|---|
 | Done | Phase 1 with version 0.1.0: a program that makes a site from a folder of Markdown, a container image as a file, and the [documentation](https://blackfyre.github.io/bloodbinder/) on the web. [What works and what does not yet](site/status.md) has the details |
-| Next | Phase 2, [extensions](#2-extensions). Its OpenSpec change [`extensions`](../openspec/changes/extensions/proposal.md) is proposed, and nothing of it is built |
+| Next | Phase 2, [extensions](#2-extensions). Its OpenSpec change [`extensions`](../openspec/changes/extensions/proposal.md) is ready to be built, and nothing of it is built yet |
 | Not yet there | Two of the points that must be true [before the project is announced](#when-people-can-try-it) |
 | Automatic | The workflow `check` for every pull request and for main. The workflow `blood-newest` for a daily trial of Blood releases. Its first run, started by hand on 31 December 2026, passed with Blood 0.0.28 |
 
@@ -66,7 +66,11 @@ places. Phase 6 can move forward if people ask for a preview server first.
 
 - **Result:** a site adds a template function in Lua and a content source in another language, and both work with the released program.
   A template file changes how one Markdown element looks. An example of each is in the documentation.
-- **Contains:** the interface and its schemas, granted access, both forms, templates per Markdown element, shortcodes, checks and build steps
+- **Contains, in this order:**
+  1. the interface and its schemas, the agreement of the person who builds, functions in Lua, content sources as programs, and templates for images,
+     links, headings and quotes
+  2. shortcodes, with a second form for feeds, and a template for tables, in a change of its own before phase 3
+- **Waits for a real need:** checks and build steps as extensions
 - **Rules for the interface:**
   - one small interface for each kind of extension, and none that covers everything
   - one shared set of tests for each kind, which every extension of that kind must pass
@@ -77,7 +81,7 @@ places. Phase 6 can move forward if people ask for a preview server first.
 - **Depends on:** phase 1, because the interface publishes its data model
 - **Main risk:** an interface that is fixed too early. It stays marked as experimental until phase 4 uses it for a real task
 - **Size:** medium
-- **Change:** [`extensions`](../openspec/changes/extensions/proposal.md), proposed. Its [design](../openspec/changes/extensions/design.md) names what the maintainer still has to decide
+- **Change:** [`extensions`](../openspec/changes/extensions/proposal.md) for the first part. Its [design](../openspec/changes/extensions/design.md) has the decisions and their reasons. The second part has no change yet
 
 Extensions were not in the first release for the same reason: the shape of pages and code blocks should have survived one real site first.
 Grammar files and templates already load without a rebuild in phase 1.
