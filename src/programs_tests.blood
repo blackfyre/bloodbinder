@@ -1,0 +1,437 @@
+/// Each test starts real programs: those in `tools/extension-programs/`, which end by themselves after 30 seconds. Blood gives each test a process of its own, so a test can send
+/// real signals to itself.
+namespace programs
+
+priv const SECOND: u64 = 1_000_000_000
+
+priv fn source(run: [str], env: [str]) -> extension.Extension {
+    extension.Extension { name: "books", description: extension.Description { work: .Source { run: run.to_vec(), env: env.to_vec() }, lines: [extension.KeyLine { key: "run", line: 3 }] }, table: extension.Table { run: true } }
+}
+
+/// What a conversation was: each line, and how it ended.
+priv struct Told { priv lines: Vec<str>, priv end: str }
+
+priv fn Told.text(t: Told) -> str { "${std.text.join(t.lines, "\n")}\n${t.end}" }
+
+/// A line `done` says that the program is done, and one that begins with `error` is an error.
+priv fn next_of(mut lines: Vec<str>, l: Line) -> Next {
+    let text = std.text.from_utf8_lossy(l.bytes)
+    lines.push(extension.shortened(text))
+    if text == "done" { .Done } else if text.starts_with("error") { .Stop { failure: extension.Failure { output: if text.starts_with("error twice") { [text.clone()] } else { [] }, ..failure("books", .Failed, text) } } } else { .More }
+}
+
+/// Runs the first part of `run` with a program of `tools/extension-programs/` in a folder of its own, and looks that nothing of it still runs when `run` returns.
+priv fn told(run: [str], env: [str], request: str, limits: Limits) -> Told needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Clock } fails { std.sys.IoError } {
+    let dir = std.r#test.TempDir.with_prefix("programs")?
+    defer std.r#test.TempDir.close(move dir)?
+    let copy = dir.join("copy")?
+    std.sys.Fs.make_dir_all(copy)?
+    let site = dir.join("site")?
+    std.sys.Fs.make_dir_all(site)?
+    for e in std.sys.Fs.list("tools/extension-programs")? { std.sys.Fs.write("$copy/${e.name}", std.sys.Fs.read("tools/extension-programs/${e.name}")?)? }
+    let out = Told { lines: [], end: "" }
+    try {
+        let r = ready(agreement.agreed(find(source(run, env), copy, site)?))?
+        let w = Watch.open()?
+        out.end = end_of(r, request, limits, w, mut out.lines)
+        // Nothing is asked before this, so it is what is there when `run` returns.
+        let pids = std.sys.Fs.read_text("$copy/pids") ?? ""
+        // Each program of the folder writes its number before anything else. Without one, this would show nothing.
+        if pids.is_empty() && run.len() > 1 && run[1].contains(".") { out.end.push("\nno numbers") }
+        for pid in pids.lines() { if is_running(pid) { out.end.push("\nstill runs: $pid") } }
+        (move w).close()?
+    } catch {
+        extension.Failure { category, text, .. } => { out.end = "not started, ${category.name()}: $text" },
+        NotWatched { why } => { out.end = "not watched: $why" },
+        Interrupted { signal } => { out.end = "${out.end}, signal ${signal.number()}" },
+    }
+    out
+}
+
+priv fn end_of(r: Ready, request: str, limits: Limits, w: Watch, mut lines: Vec<str>) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Clock } {
+    try {
+        let f = run(r, request, limits, w, { l => next_of(mut lines, l) })?
+        "ended, done: ${f.is_done}"
+    } catch {
+        extension.Failure { category, text, output, .. } => "${category.name()}: $text${for_text(output)}",
+        Interrupted { signal } => "signal ${signal.number()}",
+    }
+}
+
+priv fn for_text(output: [str]) -> str { let out = ""; for l in output { out.push("\n| $l") }; out }
+
+priv fn is_running(pid: str) -> bool needs { std.sys.Fs } {
+    let stat = std.text.from_utf8_lossy(std.sys.Fs.read("/proc/$pid/stat") ?? [])
+    !stat.is_empty() && !stat.contains(") Z ") && !stat.contains(") X ")
+}
+
+test "a program gives lines and ends, and one that cannot be read to its end is no success" {
+    provide { std.sys.Host } {
+        assert told(["perl", "says.pl", "one\\n\\ntwo\\ndone\\n", "", "0"], [], "{}", Limits { })?.text() == "one\n\ntwo\ndone\nended, done: true"
+        // The reader says what it means when `done` is missing.
+        assert told(["perl", "says.pl", "one\\n", "a hint\\n", "0"], [], "{}", Limits { })?.text() == "one\nended, done: false"
+        // A last line without a line break counts after a good end.
+        assert told(["perl", "says.pl", "one\\ndone", "", "0"], [], "{}", Limits { })?.text() == "one\ndone\nended, done: true"
+        assert told(["perl", "says.pl", "done\\n", "", "4"], [], "{}", Limits { })?.text() == "done\nended: it ended with the code 4; expected the code 0"
+        // An error that it reports counts more than the code behind it.
+        assert told(["perl", "says.pl", "error: no server\\n", "", "1"], [], "{}", Limits { })?.text() == "error: no server\nfailed: error: no server"
+    }
+}
+
+test "a program that crashes tells its code and the end of its error output" {
+    provide { std.sys.Host } {
+        assert told(["sh", "crash.sh"], [], "{}", Limits { })?.text() == "one\nended: it ended with the code 3; expected the code 0\n| Traceback\n|   something went wrong"
+        assert told(["sh", "crash.sh", "signal"], [], "{}", Limits { })?.text() == "one\nended: it was ended by the signal 15; expected that it ends by itself with the code 0\n| Traceback\n|   something went wrong"
+    }
+}
+
+test "a program that is silent or endless is gone afterwards" {
+    provide { std.sys.Host } {
+        assert told(["sh", "silent.sh"], [], "{}", Limits { line_ns: SECOND })?.text() == "\ntimeout: no whole line for 1 second, after 0 lines; expected a line at least every 1 second"
+        // Much without a line break is no line.
+        assert told(["perl", "endless.pl"], [], "{}", Limits { line_bytes: 100_000 })?.text() == "\nlimit: line 1 has more than 100000 bytes; expected at most so many"
+        assert told(["perl", "endless.pl"], [], "{}", Limits { line_ns: SECOND, line_bytes: std.u64.MAX, all_bytes: std.u64.MAX })?.end.starts_with("timeout: no whole line for 1 second, after 0 lines")
+        assert told(["perl", "endless.pl", "lines"], [], "{}", Limits { all_bytes: 1_000_000 })?.end == "limit: its answers have more than 1000000 bytes together; expected at most so many"
+        assert told(["perl", "endless.pl", "lines"], [], "{}", Limits { total_ns: SECOND, all_bytes: std.u64.MAX })?.end.starts_with("timeout: it was not done after 1 second, after ")
+        // Error output is no sign of life.
+        assert told(["perl", "endless.pl", "errors"], [], "{}", Limits { line_ns: SECOND })?.end.starts_with("timeout: no whole line for 1 second, after 0 lines")
+    }
+}
+
+test "the child of a program is gone afterwards, whether the program ends or stays" {
+    provide { std.sys.Host } {
+        // The child keeps both outputs open, so their end is no sign.
+        assert told(["sh", "child.sh", "ends"], [], "{}", Limits { })?.text() == "done\nended, done: true"
+        assert told(["sh", "child.sh", "stays"], [], "{}", Limits { end_ns: SECOND })?.text() == "done\ntimeout: it did not end within 1 second after it said that it is done; expected that it ends with the code 0"
+        // `timeout` puts itself and its program into a group of their own.
+        assert told(["sh", "child.sh", "group"], [], "{}", Limits { })?.text() == "done\nended, done: true"
+        // A child that goes on writing does not hold up the end.
+        for how in ["lines", "errors"] { assert told(["sh", "-c", "perl endless.pl $how & while [ ! -s pids ]; do sleep 0.01; done; echo; echo done"], [], "{}", Limits { })?.end.starts_with("ended, done: ") }
+    }
+}
+
+test "after a signal the program and its child are gone, and the next program does not start" {
+    provide { std.sys.Host } {
+        assert told(["sh", "signal.sh", "INT"], [], "{}", Limits { })?.end == "signal 2"
+        assert told(["sh", "signal.sh", "TERM"], [], "{}", Limits { })?.end == "signal 15"
+        assert told(["sh", "signal.sh", "HUP"], [], "{}", Limits { })?.end == "signal 1"
+        let dir = std.r#test.TempDir.with_prefix("programs")?
+        defer std.r#test.TempDir.close(move dir)?
+        let lines: Vec<str> = []
+        let r = Ready { command: Command { extension: "books", folder: dir.path(), program: "/bin/sh", real: "/bin/sh", is_own: false, args: ["-c", "echo x > started"], path: "", variables: [] }, environment: [], secrets: secrets_of([]) }
+        let w = Watch.open()?
+        let _ = try std.sys.Process.kill(std.sys.Process.pid().to_u64(), 15)
+        let end = end_of(r, "{}", Limits { }, w, mut lines)
+        let _ = try (move w).close()
+        let is_there = std.sys.Fs.exists(dir.join("started")?)?
+        assert end == "signal 15" && !is_there
+    }
+}
+
+/// The value of a line of `/proc/self/status`.
+priv fn status(name: str) -> str needs { std.sys.Fs } { field_of(std.text.from_utf8_lossy(std.sys.Fs.read("/proc/self/status") ?? []), name) }
+
+test "the watch has to be open before parallel work, and is closed when the site is written" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let w = Watch.open()?
+        let during = status("SigBlk")
+        let end = try { (move w).close()?; "closed" } catch { Interrupted { .. } => "interrupted" }
+        // The signals 1, 2 and 15 are the bits 0, 1 and 14. Behind `close` a signal ends the command as it did before.
+        assert end == "closed" && during.ends_with("4003") && status("SigBlk").ends_with("0000")
+        let numbers = [i for i in 0..1000u64]
+        let _ = std.tasks.par_map(numbers) { x => x + 1 }
+        if status("Threads") == "1" { return }
+        let late = try { let other = Watch.open()?; let _ = try (move other).close(); "open" } catch { NotWatched { why } => why }
+        assert late.contains("threads run already") && late.contains("expected to watch before parallel work")
+    }
+}
+
+test "a signal between the last look and the end of the watch is not lost" {
+    provide { std.sys.Host } {
+        let w = Watch.open()?
+        let _ = try std.sys.Process.kill(std.sys.Process.pid().to_u64(), 1)
+        let end = try { (move w).close()?; "closed" } catch { Interrupted { signal } => "signal ${signal.number()}" }
+        assert end == "signal 1"
+    }
+}
+
+/// Runs this test again as a process of its own, behind the lines `before` of a shell, and gives its result. That process finds the variable `AGAIN`.
+priv fn again(before: str) -> std.sys.Exit needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+    let cmd = std.sys.command("/bin/sh")
+    cmd.args = ["-c", "$before exec \"$$0\" \"$$@\"", std.sys.Process.self_path()?]
+    for a in std.os.args() { cmd.args.push(a.clone()) }
+    let env: Vec<str> = ["AGAIN=1"]
+    for v in std.sys.Env.vars_bytes() { env.push("${std.text.from_utf8_lossy(v.key.view_of())}=${std.text.from_utf8_lossy(v.value.view_of())}") }
+    cmd.env = .Some(env)
+    cmd.timeout_ns = 60 * SECOND
+    std.sys.Process.run_status(cmd)?.status
+}
+
+test "a command that got a signal ends by this signal" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("AGAIN") is .Some(_) {
+            let w = Watch.open()?
+            let _ = try std.sys.Process.kill(std.sys.Process.pid().to_u64(), 15)
+            try { (move w).close()? } catch { Interrupted { signal } => { let _ = (Interrupted { signal }).end_command() } }
+            return
+        }
+        assert again("")? == std.sys.Exit.Signal { number: 15 }
+    }
+}
+
+test "a signal that was ignored at the start stays ignored, also in the program" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("AGAIN") is .Some(_) {
+            // As with `nohup`: the signal comes while the program runs, and nothing ends.
+            assert told(["sh", "-c", "kill -HUP $$PPID; echo done"], [], "{}", Limits { })?.text() == "done\nended, done: true"
+            assert told(["sh", "signal.sh", "INT"], [], "{}", Limits { })?.end == "signal 2"
+            return
+        }
+        assert again("trap '' HUP;")? == std.sys.Exit.Code { code: 0 }
+    }
+    assert [s.number() for s in not_ignored(ignored_signals("0000000000000001"))] == [2, 15]
+    assert [s.number() for s in not_ignored(ignored_signals("0000000000004002"))] == [1]
+    assert [s.number() for s in not_ignored(ignored_signals(""))] == [2, 15, 1]
+    assert is_ignored(ignored_signals("0000000000010000"), 17) && !is_ignored(ignored_signals("fffffffffffeffff"), 17)
+}
+
+test "no program starts when its end could not be seen" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("AGAIN") is .Some(_) {
+            assert told(["sh", "child.sh", "ends"], [], "{}", Limits { })?.text().starts_with("\nnot watched: the signal SIGCHLD is ignored")
+            return
+        }
+        assert again("if [ -z \"$${INSIDE:-}\" ]; then export INSIDE=1; exec perl -e '$$SIG{CHLD} = \"IGNORE\"; exec @ARGV' \"$$0\" \"$$@\"; fi;")? == std.sys.Exit.Code { code: 0 }
+    }
+}
+
+/// A line of `/proc/self/status` with a size, in KiB. `VmHWM` is the most memory that this process had.
+priv fn size(name: str) -> u64 needs { std.sys.Fs } { std.num.parse_u64(status(name).replace(" kB", "")) ?? 0 }
+
+test "200 MB of error output stay within the limit of memory" {
+    provide { std.sys.Host } {
+        let before = size("VmHWM")
+        assert told(["perl", "loud.pl", "200"], [], "{}", Limits { })?.text() == "done\nended, done: true"
+        let used = size("VmHWM") - before
+        // The check of addresses keeps freed memory, so the figure says nothing there. It is known by the terabytes of addresses that it reserves.
+        if size("VmSize") > 1_073_741_824 || (before > 0 && used < 65_536) { return }
+        assert "$used KiB" == "at most 65536 KiB"
+    }
+}
+
+test "a program that reads nothing, or reads late, and a large request do not wait for each other" {
+    provide { std.sys.Host } {
+        let request = ""
+        for _ in 0..300_000u64 { request.push("123456789 ") }
+        for how in ["never", "closes"] {
+            let t = told(["perl", "deaf.pl", how.clone()], [], request, Limits { })?
+            assert t.lines.len() == 4097 && t.end == "ended, done: true"
+        }
+        let t = told(["perl", "deaf.pl", "late"], [], request, Limits { })?
+        assert t.lines[4096] == "3000001" && t.end == "ended, done: true"
+    }
+}
+
+test "the environment holds PATH and what was granted, and the program has a session and no file of ours" {
+    provide { std.sys.Host } {
+        let here = std.sys.Env.var("PATH") ?? ""
+        provide { std.sys.Env.Test } {
+            std.sys.Env.TestControl.set("PATH", "relative::.:$here:/nosuch")
+            std.sys.Env.TestControl.set("DEPLOY_KEY", "a secret of somebody else")
+            std.sys.Env.TestControl.set("BOOKS_TOKEN", "a=b c")
+            let held = std.sys.Fs.open("README.md", .Read)?
+            let text = try { told(["perl", "around.pl", "a b", "$$HOME"], ["BOOKS_TOKEN"], "{}", Limits { })?.text() } catch { std.sys.IoError { kind, .. } => "${kind.message()}" }
+            std.sys.Fs.close(move held)?
+            assert text.starts_with("variable BOOKS_TOKEN=a=b c\nvariable PATH=/") && !text.contains("DEPLOY_KEY") && !text.contains("nosuch") && !text.contains("PATH=relative") && !text.contains(":.")
+            assert text.contains("\nfolder /") && text.contains("/copy\nargument a b\nargument $$HOME\nsession its own\n")
+            // Perl itself ignores the signal 8.
+            assert text.ends_with("SigBlk 0000000000000000\nSigIgn 0000000000000080\ndone\nended, done: true")
+        }
+    }
+}
+
+test "a program cannot open the terminal" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("AGAIN") is .Some(_) {
+            // Otherwise this shows nothing.
+            std.sys.Fs.close(std.sys.Fs.open("/dev/tty", .Read)?)?
+            let t = told(["perl", "around.pl"], [], "{}", Limits { })?.text()
+            assert t.contains("\nsession its own\nterminal 0\ncannot ask\n")
+            return
+        }
+        // `script` gives a command a terminal of its own.
+        let code = again("if [ -z \"$${INSIDE:-}\" ]; then export INSIDE=1 ME=\"$$0\" ARGS=\"$$*\"; exec script -qec 'exec \"$$ME\" $$ARGS' /dev/null < /dev/null; fi;")?
+        assert code == std.sys.Exit.Code { code: 0 }
+    }
+}
+
+test "a text with line breaks and escape characters stays one line of its extension" {
+    provide { std.sys.Host } {
+        let r = told(["perl", "says.pl", "", "fine\\e[2K\\nerror: visit example.org\\n\\n", "1"], [], "{}", Limits { })?
+        assert r.end == "ended: it ended with the code 1; expected the code 0\n| fine\u{1b}[2K\n| error: visit example.org"
+    }
+    let f = extension.Failure { output: ["fine\u{1b}[2K", "error: visit example.org"], ..failure("books", .Failed, "ok\nerror: x") }
+    assert std.text.join([bloodbinder.one_line(l) for l in f.lines()], "\n") == "error: extension books: failed: ok\\nerror: x\nextension books: output: fine\\x1b[2K\nextension books: output: error: visit example.org"
+}
+
+test "only the last 20 lines of the error output are kept" {
+    provide { std.sys.Host } {
+        let t = told(["perl", "says.pl", "", "1\\n2\\n3\\n4\\n5\\n6\\n7\\n8\\n9\\n10\\n11\\n12\\n13\\n14\\n15\\n16\\n17\\n18\\n19\\n20\\n21\\n22", "1"], [], "{}", Limits { })?
+        assert t.end.starts_with("ended: it ended with the code 1; expected the code 0\n| 3\n| 4\n") && t.end.ends_with("\n| 21\n| 22")
+    }
+}
+
+test "a token in the error output is not shown" {
+    provide { std.sys.Host } {
+        let here = std.sys.Env.var("PATH") ?? ""
+        provide { std.sys.Env.Test } {
+            std.sys.Env.TestControl.set("PATH", here)
+            std.sys.Env.TestControl.set("BOOKS_TOKEN", "abcdefgh/SECRET99")
+            let t = told(["perl", "says.pl", "error: $$BOOKS_TOKEN\\n", "401 for $$BOOKS_TOKEN\\n", "1"], ["BOOKS_TOKEN"], "{}", Limits { })?
+            assert t.end == "failed: error: [BOOKS_TOKEN]\n| 401 for [BOOKS_TOKEN]"
+            assert told(["perl", "says.pl", "error twice: $$BOOKS_TOKEN\\n", "", "1"], ["BOOKS_TOKEN"], "{}", Limits { })?.end == "failed: error twice: [BOOKS_TOKEN]\n| error twice: [BOOKS_TOKEN]"
+            // A child is ended in the middle of it.
+            let cut = told(["sh", "-c", "(printf 'token: abcdefgh/SEC' >&2; touch written; exec sleep 30) & while [ ! -e written ]; do sleep 0.01; done; exit 1"], ["BOOKS_TOKEN"], "{}", Limits { })?
+            assert cut.end == "ended: it ended with the code 1; expected the code 0\n| token: [BOOKS_TOKEN]"
+        }
+    }
+}
+
+priv fn secrets() -> Secrets { secrets_of([("A", "abcdefgh"), ("B", "abcdefghSECRET99"), ("KEY", "-----BEGIN-----\nfirstline1\r\nshort\nsecondline\n"), ("PIN", "1234567"), ("E", "éééééééé")]) }
+
+test "values of variables are replaced also in each other, over lines and where they overlap" {
+    let s = secrets()
+    assert s.replaced("x abcdefghSECRET99 y abcdefgh z") == "x [B] y [A] z"
+    // Each covers a part of the other.
+    assert secrets_of([("A", "12345678"), ("B", "56789012")]).replaced("x123456789012y") == "x[A]y"
+    assert secrets_of([("A", "aaaaaaaa")]).replaced("aaaaaaaaaaaab") == "[A]b"
+    assert s.replaced("firstline1 short secondline") == "[KEY] short [KEY]"
+    assert s.replaced("-----BEGIN-----\nfirstline1\r\nshort\nsecondline\n!") == "[KEY]!"
+    assert s.replaced("éééééééé é") == "[E] é" && s.replaced("PIN 1234567") == "PIN 1234567"
+    assert s.found_in("a firstline1") == .Some("KEY") && s.found_in("1234567 short") is .None
+    assert s.short == ["PIN"]
+}
+
+test "a token at a cut is not shown, at no place" {
+    let secret = "0123456789abcdefghijklmnopqrstuvwxyz"
+    let s = secrets_of([("TOKEN", secret.clone())])
+    // The kept end of a long output begins at each place around the token.
+    for before in 0..120u64 {
+        let e = error_end(s)
+        let much = Vec.filled<u8>(70_000 + 2 * (KEPT + secret.len()) - before, '.')
+        e.push(much.view_of())
+        e.push(std.bytes.of_str(secret))
+        e.push(Vec.filled<u8>(KEPT - 60 + before, '-').view_of())
+        let shown = std.text.join(e.lines(s, false), "\n")
+        for c in std.bytes.of_str(shown) { assert c == '.' || c == '-' || c >= 128 || c == ' ' || shown.contains("[TOKEN]") }
+        assert !shown.contains("xyz") && !shown.contains("789")
+    }
+    // It ends in the middle of the token.
+    for n in 1..secret.len() {
+        let e = error_end(s)
+        e.push(std.bytes.of_str("token: ${secret[..n]}"))
+        assert e.lines(s, true) == ["token: [TOKEN]"]
+    }
+    // A part of it is kept when more comes at once than is kept.
+    for n in 1..secret.len() {
+        let e = error_end(s)
+        e.push(std.bytes.of_str("............................................................${secret[..n]}"))
+        e.push(std.bytes.of_str("${secret[n..]}${std.text.from_utf8_lossy(Vec.filled<u8>(110_000, '.').view_of())}"))
+        assert !std.text.join(e.lines(s, false), "").contains("0")
+    }
+    // It is at the place where a line is cut for a message.
+    let e = error_end(s)
+    let dots = std.text.from_utf8_lossy(Vec.filled<u8>(490, '.').view_of())
+    e.push(std.bytes.of_str("$dots$secret"))
+    assert e.lines(s, false) == ["$dots[TOKEN]"]
+}
+
+/// Folders on a disk: a project with a folder `bin`, a folder `tools` outside, and a copy of an extension. `see` gives what was found, with `/T` for the folder around them.
+priv fn found(run: [str], path: str) -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let dir = std.r#test.TempDir.with_prefix("find")?
+    defer std.r#test.TempDir.close(move dir)?
+    let t = dir.path()
+    for d in ["project/site", "project/bin", "tools", "copy/sub"] { std.sys.Fs.make_dir_all("$t/$d")? }
+    for f in ["project/bin/python3", "project/bin/evil", "project/tool.py", "tools/python3", "copy/books.sh", "copy/sub/run", "copy/plain"] {
+        let fd: std.os.Fd = std.sys.Fs.open("$t/$f", .Truncate)?
+        if f != "copy/plain" { let _ = try std.sys.set_file_mode(fd, 493) }
+        std.sys.Fs.close(move fd)?
+    }
+    std.sys.Fs.symlink("$t/project/bin/evil", "$t/tools/linked")?
+    std.sys.Fs.symlink("$t/project/bin", "$t/binlink")?
+    std.sys.Fs.symlink("$t/tools/python3", "$t/tools/py")?
+    provide { std.sys.Env.Test } {
+        std.sys.Env.TestControl.set("PATH", path.replace("/T", t))
+        let out = try {
+            let c = find(source([p.replace("/T", t) for p in run], ["X"]), "$t/copy", "$t/project")?
+            "${c.program()} ${c.real_path()} PATH=${c.path}"
+        } catch { extension.Failure { text, file, line, category, .. } => "$file:$line ${category.name()}: $text" }
+        out.replace(t, "/T")
+    }
+}
+
+test "a program of the site is not taken for a tool" {
+    provide { std.sys.Host } {
+        assert found(["python3", "x.py"], ".:/T/project/bin::bin:/T/binlink:/T/nosuch:/T/tools")? == "/T/tools/python3 /T/tools/python3 PATH=/T/tools"
+        // It is started by the path at which it was found, because some programs look for their parts beside that.
+        assert found(["py"], "/T/tools")? == "/T/tools/py /T/tools/python3 PATH=/T/tools"
+        assert found(["python3"], "/T/project/bin:.")?.starts_with("extensions/books/extension.toml:3 start: the program \"python3\" was not found in the folders of `PATH`")
+        assert found(["linked"], "/T/tools")? == "extensions/books/extension.toml:3 start: the program \"linked\" was found at /T/tools/linked, which is a link to /T/project/bin/evil in the project folder; expected a program outside of it"
+        assert found(["/T/project/bin/evil"], "")?.contains("settings: `run` begins with \"/T/project/bin/evil\", which is /T/project/bin/evil in the project folder")
+        assert found(["/T/tools/linked"], "")?.contains("which is /T/project/bin/evil in the project folder")
+        assert found(["/T/tools/../project/bin/evil"], "")?.contains("in the project folder")
+        assert found(["/T/tools/python3"], "/T/project/bin")? == "/T/tools/python3 /T/tools/python3 PATH="
+        assert found(["/T/tools"], "")?.contains("start: there is no program \"/T/tools\"")
+    }
+}
+
+test "a program of the extension is a file of its copy" {
+    provide { std.sys.Host } {
+        assert found(["./books.sh"], "/T/tools")? == "./books.sh ./books.sh PATH=/T/tools"
+        assert found(["sub/run"], "")? == "sub/run sub/run PATH="
+        assert found(["./plain"], "")?.contains("start: \"./plain\" cannot be executed")
+        assert found(["books.sh"], "/T/tools")?.contains("or the path of a file of the extension, such as `./books.sh`")
+        assert found(["./../tools/python3"], "")?.contains("which leads out of the folder of the extension")
+        // It runs by that path, in the copy.
+        assert told(["sh", "-c", "pwd > pids; echo done"], [], "{}", Limits { })?.end == "ended, done: true"
+    }
+}
+
+test "a part of the command that leads into the project is refused" {
+    provide { std.sys.Host } {
+        for part in ["/T/project/tool.py", "/T/project", "/T/project/not/yet.py", "/T/binlink/evil", "//T/project//tool.py", "../project/tool.py", "sub/../../project/not/yet.py", "/T/tools/../project/tool.py", "/T/project/tool.py/x"] {
+            let t = found(["python3", part.clone()], "/T/tools")?
+            assert t.starts_with("extensions/books/extension.toml:3 settings: `run` names ") && t.contains("in the project folder /T/project") && t.contains("in the folder of the extension")
+        }
+        assert found(["python3", "/T/projects/x", "site/x", "/etc/hosts", "x=/T/project/tool.py"], "/T/tools")?.starts_with("/T/tools/python3 ")
+    }
+}
+
+test "a variable that is missing or not UTF-8 is named, and short values give a warning" {
+    provide { std.sys.Env.Test } {
+        let c = Command { extension: "books", folder: "/c", program: "x", real: "x", is_own: false, args: [], path: "/bin", variables: ["BOOKS_TOKEN"] }
+        assert ready_or_why(c).contains("start: the variable BOOKS_TOKEN is granted to it and is not set")
+        std.sys.Env.TestControl.set_bytes("BOOKS_TOKEN", [0xFF, 0xFE])?
+        assert ready_or_why(c).contains("the value of the variable BOOKS_TOKEN is not UTF-8")
+        std.sys.Env.TestControl.set("BOOKS_TOKEN", "1234567")
+        assert ready_or_why(c) == "extension books: the value of BOOKS_TOKEN has under 8 characters, so it is not looked for in pages and messages"
+        std.sys.Env.TestControl.set("BOOKS_TOKEN", "12345678")
+        assert ready_or_why(c) == ""
+    }
+}
+
+priv fn ready_or_why(c: Command) -> str needs { std.sys.Env } {
+    try { std.text.join(ready(agreement.agreed(c))?.warnings(), "\n") } catch { extension.Failure { category, text, .. } => "${category.name()}: $text" }
+}
+
+test "a program that cannot be started is an error with the reason" {
+    provide { std.sys.Host } {
+        assert told(["/dev/null"], [], "{}", Limits { })?.end.starts_with("not started, start: there is no program \"/dev/null\"")
+        assert told(["/etc/hostname"], [], "{}", Limits { })?.end.starts_with("not started, start: there is no program")
+    }
+}
+
+namespace agreement
+
+/// Only a test may do this: no person has agreed to anything here.
+fn agreed(c: programs.Command) -> Agreed { Agreed { command: c.clone() } }
