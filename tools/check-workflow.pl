@@ -70,6 +70,7 @@ jobs:
       - uses: actions/checkout@COMMIT
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Install OpenSpec
         run: |
           npm ci --prefix tools/openspec --ignore-scripts --no-audit --no-fund

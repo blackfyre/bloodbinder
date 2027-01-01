@@ -25,15 +25,17 @@ jobs:
       fail-fast: false
       matrix:
         parts:
-          - pins workflow imports grammars built_in openspec check test lint licences command
+          - pins workflow imports grammars built_in openspec schemas check test lint licences command
           - addresses
           - chroma commonmark random example
           - look
-          - release docs spikes
+          - release docs extensions spikes
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The part "schemas" compares with the last release, so it needs the tags.
+          fetch-depth: 0
       - name: Install OpenSpec
         run: |
           npm ci --prefix tools/openspec --ignore-scripts --no-audit --no-fund
@@ -58,6 +60,7 @@ jobs:
           - release
           - look
           - docs
+          - extensions
           - trial versions
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

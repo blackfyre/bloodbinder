@@ -7,7 +7,7 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 root=${BLOODBINDER_ROOT:-$here}
 export BLOODBINDER_ROOT="$root"
-parts='pins workflow imports grammars check test addresses lint licences built_in chroma commonmark random example command look release docs openspec spikes'
+parts='pins workflow imports grammars check test addresses lint licences built_in chroma commonmark random example command look release docs extensions openspec schemas spikes'
 
 # The Blood version has to be the same in the workspace, the container and the trials that the checks build.
 part_pins() {
@@ -44,6 +44,10 @@ part_look() { "$here/tools/look.sh"; }
 part_release() { "$here/tools/release.sh" && "$here/tools/check-release.sh"; }
 # It takes the program that the part "release" made. Alone, it makes that program first.
 part_docs() { case "$chosen" in *" release "*) ;; *) "$here/tools/release.sh" ;; esac && "$here/tools/docs.sh"; }
+# It takes the same program.
+part_extensions() { case "$chosen" in *" release "*|*" docs "*) ;; *) "$here/tools/release.sh" ;; esac && "$here/tools/check-extensions.sh"; }
+# The messages of extensions against those of the last release, which it finds by its tag.
+part_schemas() { perl "$here/tools/check-schemas.pl" "$root"; }
 part_openspec() { (cd "$root" && OPENSPEC_TELEMETRY=0 openspec validate --all --strict); }
 part_spikes() { "$here/dev" sh spikes/run.sh; }
 
@@ -68,9 +72,9 @@ lane() {
   done
 }
 # The image is built once, before the lanes ask for it together. If that fails, the parts that need it fail and say why.
-case "$chosen" in *" check "*|*" test "*|*" addresses "*|*" lint "*|*" licences "*|*" chroma "*|*" commonmark "*|*" random "*|*" example "*|*" command "*|*" look "*|*" release "*|*" docs "*|*" spikes "*) "$here/dev" true || : ;; esac
-lane pins workflow imports grammars built_in &
-lane check test addresses lint licences chroma commonmark random example command look release docs &
+case "$chosen" in *" check "*|*" test "*|*" addresses "*|*" lint "*|*" licences "*|*" chroma "*|*" commonmark "*|*" random "*|*" example "*|*" command "*|*" look "*|*" release "*|*" docs "*|*" extensions "*|*" spikes "*) "$here/dev" true || : ;; esac
+lane pins workflow imports grammars built_in schemas &
+lane check test addresses lint licences chroma commonmark random example command look release docs extensions &
 lane openspec &
 lane spikes &
 wait
