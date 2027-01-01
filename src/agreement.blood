@@ -1,0 +1,667 @@
+/// The agreement of a person to a program of an extension: a private copy of the extension's folder, what the copy holds, and the record of what was agreed to. The
+/// rules are in the specification `extensions`. Only this file reads and writes records. Nothing here starts a program or asks a question.
+///
+/// A build goes this way, and there is no other one to a program:
+///
+/// 1. `copy` makes the private copy, reads the description in it and lets `programs.find` look for the program. Everything that follows looks at the copy and never again
+///    at the folder in the site.
+/// 2. `permit` compares the copy with the record, or with what the command line allows, and gives an `Agreed`.
+/// 3. `programs.run` starts an `Agreed` and nothing else. It can be made only here, and only from a copy that was compared.
+/// 4. `remove` takes the copy away after the program has ended. The compiler refuses code that can forget it.
+namespace agreement
+
+/// The limits of one extension. 50 MB are 50 million bytes.
+pub const MAX_ENTRIES: u64 = 1000
+pub const MAX_BYTES: u64 = 50_000_000
+
+priv const MAX_DESCRIPTION: u64 = 1_048_576
+/// Far above the record of any extension within the limits.
+priv const MAX_RECORD: u64 = 67_108_864
+priv const FORMAT: u64 = 1
+
+/// The rights of a folder and a program that only the account can use, and of a file that it can read and write.
+priv const ONLY_MINE: u32 = 448
+priv const ONLY_MINE_FILE: u32 = 384
+
+/// The private copy of an extension's folder. Other modules read its fields, and only this one can make or change them.
+pub linear struct Copy {
+    /// The absolute path of the copy.
+    priv path: str,
+    /// The real paths of the source folder and of the project folder.
+    priv source: str,
+    priv project: str,
+    /// What the site says about the extension, and what `extension.toml` in the copy says.
+    priv extension: extension.Extension,
+    /// The program in its folder, as `programs.run` starts it. It is there as soon as `copy` has returned.
+    priv command: Option<programs.Command>,
+    priv files: Vec<File>,
+    priv table: Vec<Setting>,
+    priv base_url: str,
+    priv language: str,
+    /// How the command `allow` is written for this site.
+    priv allow: str,
+    /// The folders of the copy, itself first. A program can take away the right to open one, and only a folder that is open can get it back.
+    priv open: Vec<std.os.Fd>,
+    /// Their paths in the copy, in the same order. The folder that holds one comes before it.
+    priv folders: Vec<str>,
+}
+
+/// An entry of an extension's folder. `path` is as `name_text` writes it, so two names never look alike. `hash` is the SHA-256 of a file, and empty for a folder.
+@derive(Eq, Show, std.Json)
+pub struct File { pub path: str, pub is_folder: bool, pub is_executable: bool, pub size: u64, pub hash: str }
+
+/// A key of the extension's table in the settings, such as `settings.file`, with its value. Both are ASCII, and two different tables never give the same list.
+@derive(Eq, Show, std.Json)
+pub struct Setting { pub key: str, pub value: str }
+
+/// Everything that an agreement is bound to. What is shown to the person, kept in the record and compared is this one value.
+///
+/// `program` is the path at which the program was found and `real_program` where that leads. For a program of the extension `program` is its path there, and the other is empty.
+@derive(Eq, Show, std.Json)
+pub struct Terms {
+    priv name: str, priv source: str, priv program: str, priv real_program: str,
+    priv files: Vec<File>, priv table: Vec<Setting>, priv base_url: str, priv language: str,
+}
+
+/// How the person agreed: with `allow` at some time before, or on the command line for this one run.
+pub enum Permission { Record, Once, Fingerprint { hex: str } }
+
+/// A program that the person agreed to, in the private copy that was compared. `programs.run` takes this and nothing else, and only `permit` makes one.
+pub struct Agreed { priv command: programs.Command }
+
+@derive(std.Json)
+priv struct Record { priv format: u64, priv terms: Terms }
+
+/// What was agreed to before, if anything. When a record cannot be used, `why` says the reason.
+pub struct Earlier { pub terms: Option<Terms>, pub why: str }
+
+/// Why a folder of Bloodbinder is not used.
+priv struct Unusable { priv why: str }
+
+// The private copy
+
+/// Copies the folder of the extension to a new folder outside the project, and reads its description there. `folder` is the source folder as the command has it.
+pub fn copy(folder: str, settings: pages.Settings, e: extension.Extension) -> Copy needs { std.sys.Fs, std.sys.Env, std.sys.Random } fails { extension.Failure } {
+    let source = std.sys.Fs.resolve(folder) catch { std.sys.IoError { kind, .. } => fail failure(e.name, e.table.line, .Start, "the source folder cannot be read: ${kind.message()}") }
+    let project = project_folder(source) catch { std.sys.IoError { kind, .. } => fail failure(e.name, e.table.line, .Start, "the project folder cannot be found: ${kind.message()}") }
+    let copies = own_folder("XDG_CACHE_HOME", ".cache", "copies", project, true) catch {
+        Unusable { why } => fail failure(e.name, e.table.line, .NotAllowed, "the program runs in a private copy, and there is no place for it: $why"),
+    }
+    let digits = std.sys.Random.bytes(16) catch { std.os.Errno { code } => fail failure(e.name, e.table.line, .Start, "the system gives no random numbers for the name of the private copy: system error $code") }
+    let c = Copy {
+        path: "${copies ?? ""}/${e.name}-${std.enc.hex_str_in(digits, .Lower)}", source, project, extension: e.clone(), command: .None, files: [], table: settings_of(e.table.written),
+        base_url: settings.written_base_url.clone(), language: settings.language.clone(), allow: allow_command(folder, e.name), open: Vec.new_linear<std.os.Fd>(), folders: [],
+    }
+    // Fails when something is there already, so what is removed later is always what was made here.
+    std.sys.Fs.create_dir_mode(c.path, ONLY_MINE) catch { std.sys.IoError { kind, .. } => { close(move c); fail failure(e.name, e.table.line, .Start, "the private copy cannot be made: ${kind.message()}") } }
+    errdefer { let _ = remove(move c) }
+    fill(mut c, std.path.join(folder, e.folder()))?
+    describe(mut c)?
+    c.command = .Some(programs.find(c.extension, c.path, c.project)?)
+    c
+}
+
+/// Copies every entry. Each folder is looked at after the one that holds it, so that no depth needs more room for steps.
+priv fn fill(mut c: Copy, from: str) needs { std.sys.Fs } fails { extension.Failure } {
+    for path in [std.path.parent(from) ?? "", from.clone()] {
+        let kind = (std.sys.Fs.stat(path) catch { std.sys.IoError { kind, .. } => fail at(c, "", .Settings, "this folder cannot be read: ${kind.message()}") }).kind
+        if !(kind is .Dir) { fail at(c, "", .Settings, "this is ${if kind is .Symlink { "a link, or leads through one" } else { "no folder" }}; expected a folder, which is no link") }
+    }
+    hold(mut c, "")?
+    let bytes: u64 = 0
+    let folders: Vec<str> = [""]
+    let next: u64 = 0
+    while next < folders.len() {
+        let folder = folders[next].clone()
+        next += 1
+        let listing = std.sys.Fs.list_lossless(std.path.join(from, folder)) catch { std.sys.IoError { kind, .. } => fail at(c, folder, .Settings, "this folder cannot be read: ${kind.message()}") }
+        let names = [std.bytes.of_str(entry.name) for entry in listing.entries]
+        for raw in listing.invalid { names.push(raw.clone()) }
+        for name in names {
+            let shown = below(folder, std.text.from_utf8_lossy(name))
+            if c.files.len() == MAX_ENTRIES { fail at(c, "", .Limit, "the extension has more than $MAX_ENTRIES files and folders; expected fewer. Put the parts of the program into one file") }
+            let source = std.path.OsPath.from_str(std.path.join(from, folder)).join(name)
+            let target = std.path.OsPath.from_str(std.path.join(c.path, folder)).join(name)
+            let text = if folder.is_empty() { name_text(name) } else { "${path_text(folder)}/${name_text(name)}" }
+            let stat = std.sys.Fs.stat_os(source) catch { std.sys.IoError { kind, .. } => fail at(c, shown, .Settings, "this cannot be read: ${kind.message()}") }
+            match stat.kind {
+                .Dir => {
+                    let plain = std.text.from_utf8_slice(name) catch { std.Malformed { .. } => fail at(c, shown, .Settings, "the name of this folder is not valid UTF-8, so what it holds cannot be read; expected a name in UTF-8. Rename it") }
+                    let path = below(folder, plain)
+                    std.sys.Fs.create_dir_mode(std.path.join(c.path, path), ONLY_MINE) catch { std.sys.IoError { kind, .. } => fail at(c, path, .Start, "this folder cannot be made in the private copy: ${kind.message()}") }
+                    hold(mut c, path)?
+                    c.files.push(File { path: text, is_folder: true, is_executable: false, size: 0, hash: "" })
+                    folders.push(path)
+                },
+                .File => {
+                    let file = copy_file(source, target, text, MAX_BYTES - bytes) catch {
+                        std.sys.IoError { kind, .. } => fail at(c, shown, .Settings, "this file cannot be copied: ${kind.message()}"),
+                        Unusable { why } => fail at(c, shown, .Limit, why),
+                    }
+                    bytes += file.size
+                    c.files.push(file)
+                },
+                .Symlink => fail at(c, shown, .Settings, "this is a link; expected only files and folders in the folder of an extension. Put a copy in its place"),
+                .Other => fail at(c, shown, .Settings, "this is neither a file nor a folder; expected one of them"),
+            }
+        }
+    }
+    c.files.sort_by { (a: File, b: File) -> Ordering => a.path.cmp(b.path) }
+}
+
+/// The absolute path of a folder of the copy.
+priv fn place(c: Copy, folder: str) -> str { if folder.is_empty() { c.path.clone() } else { std.path.join(c.path, folder) } }
+
+/// Keeps a folder of the copy open, see `Copy.open`. The limit for the entries of an extension keeps this below the 1,024 open files that Linux usually allows.
+priv fn hold(mut c: Copy, path: str) needs { std.sys.Fs } fails { extension.Failure } {
+    let fd = std.sys.Fs.open(place(c, path), .ReadNonBlockNoFollow) catch {
+        std.sys.IoError { kind, .. } => fail at(c, path, .Start, "this folder cannot be opened in the private copy: ${kind.message()}"),
+    }
+    c.open.push_linear(move fd)
+    c.folders.push(path.clone())
+}
+
+/// Copies one file and hashes what was written. The file is looked at after it was opened, so it can be neither a link nor a pipe.
+priv fn copy_file(source: std.path.OsPath, target: std.path.OsPath, path: str, room: u64) -> File needs { std.sys.Fs } fails { std.sys.IoError, Unusable } {
+    let from = std.sys.Fs.open_os(source, .ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close_quiet(move from)
+    let stat = std.sys.Fs.stat_fd(from)?
+    if !(stat.kind is .File) { fail std.sys.io(.Invalid, path) }
+    let to = std.sys.Fs.open_mode_os(target, .CreateNew, ONLY_MINE_FILE)?
+    defer std.sys.Fs.close_quiet(move to)
+    let is_executable = stat.mode.to_u32() % 2 == 1 || stat.mode.to_u32() / 8 % 2 == 1 || stat.mode.to_u32() / 64 % 2 == 1
+    let sum = std.crypto.Sha256.new()
+    let size: u64 = 0
+    let buffer = std.bytes.Bytes.new()
+    while std.sys.Fs.read_some(from, mut buffer)? > 0 {
+        size += buffer.len()
+        if size > room { fail Unusable { why: "with this file the extension has more than ${MAX_BYTES / 1_000_000} MB; expected less. What a program can fetch or make does not belong in its folder" } }
+        sum.update(buffer.view_of())
+        std.sys.Fs.write_all(to, buffer.view_of())?
+        buffer.clear()
+    }
+    std.sys.set_file_mode(to, if is_executable { ONLY_MINE } else { ONLY_MINE_FILE })?
+    File { path: path.clone(), is_folder: false, is_executable, size, hash: std.enc.hex_32(sum.finish()) }
+}
+
+/// Reads the description in the copy. The one in the site can have changed since the settings were read.
+priv fn describe(mut c: Copy) needs { std.sys.Fs } fails { extension.Failure } {
+    let text = try {
+        let bytes = std.sys.Fs.read_regular_bounded_nofollow(std.path.join(c.path, extension.DESCRIPTION_FILE), MAX_DESCRIPTION)?
+        std.text.from_utf8_slice(bytes.view_of())?
+    } catch {
+        std.sys.IoError { kind, .. } => fail at(c, extension.DESCRIPTION_FILE, .Settings, "this file cannot be read: ${kind.message()}; expected a file with at most $MAX_DESCRIPTION bytes"),
+        std.Malformed { .. } => fail at(c, extension.DESCRIPTION_FILE, .Settings, "this file is not text in UTF-8; expected UTF-8. Save it with that encoding"),
+    }
+    let described = content.describe(c.extension.name, text, c.extension.table)
+    for f in described.failures { fail f.clone() }
+    if described.description is .Some(d) && d.work is .Source { .. } { c.extension.description = d.clone() } else { fail at(c, extension.DESCRIPTION_FILE, .Settings, "this extension has no program; expected the kind `content-source`") }
+}
+
+/// Removes the copy, with everything that the program left in it. A link is removed and never followed. When something stays behind, the message says so. What the program
+/// moved away, put in the place of the copy or mounted in it is not ours: nothing of that is changed.
+pub fn remove(move c: Copy) -> Option<bloodbinder.Message> needs { std.sys.Fs } {
+    let path = c.path.clone()
+    let name = c.extension.name.clone()
+    // When the copy could not even be opened, no program has run in it.
+    let is_ours = c.open.is_empty() || is_open_at(c.open[0], path)
+    if is_ours { open_again(c) }
+    close(move c)
+    if !is_ours {
+        let left = try kind_at(path)
+        if left is .Ok(there) && there is .None { return .None }
+        return .Some(left_behind(name, path, "something else is in its place. Look at it, and remove it if you do not need it"))
+    }
+    try {
+        let device = std.sys.Fs.stat(path)?.dev
+        if first_strange(path, device) is .Some(why) { return .Some(left_behind(name, path, "$why. Look at it, and remove the copy yourself")) }
+        std.sys.Fs.remove_tree(path)?
+    } catch { std.sys.IoError { kind, path: where } => return .Some(left_behind(name, path, "${bloodbinder.shown(where)}: ${kind.message()}. Remove it yourself")) }
+    .None
+}
+
+priv fn left_behind(name: str, path: str, why: str) -> bloodbinder.Message {
+    bloodbinder.Message { level: .Warning, file: "", line: 0, text: "extension $name: the private copy ${bloodbinder.shown(path)} cannot be removed: $why" }
+}
+
+/// Gives the account its rights to each folder of the copy that is still in its place. One that the program moved elsewhere is left as it is, also when a link now leads to it.
+priv fn open_again(c: Copy) needs { std.sys.Fs } {
+    let there = Set.new<str>()
+    for i in 0..c.folders.len() {
+        let folder = c.folders[i].clone()
+        if !folder.is_empty() && !there.contains(std.path.parent(folder) ?? "") { continue }
+        if !is_open_at(c.open[i], place(c, folder)) { continue }
+        // Without them the next step names the folder.
+        let done = try std.sys.set_file_mode(c.open[i], ONLY_MINE)
+        if done is .Ok(_) { there.insert(folder) }
+    }
+}
+
+/// Looks at each folder below `path` before anything is removed, and gives the account its rights to it. The result names the first one that is on another device, because
+/// the program mounted it and its files are elsewhere, or that cannot be looked at. Links are not followed, and files are left as they are.
+priv fn first_strange(path: str, device: u64) -> Option<str> needs { std.sys.Fs } {
+    let folders: Vec<str> = [path.clone()]
+    while !folders.is_empty() {
+        let folder = folders.pop() ?? return .None
+        try {
+            let stat = std.sys.Fs.stat(folder)?
+            if !(stat.kind is .Dir) { continue }
+            if stat.dev != device { return .Some("${bloodbinder.shown(folder)} is another file system, whose files are not part of the copy") }
+            let fd = std.sys.Fs.open(folder, .ReadNonBlockNoFollow)?
+            defer std.sys.Fs.close_quiet(move fd)
+            if stat.mode.to_u32() % 512 / 64 != 7 { std.sys.set_file_mode(fd, ONLY_MINE)? }
+            let listing = std.sys.Fs.list_lossless(folder)?
+            for e in listing.entries { if !(e.kind is .File) { folders.push(std.path.join(folder, e.name)) } }
+            for raw in listing.invalid {
+                let odd = std.path.OsPath.from_str(folder).join(raw)
+                if std.sys.Fs.stat_os(odd)?.kind is .Dir { return .Some("${bloodbinder.shown(odd.to_str_lossy())} has a name that is not UTF-8, so what it holds cannot be seen") }
+            }
+        } catch { std.sys.IoError { kind, .. } => return .Some("${bloodbinder.shown(folder)}: ${kind.message()}") }
+    }
+    .None
+}
+
+priv fn close(move c: Copy) needs { std.sys.Fs } {
+    let Copy { open, .. } = move c
+    Vec.drain_with(move open) { move fd => std.sys.Fs.close_quiet(move fd) }
+}
+
+priv fn is_open_at(fd: std.os.Fd, path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.stat_fd(fd)?.file_id() is .Some(a) && std.sys.Fs.stat(path)?.file_id() is .Some(b) && a == b } catch { std.sys.IoError { .. } => false }
+}
+
+// What an agreement is bound to
+
+pub fn terms(c: Copy) -> Terms {
+    let (program, real) = ("", "")
+    if c.command is .Some(command) && c.extension.description.work is .Source { run, .. } {
+        program = command.program()
+        // The place of a program of the extension is its path there, which is not the place of the copy.
+        if !run[0].contains("/") || run[0].starts_with("/") { real = command.real_path() }
+    }
+    Terms { name: c.extension.name.clone(), source: c.source.clone(), program, real_program: real, files: c.files.clone(), table: c.table.clone(), base_url: c.base_url.clone(), language: c.language.clone() }
+}
+
+/// The SHA-256 of everything but the two places, which differ on another machine. Each text and each list goes in behind its length, so that no two of them look alike
+/// when they are put together. A file goes in with its size and its own hash.
+pub fn fingerprint(t: Terms) -> str {
+    let sum = std.crypto.Sha256.new()
+    for text in ["bloodbinder agreement $FORMAT", t.name.clone(), t.base_url.clone(), t.language.clone(), "${t.files.len()}", "${t.table.len()}"] { add(mut sum, text) }
+    for f in t.files { for text in [f.path.clone(), if f.is_folder { "folder" } else if f.is_executable { "program" } else { "file" }, "${f.size}", f.hash.clone()] { add(mut sum, text) } }
+    for s in t.table { add(mut sum, s.key); add(mut sum, s.value) }
+    std.enc.hex_32(sum.finish())
+}
+
+priv fn add(mut sum: std.crypto.Sha256, text: str) {
+    let length = std.bytes.Bytes.new()
+    length.push_u64_be(text.len())
+    sum.update(length.view_of())
+    sum.update(std.bytes.of_str(text))
+}
+
+@derive(Copy, Eq, Show) pub enum How { New, Changed, Gone }
+@derive(Copy, Eq, Show) pub enum What { File, Setting, Order, BaseUrl, Language, Program, Place }
+
+/// One difference between two agreements. `name` is the path of a file or the key of a setting. `old` and `new` are what stood there, or empty.
+@derive(Eq, Show)
+pub struct Change { pub how: How, pub what: What, pub name: str, pub old: str = "", pub new: str = "" }
+
+/// `changed: books.py`, or `changed: setting folder, before "a", now "b"`, in ASCII.
+pub fn Change.text(c: Change) -> str {
+    let how = match c.how { .New => "new", .Changed => "changed", .Gone => "gone" }
+    let name = match c.what { .Setting => "setting ${c.name}", .File => shown_path(c.name), _ => c.name.clone() }
+    let values = match c.how {
+        .Changed => if c.old.is_empty() && c.new.is_empty() { "" } else { ", before ${c.old}, now ${c.new}" },
+        .New => if c.new.is_empty() { "" } else { ", now ${c.new}" },
+        .Gone => if c.old.is_empty() { "" } else { ", before ${c.old}" },
+    }
+    "$how: $name$values"
+}
+
+/// Everything that differs, the files first. It is empty only when both are the same.
+pub fn changes(old: Terms, new: Terms) -> Vec<Change> {
+    let out: Vec<Change> = []
+    let before = Map.new<str, u64>()
+    for i in 0..old.files.len() { before.insert(old.files[i].path.clone(), i) }
+    for f in new.files {
+        let i = before.lookup(f.path) ?? { out.push(Change { how: .New, what: .File, name: f.path.clone() }); continue }
+        let was = old.files[i].clone()
+        if was.is_folder != f.is_folder { out.push(Change { how: .Changed, what: .File, name: f.path.clone(), old: kind_text(was), new: kind_text(f) }); continue }
+        if was.hash != f.hash || was.size != f.size { out.push(Change { how: .Changed, what: .File, name: f.path.clone() }) }
+        if was.is_executable != f.is_executable { out.push(Change { how: .Changed, what: .File, name: f.path.clone(), old: kind_text(was), new: kind_text(f) }) }
+    }
+    let after = Map.new<str, u64>()
+    for i in 0..new.files.len() { after.insert(new.files[i].path.clone(), i) }
+    for f in old.files { if !after.contains(f.path) { out.push(Change { how: .Gone, what: .File, name: f.path.clone() }) } }
+    for s in new.table {
+        match value_of(old.table, s.key) {
+            .None => out.push(Change { how: .New, what: .Setting, name: s.key.clone(), new: s.value.clone() }),
+            .Some(was) => if was != s.value { out.push(Change { how: .Changed, what: .Setting, name: s.key.clone(), old: was, new: s.value.clone() }) },
+        }
+    }
+    for s in old.table { if value_of(new.table, s.key) is .None { out.push(Change { how: .Gone, what: .Setting, name: s.key.clone(), old: s.value.clone() }) } }
+    if [s.key.clone() for s in old.table if value_of(new.table, s.key) is .Some(_)] != [s.key.clone() for s in new.table if value_of(old.table, s.key) is .Some(_)] { out.push(Change { how: .Changed, what: .Order, name: "the order of the settings of the extension" }) }
+    for (what, name, was, now) in [
+        (What.BaseUrl, "base_url", quoted(old.base_url), quoted(new.base_url)), (What.Language, "language", quoted(old.language), quoted(new.language)),
+        (What.Program, "the place of the program", place_text(old), place_text(new)), (What.Place, "the source folder", quoted(old.source), quoted(new.source)),
+    ] { if was != now { out.push(Change { how: .Changed, what, name: name.clone(), old: was.clone(), new: now.clone() }) } }
+    if out.is_empty() && old != new { out.push(Change { how: .Changed, what: .Order, name: "the form of the record" }) }
+    out
+}
+
+priv fn kind_text(f: File) -> str { if f.is_folder { "a folder" } else if f.is_executable { "can be executed" } else { "cannot be executed" } }
+
+priv fn place_text(t: Terms) -> str { if t.real_program.is_empty() || t.real_program == t.program { quoted(t.program) } else { "${quoted(t.program)}, which leads to ${quoted(t.real_program)}" } }
+
+priv fn value_of(table: [Setting], key: str) -> Option<str> {
+    for s in table { if s.key == key { return .Some(s.value.clone()) } }
+    .None
+}
+
+// How names and values are written
+
+/// Each value of the table by itself, in the order of the file. A table without keys is a value.
+priv fn settings_of(entries: [pages.Entry]) -> Vec<Setting> {
+    let out: Vec<Setting> = []
+    push_settings(entries, "", mut out)
+    out
+}
+
+priv fn push_settings(entries: [pages.Entry], before: str, mut out: Vec<Setting>) {
+    for e in entries {
+        let key = "$before${key_text(e.name)}"
+        if e.value is .Map(inner) && !inner.is_empty() { push_settings(inner, "$key.", mut out) } else { out.push(Setting { key, value: value_text(e.value) }) }
+    }
+}
+
+priv fn key_text(key: str) -> str {
+    for b in std.bytes.of_str(key) { if !(std.text.is_ascii_alnum(b) || b == '_' || b == '-') { return quoted(key) } }
+    if key.is_empty() { quoted(key) } else { key.clone() }
+}
+
+/// A value nearly as TOML writes it. Different values give different texts.
+priv fn value_text(v: pages.Value) -> str {
+    match v {
+        .Nothing => "null",
+        .Flag(on) => "$on",
+        .Whole(n) => "$n",
+        .Decimal(n) => "$n",
+        .Text(text) => quoted(text),
+        .Moment(d) => {
+            let day = "${d.year}-${two(d.month)}-${two(d.day)}"
+            let away = if d.offset < 0 { -d.offset } else { d.offset }
+            if d.has_time { "${day}T${two(d.hour)}:${two(d.minute)}:${two(d.second)}${if d.offset < 0 { "-" } else { "+" }}${two(away / 60)}:${two(away % 60)}" } else { day }
+        },
+        .List(items) => "[${std.text.join([value_text(i) for i in items], ", ")}]",
+        .Map(entries) => if entries.is_empty() { "{}" } else { "{ ${std.text.join(["${key_text(e.name)} = ${value_text(e.value)}" for e in entries], ", ")} }" },
+    }
+}
+
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// A text in quotation marks with a code for each character outside ASCII, so that letters that look like others cannot hide.
+pub fn quoted(text: str) -> str { "\"${coded(text, 34)}\"" }
+
+/// The characters of ASCII that can be seen, and a code for each other one. `\` and the character `also` get a `\` before them.
+priv fn coded(text: str, also: u32) -> str {
+    let out = ""
+    for c in text.chars() {
+        let code: u32 = c
+        if code == 10 { out.push("\\n") } else if code == 9 { out.push("\\t") } else if code < 32 || code > 126 { out.push("\\u{${hex(code)}}") } else {
+            if code == 92 || code == also { out.push("\\") }
+            out.push_char(c)
+        }
+    }
+    out
+}
+
+priv fn hex(code: u32) -> str {
+    let rest = std.enc.hex_str_in([(code / 65536).to_u8(), (code / 256 % 256).to_u8(), (code % 256).to_u8()], .Lower)
+    while rest.len() > 1 && rest.starts_with("0") { rest = rest[1..].clone() }
+    rest
+}
+
+/// The name of a file. One that is not UTF-8 has a code such as `\xe9` for each byte outside ASCII, which no other name has.
+priv fn name_text(name: [u8]) -> str {
+    let plain = try std.text.from_utf8_slice(name)
+    if plain is .Ok(text) { return coded(text, 92) }
+    let out = ""
+    for b in name { if b < 128 { out.push(coded(std.text.from_utf8_lossy([b]), 92)) } else { out.push("\\x${std.enc.hex_str_in([b], .Lower)}") } }
+    out
+}
+
+/// The path of a `File` for a list: in quotation marks when it has a space or a sign that could pass for a part of the list.
+pub fn shown_path(path: str) -> str {
+    for b in std.bytes.of_str(path) { if !(std.text.is_ascii_alnum(b) || b == '.' || b == '_' || b == '-' || b == '/' || b == '\\' || b == '{' || b == '}') { return "\"${path.replace("\"", "\\\"")}\"" } }
+    path.clone()
+}
+
+priv fn path_text(path: str) -> str { coded(path, 92) }
+
+priv fn below(folder: str, name: str) -> str { if folder.is_empty() { name.clone() } else { "$folder/$name" } }
+
+// Records
+
+/// Whether the program of the copy may run now.
+pub fn permit(c: Copy, how: Permission) -> Agreed needs { std.sys.Fs, std.sys.Env } fails { extension.Failure } {
+    let now = terms(c)
+    match how {
+        .Once => {},
+        .Fingerprint(hex) => if hex != fingerprint(now) {
+            fail failure(c.extension.name, c.extension.table.line, .NotAllowed, "the fingerprint given with `--allow-run` is not that of the extension as it is now; a file in `${extension.FOLDER}/${c.extension.name}`, its table, `base_url` or `language` is different. Look at it with `${c.allow}`, which shows the fingerprint after you agree")
+        },
+        .Record => {
+            let before = earlier(c, now)
+            let .Some(old) = before.terms else {
+                let why = if before.why.is_empty() { "nobody has agreed to this program yet" } else { before.why.clone() }
+                fail failure(c.extension.name, c.extension.table.line, .NotAllowed, "$why. The program in `${extension.FOLDER}/${c.extension.name}` could do whatever your account can do. Look at it, and agree with `${c.allow}`")
+            }
+            let all = changes(old, now)
+            if !all.is_empty() || old != now {
+                fail failure(c.extension.name, c.extension.table.line, .NotAllowed, "the extension has changed since the agreement: ${extension.shortened(std.text.join([change.text() for change in all], "; "))}. The program in `${extension.FOLDER}/${c.extension.name}` could do whatever your account can do. Look at it, and agree again with `${c.allow}`")
+            }
+        },
+    }
+    let .Some(command) = c.command else { fail failure(c.extension.name, c.extension.table.line, .Start, "the program was not found") }
+    Agreed { command: command.clone() }
+}
+
+/// What the person agreed to before for this extension of this source folder.
+pub fn earlier(c: Copy, now: Terms) -> Earlier needs { std.sys.Fs, std.sys.Env } {
+    try {
+        let folder = records(c.project, false)?
+        let .Some(path) = folder else { return Earlier { terms: .None, why: "" } }
+        read_record("$path/${record_name(now.source, now.name)}", now)?
+    } catch { Unusable { why } => Earlier { terms: .None, why } }
+}
+
+priv fn read_record(path: str, now: Terms) -> Earlier needs { std.sys.Fs } fails { Unusable } {
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, MAX_RECORD) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return Earlier { terms: .None, why: "" },
+        std.sys.IoError { kind, .. } => fail Unusable { why: "the record of the agreement ${bloodbinder.shown(path)} cannot be read: ${kind.message()}" },
+    }
+    let record = std.json.decode_bytes<Record>(bytes.view_of()) catch { std.json.Bad { .. } => fail Unusable { why: "the record of the agreement ${bloodbinder.shown(path)} is not in the expected form" } }
+    if record.format != FORMAT { fail Unusable { why: "the record of the agreement ${bloodbinder.shown(path)} has the format ${record.format}, and this program knows $FORMAT" } }
+    if record.terms.source != now.source || record.terms.name != now.name { fail Unusable { why: "the record of the agreement ${bloodbinder.shown(path)} belongs to another extension" } }
+    Earlier { terms: .Some(record.terms.clone()), why: "" }
+}
+
+/// Keeps the agreement to `agreed`, which is what the person was shown, in place of an earlier one for the same extension and source folder.
+pub fn keep(c: Copy, agreed: Terms) needs { std.sys.Fs, std.sys.Env } fails { extension.Failure } {
+    try {
+        let folder = records(c.project, true)?
+        let text = std.json.encode<Record>(Record { format: FORMAT, terms: agreed.clone() })
+        if text.len() > MAX_RECORD { fail Unusable { why: "the settings of the extension are too long" } }
+        let file = std.sys.AtomicFile.create("${folder ?? ""}/${record_name(agreed.source, agreed.name)}", ONLY_MINE_FILE)?
+        let written = try file.write_all(std.bytes.of_str(text))
+        if written is .Err(e) { file.abort(); fail e.clone() }
+        // When only the folder could not be written through to the disk, the record is there, and saying otherwise would be wrong.
+        let done = try file.commit_durable_staged(.Stable)
+        if move done is .Err(e) { if !e.is_published() { fail e.into_io_error() } }
+    } catch {
+        Unusable { why } => fail failure(c.extension.name, c.extension.table.line, .NotAllowed, "the agreement cannot be kept: $why"),
+        std.sys.IoError { kind, .. } => fail failure(c.extension.name, c.extension.table.line, .NotAllowed, "the agreement cannot be kept: ${kind.message()}"),
+    }
+}
+
+/// Takes an agreement back, and says whether there was one. It needs no copy, so it also works for an extension that cannot be read any more.
+pub fn withdraw(folder: str, name: str) -> bool needs { std.sys.Fs, std.sys.Env } fails { extension.Failure } {
+    try {
+        let source = std.sys.Fs.resolve(folder)?
+        let .Some(path) = records(project_folder(source)?, false)? else { return false }
+        let file = "$path/${record_name(source, name)}"
+        if kind_at(file)? is .None { return false }
+        std.sys.Fs.remove(file)?
+        true
+    } catch {
+        Unusable { why } => fail failure(name, 0, .NotAllowed, "the agreement cannot be taken back: $why"),
+        std.sys.IoError { kind, .. } => fail failure(name, 0, .NotAllowed, "the agreement cannot be taken back: ${kind.message()}"),
+    }
+}
+
+/// One file for each extension of a source folder. A name of an extension holds no `/`, and a source folder begins with one.
+priv fn record_name(source: str, name: str) -> str { "${std.enc.hex_32(std.crypto.sha256(std.bytes.of_str("$name$source")))}.json" }
+
+priv fn records(project: str, is_made: bool) -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { Unusable } {
+    // The administrator may change the rights of every folder, so the test in `own_folder` says nothing about whose it is.
+    if std.os.current_euid() is .Some(id) && id == 0 {
+        fail Unusable { why: "agreements are not kept for the administrator's account, because it cannot be seen there whether a folder belongs to another account; use `--allow-run` for one build" }
+    }
+    own_folder("XDG_STATE_HOME", ".local/state", "allowed", project, is_made)?
+}
+
+// Places
+
+/// The real path of the project folder: the outermost folder from the source folder upwards that holds `.git`, whatever that is. The home folder does not count.
+/// Without one it is the source folder.
+pub fn project_folder(folder: str) -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let source = std.sys.Fs.resolve(folder)?
+    let home = std.sys.home_dir() ?? ""
+    if !home.is_empty() { home = std.sys.Fs.resolve(home) ?? home.clone() }
+    let out = source.clone()
+    for holder in ways_to(source) {
+        if holder == home { continue }
+        // What cannot be looked at counts, because a larger project folder only refuses more.
+        let is_there = try { let _ = std.sys.Fs.stat(std.path.join(holder, ".git"))?; true } catch { std.sys.IoError { kind: .NotFound, .. } | std.sys.IoError { kind: .NotDir, .. } => false, std.sys.IoError { .. } => true }
+        if is_there { out = holder.clone(); break }
+    }
+    out
+}
+
+/// `/`, `/a` and `/a/b` for `/a/b`.
+priv fn ways_to(path: str) -> Vec<str> {
+    let out: Vec<str> = ["/"]
+    for i in 1..path.len() { if path.byte(i) == '/' { out.push(path[0..i].clone()) } }
+    if path != "/" { out.push(path.clone()) }
+    out
+}
+
+/// Whether the real path `path` is the folder `folder` or lies in it, also when the folder has a second name.
+priv fn is_in(path: str, folder: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let it = std.sys.Fs.stat(folder)?.file_id()
+    for way in ways_to(path) { if way == folder || is_same(std.sys.Fs.stat(way)?, it) { return true } }
+    false
+}
+
+priv fn is_same(stat: std.sys.Stat, id: Option<std.sys.FileId>) -> bool { stat.file_id() is .Some(a) && id is .Some(b) && a == b }
+
+/// The real path of the folder `leaf` of Bloodbinder below the folder that `variable` names, or `usual` in the home folder. It belongs to the account, nobody else has a right
+/// to it, and it lies outside the project. When it is not there it is made, or the result is nothing.
+priv fn own_folder(variable: str, usual: str, leaf: str, project: str, is_made: bool) -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { Unusable } {
+    let base = folder_named(variable)? ?? "${folder_named("HOME")? ?? fail Unusable { why: "neither `$variable` nor `HOME` names a folder; expected the absolute path of a folder outside the project" }}/$usual"
+    let path = std.sys.Fs.resolve(std.path.join(base, "bloodbinder")) catch { std.sys.IoError { kind, .. } => fail Unusable { why: "the folder ${bloodbinder.shown(base)} cannot be used: ${kind.message()}" } }
+    // An agreement can also be taken back for a folder that is gone. Nothing lies in that one.
+    let it = try { std.sys.Fs.stat(project)?.file_id() } catch {
+        std.sys.IoError { kind: .NotFound, .. } => .None,
+        std.sys.IoError { kind, .. } => fail Unusable { why: "the project folder cannot be read: ${kind.message()}" },
+    }
+    let ways = ways_to(path)
+    ways.push(std.path.join(path, leaf))
+    for i in 0..ways.len() {
+        let way = ways[i].clone()
+        let is_last = i + 1 == ways.len()
+        let shown = "the folder ${bloodbinder.shown(way)}"
+        try {
+            if kind_at(way)? is .None {
+                if !is_made { return .None }
+                // Another build can have made it meanwhile. It is looked at below in any case.
+                let made = try std.sys.Fs.create_dir_mode(way, ONLY_MINE)
+                if made is .Err(e) && !(e.kind is .Exists) { fail e.clone() }
+            }
+            let stat = std.sys.Fs.stat(way)?
+            // The ways above were resolved, so a link among them was put there meanwhile.
+            if stat.kind is .Symlink { fail Unusable { why: "$shown is a link; expected a folder" } }
+            if !(stat.kind is .Dir) { fail Unusable { why: "$shown is not a folder; expected a folder" } }
+            if way == project || is_same(stat, it) { fail Unusable { why: "the folder ${bloodbinder.shown(ways[ways.len() - 1])} lies in the project folder ${bloodbinder.shown(project)}, and nothing there can hold an agreement or a copy; expected a place outside it. `$variable` names another one" } }
+            let mode = stat.mode.to_u32()
+            if !is_last && mode / 2 % 2 == 1 && mode / 512 % 2 == 0 { fail Unusable { why: "every account can write to $shown; expected a folder that only its owner can change" } }
+            if is_last { make_private(way, shown)? }
+        } catch {
+            std.sys.IoError { kind, .. } => fail Unusable { why: "$shown cannot be used: ${kind.message()}" },
+            other => fail other,
+        }
+    }
+    .Some(ways[ways.len() - 1].clone())
+}
+
+/// Only the owner of a folder can set its rights, which is how we know whose it is. Blood shows the owner only to code with the right to call foreign functions.
+/// The administrator can set them everywhere, so for that account this does not say whose the folder is: `records` refuses it, and a copy is still made there, because
+/// the person then named the program on the command line.
+priv fn make_private(path: str, shown: str) needs { std.sys.Fs } fails { std.sys.IoError, Unusable } {
+    let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let stat = std.sys.Fs.stat_fd(fd)?
+    // What is in it can come from somebody else, and stays when the rights are taken away.
+    if stat.mode.to_u32() / 2 % 2 == 1 || stat.mode.to_u32() / 16 % 2 == 1 { fail Unusable { why: "other accounts could write to $shown; expected one that only you can use. Look at what is in it, and remove it" } }
+    std.sys.set_file_mode(fd, ONLY_MINE) catch { std.sys.IoError { .. } => fail Unusable { why: "$shown belongs to another account, or its rights cannot be set; expected a folder of your own" } }
+    if std.sys.Fs.stat_fd(fd)?.mode.to_u32() % 512 != ONLY_MINE { fail Unusable { why: "$shown cannot be kept for your account alone; expected a file system that knows the rights of accounts" } }
+}
+
+/// What stands at `path`, without following a link. Nothing when the place is free.
+priv fn kind_at(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } fails { std.sys.IoError } {
+    .Some((std.sys.Fs.stat(path) catch { std.sys.IoError { kind: .NotFound, .. } => return .None, e => fail e }).kind)
+}
+
+/// The absolute path in a variable of the environment, or nothing when it is not set.
+priv fn folder_named(variable: str) -> Option<str> needs { std.sys.Env } fails { Unusable } {
+    let bytes = std.sys.Env.var_bytes(variable) ?? return .None
+    if bytes.is_empty() { return .None }
+    let path = bytes.to_str() catch { std.Malformed { .. } => fail Unusable { why: "`$variable` is not valid UTF-8; expected the absolute path of a folder" } }
+    if !path.starts_with("/") { fail Unusable { why: "`$variable` names the folder ${bloodbinder.shown(path)}, which is no absolute path; expected one that begins with `/`" } }
+    .Some(path)
+}
+
+// Messages
+
+priv fn failure(name: str, line: u64, category: extension.Category, text: str) -> extension.Failure {
+    extension.Failure { extension: name.clone(), category, text: text.clone(), file: if line == 0 { "" } else { content.SETTINGS_FILE.clone() }, line }
+}
+
+/// A failure about `path` in the folder of the extension.
+priv fn at(c: Copy, path: str, category: extension.Category, text: str) -> extension.Failure {
+    extension.Failure { extension: c.extension.name.clone(), category, text: text.clone(), file: below("${extension.FOLDER}/${c.extension.name}", path) }
+}
+
+/// The command with which the person agrees, for the source folder as they wrote it.
+priv fn allow_command(folder: str, name: str) -> str {
+    if folder.is_empty() || folder == "." { return "bloodbinder allow $name" }
+    let is_plain = !folder.starts_with("-")
+    for b in std.bytes.of_str(folder) { if !(std.text.is_ascii_alnum(b) || b == '/' || b == '.' || b == '_' || b == '-' || b == '~') { is_plain = false } }
+    "bloodbinder allow $name --source ${if is_plain { folder.clone() } else { "'${folder.replace("'", "'\\''")}'" }}"
+}
+
+/// Stands in for `src/programs.blood` until that is there, with the signatures that were agreed on. Nothing calls it but the tests of this file, and it starts nothing.
+namespace programs
+
+pub struct Command { priv name: str, priv real: str, priv folder: str, priv run: Vec<str>, priv env: Vec<str> }
+
+pub fn Command.program(c: Command) -> str { c.name.clone() }
+pub fn Command.real_path(c: Command) -> str { c.real.clone() }
+
+pub fn find(e: extension.Extension, copy: str, _project: str) -> Command needs { std.sys.Fs, std.sys.Env } fails { extension.Failure } {
+    let .Source { run, env } = e.description.work else { fail extension.Failure { extension: e.name.clone(), category: .Start, text: "there is no program" } }
+    let name = run[0].clone()
+    if !name.contains("/") { for folder in (std.sys.Env.var("PATH") ?? "").split(":") { if std.sys.Fs.exists(std.path.join(folder, name)) ?? false { name = std.path.join(folder, name); break } } }
+    let real = std.sys.Fs.resolve(std.path.join(copy, name)) catch { std.sys.IoError { .. } => fail extension.Failure { extension: e.name.clone(), category: .Start, text: "the program was not found" } }
+    Command { name, real, folder: copy.clone(), run: run.clone(), env: env.clone() }
+}
