@@ -11,13 +11,13 @@ A shortcode lets a page choose one of the blocks the site offers. A table templa
 An author can write this in Markdown, with a blank line on each side of each marker.
 
 ```markdown
-:::out note title="Before cutting"
+:::note title="Before cutting"
 
 Check **both** measurements.
 
-:::out badge label="Metric" /
+:::badge label="Metric" /
 
-:::end note
+:::
 ```
 
 The site provides `templates/shortcodes/note.html`.
@@ -50,8 +50,20 @@ There is no inline call, author code, positional argument, expression, raw body 
 
 ### One block form
 
-Keep the visible colon prefix but reserve only two words. A slash tells the reader exactly when a body ends without opening the template.
-The closing name detects a misplaced end. Named strings cost a few characters and keep their meaning when a site adds options.
+Write the name immediately after three colons. A separate final slash marks a call without a body.
+A bare `:::` closes the innermost block. Authors need no closing name, but a missing closer can shift every later match.
+Only at the page boundary can the parser tell which blocks remain open. Report all their names and lines, innermost first.
+An extra closer fails immediately because it has no possible match.
+
+| Paragraph at column one | Interpretation and reason |
+|---|---|
+| `:::note` as the last paragraph | Open another note. Guessing a closer here would change the grammar with the position. Report the missing `:::` at the page boundary. |
+| A word followed by a bare name, as in `:::close note`, or `:::/note` | Reject both. A bare name cannot be a named argument and a leading slash cannot start a name. Show `:::` to close. |
+| `::: note` | Reject the space. Show `:::note` so authors can recognise the difference from a spaced directive. |
+| `:::note[Title]` or `:::note{...}` | Reject both. Show `:::note title="Title"` because labels and attributes would introduce other ways to pass arguments. |
+| `::::` or `::::note` and longer runs | Reject them. Show exactly three colons because nesting follows the open blocks, never the fence width. |
+
+Named strings cost a few characters and keep their meaning when a site adds options.
 A required blank line between paragraphs costs space. It lets the Markdown parser settle block boundaries, including code, before recognising a call.
 Start and end of the document count as boundaries. Markdown can also separate blocks without a blank line.
 A marker must itself be a whole paragraph. A continuation after a reserved first line is an error.
@@ -116,21 +128,25 @@ Apply the existing template value and page limits during construction. Preserve 
 
 ## Risks / Trade-offs
 
-### Maintainer decision still open
+### No built-in shortcodes
 
-Ship no built-ins or ship a figure shortcode. **Recommendation: ship none.** The proposed requirements assume this choice pending approval.
+The site defines every shortcode. No name has a built-in fallback.
 The inventory lists a figure for phase 2. The image template already supports captions and keeps image checks.
 The built-in look already provides a table of contents. A video requires a site decision about hosts, privacy and fallback links.
-Keep details as a site example if needed. Existing fenced code, checked links and template parameters cover the other immediate uses.
+Sites can supply a disclosure block with their own wording. Existing fenced code, checked links and template parameters cover the other immediate uses.
 Leave QR generation for later as the inventory suggests.
 
 ### Migration
 
 Sites without reserved markers, Hugo calls or a table override keep the same bytes.
+A top-level paragraph starting at column one with `:::` now invokes the marker rules, even in a site without shortcode templates.
+A former separator `:::` can close a block or fail as an unmatched closer. A paragraph starting with `::: example` now fails.
+Write `\:::` for a literal separator or `\:::note` for a literal example. Markdown removes the backslash.
+In `Type ::: here`, the colons stay ordinary prose. Code examples keep their usual meaning.
 A former helper at `templates/markdown/table.html` now renders tables and loses the unknown-element warning. Move it and update includes.
 Existing eligible files in `templates/shortcodes/` become callable. Audit them before accepting external content.
 
 Report both Hugo forms because their timing differs. Reusing the delimiters would silently change link resolution or Markdown processing.
-For example, report `guide.md:12: unsupported Hugo {{% call, expected a separate paragraph such as :::out note or an example in code`.
+For example, report `guide.md:12: unsupported Hugo {{% call, expected a separate paragraph such as :::note or an example in code`.
 Port the site template first. Change positional values to named strings. Surround a Markdown body with separate opening and closing paragraphs.
 Use a final slash for a call without a body. Rewrite inline uses as prose or separate blocks and check the rendered result.

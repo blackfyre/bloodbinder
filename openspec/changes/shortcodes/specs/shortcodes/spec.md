@@ -5,10 +5,13 @@ Let a page author request a block that the site defines, without granting the au
 ## ADDED Requirements
 
 ### Requirement: Calls in Markdown
-Bloodbinder SHALL recognise a marker only at column one of a top-level Markdown paragraph, before inline processing.
-The reserved prefixes are `:::out ` and `:::end ` (also with a tab or end of line instead of the space).
-The marker SHALL occupy the entire paragraph on one line. An opener takes a name, arguments if any and optionally a final `/` for a call without a body.
-A closer takes just the name. Separate tokens with one or more spaces or tabs. Allow trailing spaces and tabs.
+Bloodbinder SHALL reserve any unescaped `:::` at column one of a top-level Markdown paragraph before inline processing.
+Each marker SHALL occupy one whole paragraph on one line. An opener has exactly three colons immediately followed by its name, optional arguments and an optional final `/` for no body.
+Separate arguments and the slash with spaces or tabs. Allow trailing spaces and tabs. Only `:::` alone closes a block.
+
+#### Scenario: Short form
+- **WHEN** separate paragraphs contain `:::note title="Before cutting"`, Markdown and `:::`
+- **THEN** the note receives the title and the rendered Markdown body
 
 #### Scenario: Standalone marker
 - **WHEN** a marker shares a paragraph with a following line of prose
@@ -19,8 +22,27 @@ A closer takes just the name. Separate tokens with one or more spaces or tabs. A
 - **THEN** ordinary Markdown rules apply there and no shortcode runs
 
 #### Scenario: Literal prefix
-- **WHEN** the paragraph begins with `\:::out` or prose precedes `:::out` on the same line
-- **THEN** Markdown writes the literal prefix without calling a template
+- **WHEN** a paragraph begins with `\:::` or `\:::note`, or contains `Type ::: here`
+- **THEN** Markdown removes the escaping backslash where present and writes the colons literally without opening or closing a block
+
+### Requirement: Invalid markers
+Invalid markers SHALL fail at their own line before template lookup. Show the corrected form for the syntax error.
+
+#### Scenario: Named closing attempts
+- **WHEN** a marker has a leading slash as in `:::/note` or a bare second name as in `:::close note`
+- **THEN** the error shows `:::` for closing and explains that arguments on openers require keys and quoted values
+
+#### Scenario: Space before name
+- **WHEN** a paragraph reads `::: note` or uses a tab before the name
+- **THEN** the error shows `:::note`
+
+#### Scenario: Labels and attributes
+- **WHEN** a paragraph reads `:::note[Title]` or `:::note{...}`
+- **THEN** the error shows a named argument as in `:::note title="Title"`
+
+#### Scenario: Longer fences
+- **WHEN** four or more colons start the paragraph, with or without a name
+- **THEN** the error shows `:::note` to open and `:::` to close
 
 ### Requirement: Named arguments
 Names and argument keys SHALL match `[a-z][a-z0-9_]{0,63}`.
@@ -28,7 +50,7 @@ An argument SHALL be `key="text"` with no spaces around `=`. Inside quotes only 
 Otherwise keep the text literally, including entities, braces and spaces. Reject other escapes, repeated keys, extra tokens and incomplete markers.
 
 #### Scenario: Call without a body
-- **WHEN** a paragraph reads `:::out badge label="A & B" /`
+- **WHEN** a paragraph reads `:::badge label="A & B" /`
 - **THEN** the template gets the text `A & B` and empty content, and its result replaces the paragraph without a paragraph wrapper
 
 #### Scenario: Invalid arguments
@@ -39,7 +61,7 @@ Otherwise keep the text literally, including entities, braces and spaces. Reject
 An opener without a final slash SHALL take all complete intervening blocks up to the matching closer as its body.
 Calls SHALL nest in source order, closing the innermost first, including for repeated names.
 The body SHALL remain part of the same Markdown document for titles, heading identifiers, links, notes, code, attributes and element templates.
-Markers SHALL take no attributes. At end of input fail at the innermost unmatched opener and name its expected closer.
+Markers SHALL take no attributes.
 
 #### Scenario: Across paragraphs
 - **WHEN** separate paragraphs open `note`, contain a heading, two paragraphs and another paired `note`, then close the outer `note`
@@ -49,9 +71,22 @@ Markers SHALL take no attributes. At end of input fail at the innermost unmatche
 - **WHEN** only a fenced code block contains the apparent closer
 - **THEN** the build fails at the opener with the expected closer
 
-#### Scenario: Mismatch
-- **WHEN** `:::end note` occurs while `box` is innermost or no call is open
-- **THEN** the error names the closing line and either the opening line with `:::end box` expected or the missing opener
+### Requirement: Unbalanced blocks
+A bare `:::` with no open block SHALL fail immediately at its line. Only after reading the whole page SHALL the parser report missing closers.
+Name the innermost remaining block and its opening line first, then every still open outer block with its line, nearest first.
+Show the expected `:::`. A valid opener always opens, even as the last paragraph.
+
+#### Scenario: Former separator
+- **WHEN** line 9 contains `:::` alone in its paragraph with nothing open
+- **THEN** the error names line 9 and asks for an opener or a literal `\:::`
+
+#### Scenario: Repeated name at the page boundary
+- **WHEN** `:::note` opens on line 3 and the final paragraph on line 11 reads `:::note` again
+- **THEN** the error reports `note` at line 11 followed by `note` at line 3 and shows `:::`
+
+#### Scenario: A missing closer shifts the matches
+- **WHEN** `box`, `note` and `tip` open on lines 1, 3 and 5 and only one `:::` follows
+- **THEN** it closes `tip` and the error lists `note` at line 3 then `box` at line 1
 
 ### Requirement: Site templates and output
 Only a direct file `templates/shortcodes/NAME.html` with a valid name SHALL define a shortcode. Lookup SHALL be exact and case sensitive.
@@ -129,7 +164,7 @@ Exclude code spans, code blocks, raw HTML tokens and blocks, link destinations a
 
 #### Scenario: Hugo migration
 - **WHEN** prose contains `{{< figure >}}` or `{{% note %}}`
-- **THEN** the error names the file, line and Hugo notation and shows the standalone `:::out` form and how to quote the example as code
+- **THEN** the error names the file, line and Hugo notation and shows the standalone `:::note` form and how to quote the example as code
 
 ### Requirement: Bounded repeatable rendering
 Bloodbinder SHALL accept at most 32 open calls at once, 1,000 calls per page, 32 arguments per call and 8,192 UTF-8 bytes per marker excluding the line ending.
