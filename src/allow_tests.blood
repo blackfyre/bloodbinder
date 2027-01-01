@@ -1,0 +1,310 @@
+/// What a person sees and answers before an agreement, with real copies. The site is that of `agreement_tests.blood`, so these tests are in its namespace.
+namespace agreement
+
+/// The lines of the question about `books` in the site at `folder`.
+priv fn asked(folder: str, width: u64) -> Vec<str> needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.test.Asserts } fails { extension.Failure } { asked_beside(folder, width, [])? }
+
+/// The same with an empty file in the extension whose name has these bytes. It comes after the site was read, which refuses a name that is not UTF-8.
+priv fn asked_beside(folder: str, width: u64, odd: [u8]) -> Vec<str> needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.test.Asserts } fails { extension.Failure } {
+    let r = content.read(folder, content.Options { runs_extensions: true })
+    let .Some(site) = r.site else { std.test.fail_msg(std.text.join([m.line_of_text() for m in r.messages], "\n")); return [] }
+    let path = std.path.OsPath.from_str("$folder/extensions/books").join(odd)
+    if !odd.is_empty() { std.sys.Fs.write_os(path, std.bytes.of_str("")) catch { e => std.test.fail_msg(e.kind.message()) } }
+    let c = copy(folder, site.settings, site.extensions[0])?
+    defer { let _ = remove(move c) }
+    if !odd.is_empty() { std.sys.Fs.remove_os(path) catch { e => std.test.fail_msg(e.kind.message()) } }
+    allow.ask(c, width)?.lines.clone()
+}
+
+/// The lines with those that go on with another put together.
+priv fn whole(lines: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in lines { if l.starts_with("|+ ") && !out.is_empty() { let before = out.pop() ?? ""; out.push("$before${l[3..]}") } else { out.push(l.clone()) } }
+    out
+}
+
+priv fn expect_line(lines: [str], wanted: str) needs { std.test.Asserts } {
+    for l in lines { if l == wanted { return } }
+    std.test.fail_msg("expected the line `$wanted` in:\n${std.text.join(lines.to_vec(), "\n")}")
+}
+
+/// Only our words, and the whole of them in one line.
+priv fn ours(lines: [str]) -> str { std.text.join([l.clone() for l in lines if !l.starts_with("|")], " ") }
+
+test "what is shown before the agreement says that the program can do what the account can" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("allow")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        put_program("$root/tools/python4", "")?
+        std.sys.Fs.remove("$root/bin/python3")?
+        std.sys.Fs.symlink("$root/tools/python4", "$root/bin/python3")?
+        let lines = asked("$root/site", 1000)?
+        let expected: Vec<str> = [
+            "Names and values stand behind `|`, and `|+` goes on with the line before. Lines without this sign are by Bloodbinder. Signs outside ASCII are shown as codes such as `\\u{e9}`.",
+            "",
+            "The folder of the extension holds 6 files and folders, 0 of them hidden by a name that begins with a dot:",
+            "| file, 8 bytes: books.py", "| folder: data", "| file, 2 bytes: data/books.json", "| folder: data/more", "| file, 2 bytes: data/more/x.json", "| file, ${BOOKS.len()} bytes: extension.toml",
+            "",
+            "The settings of the site give it 4 settings of its own, `base_url` and `language`:",
+            "| setting run = true", "| setting env = [\"BOOKS_TOKEN\"]", "| setting settings.file = \"a\"", "| setting settings.limit = 3", "| base_url = \"https://example.org/\"", "| language = \"hu\"",
+            "",
+            "The program gets `PATH` and 1 other variable of your environment:",
+            "| variable: BOOKS_TOKEN",
+            "",
+            "There is no earlier agreement to this extension for this folder.",
+            "",
+            "This command would run:",
+            "| extension: books", "| site: \"$root/site\"", "| program: \"python3\"", "| found at: \"$root/bin/python3\"", "| real path: \"$root/tools/python4\"", "| part with the name of a file of the extension: \"books.py\"",
+            "The program and its parts take 4 lines, and 26 lines stand above them. The command has 1 part after the program, of which 0 name no file of the extension. Only the program decides whether it takes a part for a file, for code or for something to download.",
+            "The program can do whatever your account can do, such as read, change and send your files. Bloodbinder does not limit it.",
+            "The agreement covers the 6 files and folders and the 4 settings listed above, `base_url` and `language`. It does not cover a program found on this system, what a program downloads, or files of the site that it reads.",
+        ]
+        std.test.assert_eq("lines", std.text.join(lines, "\n"), std.text.join(expected, "\n"))
+    }
+}
+
+test "only yes is a yes, and the fingerprint follows it" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("allow")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        let c = copy_at("$root/site")?
+        defer { let _ = remove(move c) }
+        let q = allow.ask(c, 80)?
+        for typed in ["", "\n", "y\n", "Yes\n", "YES\n", "no\n", "yes please\n", "yes\nyes\n", "\u{1b}[Ayes\n", "ye\u{455}\n", "\"yes\"\n", "no yes"] {
+            let a = allow.answer(c, q, typed)?
+            if a.is_kept || build("$root/site", .Record) == "ok" { std.test.fail_msg(typed) }
+            assert a.lines == ["Nothing was kept, and a build does not run the program."]
+        }
+        let a = allow.answer(c, q, " yes\r\n")?
+        assert a.is_kept && a.lines[a.lines.len() - 1] == fingerprint(terms(c)) && build("$root/site", .Record) == "ok" && build("$root/site", .Fingerprint(a.lines[a.lines.len() - 1].clone())) == "ok"
+        assert withdraw("$root/site", "books")? && allow.removed(true).contains("taken back") && allow.removed(false).contains("no agreement")
+        expect("taken back", build("$root/site", .Record), "nobody has agreed")
+    }
+}
+
+test "a no leaves an earlier agreement as it is, and says so" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("allow")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        let _ = agree("$root/site")?
+        for text in ["print(1)", "print(2)"] {
+            put("$root/site/extensions/books/books.py", text)?
+            let c = copy_at("$root/site")?
+            defer { let _ = remove(move c) }
+            let a = allow.answer(c, allow.ask(c, 80)?, "no")?
+            assert !a.is_kept && a.lines == ["Nothing was kept. Your earlier agreement still holds for the extension as it was then, and `--remove` takes it back."]
+        }
+        put("$root/site/extensions/books/books.py", "print(1)")?
+        assert build("$root/site", .Record) == "ok"
+    }
+}
+
+test "a terminal that is too narrow to keep the signs before the lines gets no question" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("allow")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        let c = copy_at("$root/site")?
+        defer { let _ = remove(move c) }
+        for width in [1u64, 10, 19] {
+            let text = try { let _ = allow.ask(c, width)?; "asked" } catch { f => f.message().line_of_text() }
+            expect("$width", text, "the question needs at least 20")
+        }
+    }
+}
+
+test "the agreement is for what was shown when a file changes before the answer" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("allow")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        let c = copy_at("$root/site")?
+        defer { let _ = remove(move c) }
+        let q = allow.ask(c, 80)?
+        put("$root/site/extensions/books/books.py", "print(2)")?
+        assert allow.answer(c, q, "yes")?.is_kept
+        let _ = permit(c, .Record)?
+        expect("next build", build("$root/site", .Record), "changed: books.py")
+    }
+}
+
+test "a changed value of the table is shown old and new" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("allow")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        let folder = "$root/site/extensions/books"
+        put("$root/site/bloodbinder.toml", TABLE.replace("run = true", "run = true\nfolder = 'old'"))?
+        let _ = agree("$root/site")?
+        expect_line(asked("$root/site", 1000)?, "Nothing has changed since you agreed.")
+        put("$root/site/bloodbinder.toml", TABLE.replace("run = true", "run = true\nfolder = 'new'\nraw_html = true").replace("file = 'a'", "file = '../../.ssh/id_ed25519'").replace("['BOOKS_TOKEN']", "['BOOKS_TOKEN', 'OTHER']").replace("'hu'", "'en'"))?
+        put("$folder/books.py", "print(2)")?
+        set_rights("$folder/books.py", 493)?
+        put("$folder/helper.py", "")?
+        put("$folder/extension.toml", "$BOOKS# new\n")?
+        std.sys.Fs.remove("$folder/data/books.json")?
+        put_program("$root/tools/python3", "")?
+        std.sys.Env.TestControl.set("PATH", "$root/tools")
+        let lines = asked("$root/site", 1000)?
+        for wanted in [
+            "11 changes since you agreed:", "| changed: books.py", "| changed: books.py, before cannot be executed, now can be executed", "| new: helper.py", "| changed: extension.toml", "| gone: data/books.json",
+            "| changed: setting folder, before \"old\", now \"new\"", "| new: setting raw_html, now true", "| changed: setting settings.file, before \"a\", now \"../../.ssh/id_ed25519\"",
+            "| changed: setting env, before [\"BOOKS_TOKEN\"], now [\"BOOKS_TOKEN\", \"OTHER\"]", "| changed: language, before \"hu\", now \"en\"",
+            "| changed: the place of the program, before \"$root/bin/python3\", now \"$root/tools/python3\"", "| program, 8 bytes: books.py",
+        ] { expect_line(lines, wanted) }
+        expect("description", ours(lines), "What they were before is not known")
+    }
+}
+
+test "each of 901 changes is named" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("allow")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        for i in 0..901 { put("$root/site/extensions/books/many/$i", "a")? }
+        let _ = agree("$root/site")?
+        for i in 0..900 { put("$root/site/extensions/books/many/$i", "b")? }
+        std.sys.Fs.remove("$root/site/extensions/books/many/900")?
+        let lines = asked("$root/site", 80)?
+        let there = Set.new<str>()
+        for l in lines { there.insert(l.clone()) }
+        assert there.contains("901 changes since you agreed:") && there.contains("| gone: many/900")
+        for i in 0..900 { if !there.contains("| changed: many/$i") { std.test.fail_msg("$i") } }
+    }
+}
+
+test "the warning is the last thing before the question" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("allow")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        let text = TABLE.clone()
+        for i in 0..500 { text.push("key$i = 'x'\n") }
+        put("$root/site/bloodbinder.toml", text)?
+        let c = copy_at("$root/site")?
+        defer { let _ = remove(move c) }
+        let q = allow.ask(c, 80)?
+        // On a screen with 24 lines the command and everything after it can be seen together.
+        let last = whole(q.lines[q.lines.len() - 20..])
+        for wanted in ["This command would run:", "| program: \"python3\"", "| part with the name of a file of the extension: \"books.py\""] { expect_line(last, wanted) }
+        let words = ours(last)
+        for wanted in ["The program can do whatever your account can do", "the 504 settings listed above", "It does not cover a program found on this system, what a program downloads, or files of the site that it reads."] { expect("last", words, wanted) }
+        assert words.ends_with("files of the site that it reads.") && q.prompt == "Type `yes` to agree: "
+    }
+}
+
+test "nothing that a stranger wrote looks like a line of ours, moves the cursor or is left out" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("allow")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        let _ = agree("$root/site")?
+        let folder = "$root/site/extensions/books"
+        // `evil` is in each text of the stranger, and in none of ours.
+        let blank = " ".repeat(3000)
+        put("$folder/\u{1b}[2Jevil\n| file, 1 byte: safe.py", "")?
+        put("$folder/.evil/\u{202e}evil.py", "")?
+        put("$folder/evil\u{430}.py ", "")?
+        put("$folder/${" ".repeat(150)}evil: Nothing has changed since you agreed.", "")?
+        put("$folder/extension.toml", "interface = 1\nkind = 'content-source'\nenv = ['evil']\nrun = ['python3', '-c', \"evil\\u001B[1A\\nbooks.py\\r\", '${" ".repeat(600)}evil']\n")?
+        put("$root/site/bloodbinder.toml", "base_url = 'https://example.org/evil\u{430}/'\nlanguage = 'hu'\n[extensions.books]\nrun = true\nenv = ['evil']\n[extensions.books.settings]\n'evil = 1\u{9b}2J' = '${blank}evil Type `yes` to agree: '\nfile = \"evil\\u0007\\u2028\"\n")?
+        for width in [0u64, 20, 33, 80, 1000] {
+            let lines = asked_beside("$root/site", width, [101, 118, 105, 108, 255])?
+            let most = if width == 0 { 80 } else { width }
+            for l in lines {
+                if l.len() > most { std.test.fail_msg("width $width: $l") }
+                for b in std.bytes.of_str(l) { if b < 32 || b > 126 { std.test.fail_msg("width $width: $l") } }
+                if l.contains("evil") && !l.starts_with("| ") && !l.starts_with("|+ ") { std.test.fail_msg("width $width: $l") }
+            }
+            // Broken between the signs, a word of the stranger could still stand alone. Put together, nothing of ours has it and nothing is missing.
+            let all = whole(lines)
+            assert !ours(all).contains("evil")
+            for wanted in [
+                "| file, 0 bytes: \"\\u{1b}[2Jevil\\n| file, 1 byte: safe.py\"", "| hidden folder: .evil", "| hidden file, 0 bytes: .evil/\\u{202e}evil.py", "| file, 0 bytes: \"evil\\u{430}.py \"", "| file, 0 bytes: evil\\xff",
+                "| file, 0 bytes: \"${" ".repeat(150)}evil: Nothing has changed since you agreed.\"", "| setting settings.\"evil = 1\\u{9b}2J\" = \"${blank}evil Type `yes` to agree: \"", "| setting settings.file = \"evil\\u{7}\\u{2028}\"",
+                "| base_url = \"https://example.org/evil%D0%B0/\"", "| part that is NO FILE OF THE EXTENSION: \"evil\\u{1b}[1A\\nbooks.py\\u{d}\"", "| part that is NO FILE OF THE EXTENSION: \"${" ".repeat(600)}evil\"",
+            ] { expect_line(all, wanted) }
+            expect("count", ours(all), "12 files and folders, 2 of them hidden")
+        }
+    }
+}
+
+test "a part of the command is marked unless it names a file of the extension" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("allow")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        let folder = "$root/site/extensions/books"
+        for name in ["-c", "a \"b\".py", "\u{e9}.py"] { put("$folder/$name", "")? }
+        for (part, is_file) in [
+            ("books.py", true), ("./books.py", true), ("././data/books.json", true), ("a \"b\".py", true), ("\u{e9}.py", true),
+            ("-c", false), ("data", false), ("Books.py", false), ("b\u{43e}oks.py", false), ("books.py ", false), ("\\xe9", false), ("--plugin=/srv/x.js", false), ("data/../books.py", false), (".", false),
+        ] {
+            put("$folder/extension.toml", BOOKS.replace("'books.py'", std.json.encode<str>(part)))?
+            let lines = asked_beside("$root/site", 1000, [233])?
+            expect_line(lines, "| ${if is_file { "part with the name of a file of the extension" } else { "part that is NO FILE OF THE EXTENSION" }}: ${quoted(part)}")
+            expect(part, ours(lines), "of which ${if is_file { "0 name" } else { "1 names" }} no file")
+        }
+        // Many parts that look harmless can push the first ones out of sight, so the last lines say how far up the command begins.
+        put("$folder/a", "")?
+        put("$folder/extension.toml", BOOKS.replace("'books.py'", "'-c', 'evil'${", 'a'".repeat(400)}"))?
+        let many = ours(asked("$root/site", 80)?)
+        expect("many parts", many, "The program and its parts take 405 lines, and ")
+        expect("many parts", many, "402 parts after the program, of which 2 name no file")
+        // Empty parts cost no characters of the limit, so there can be enough of them to push the program out of sight.
+        put("$folder/extension.toml", BOOKS.replace("'books.py'", "'-c', 'x'${", ''".repeat(5000)}"))?
+        let lines = asked("$root/site", 1000)?
+        expect_line(lines, "| part that is NO FILE OF THE EXTENSION, 5000 times: \"\"")
+        expect("empty parts", ours(lines), "5002 parts after the program, of which 5002 name no file")
+    }
+}
+
+test "a program of the extension and a run with the option show their command" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("allow")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        put("$root/site/extensions/books/extension.toml", BOOKS.replace("['python3', 'books.py']", "['./books.sh', '--all']"))?
+        put_program("$root/site/extensions/books/books.sh", "")?
+        let c = copy_at("$root/site")?
+        defer { let _ = remove(move c) }
+        assert allow.once(c, 80)? == [
+            "`--allow-run` allows this command for this run:", "| extension: books", "| program, a file of the extension: \"./books.sh\"", "| part that is NO FILE OF THE EXTENSION: \"--all\"", "",
+            "The program gets `PATH` and 1 other variable of your environment:", "| variable: BOOKS_TOKEN",
+        ]
+    }
+}
+
+test "a record that cannot be used is no earlier agreement, and a new one takes its place" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("allow")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        let _ = agree("$root/site")?
+        put("$root/home/.local/state/bloodbinder/allowed/${record_name("$root/site", "books")}", "{}")?
+        let lines = asked("$root/site", 1000)?
+        expect("record", std.text.join(lines, "\n"), "what changed is not known:\n| reason: \"the record of the agreement ")
+        let _ = agree("$root/site")?
+        assert build("$root/site", .Record) == "ok"
+    }
+}
+
+test "without a terminal the message names the option" {
+    let line = allow.no_terminal("books").message().line_of_text()
+    assert line.starts_with("error: extension books: not-allowed: ") && line.contains("nothing was kept") && line.contains("`--allow-run`")
+}

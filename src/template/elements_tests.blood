@@ -82,6 +82,17 @@ test "an image with a footnote reference beside it or in its description is not 
     }
 }
 
+test "a footnote reference beside an image keeps the paragraph with a template too" {
+    for (body, expected) in [
+        ("![a](b/p.svg)", "I(true)\n"), ("![a](b/p.svg){.k}", "I(true)\n"), ("![a](b/p.svg)[^1]", "<p>I(false)<sup"), ("![a[^1]](b/p.svg)", "<p>I(false)<sup"), ("![a[^1]](b/p.svg) text", "<p>I(false)<sup"),
+        ("[^1]![a](b/p.svg)", "</sup>I(false)</p>"), ("![a](b/p.svg)[^1][^1]", "<p>I(false)<sup"), ("![a](b/p.svg){.k}[^1]", "<p>I(false)<sup"), ("- ![a](b/p.svg)[^1]", "<li>I(false)<sup"), ("- x\n\n  ![a](b/p.svg)[^1]", "<p>I(false)<sup"),
+        ("x[^2]\n\n[^2]: ![a](b/p.svg)[^1]", "<p>I(false)<sup"), ("| ![a](b/p.svg)[^1] |\n|-|", "<th>I(false)<sup"),
+    ] {
+        let got = text_with("Before[^1].\n\n$body\n\n[^1]: n", "", only("image", "I({{ element.alone }})"))?
+        expect(got.contains(expected), "$body gave $got")
+    }
+}
+
 test "an element in an element: the inner ones are written first" {
     let own = [("heading", "<h2 id=\"{{ element.id }}\">H({{ element.content }})</h2>\n"), ("link", "L({{ element.content }})"), ("image", "I({{ element.text }})")]
     let body = "> # A [b ![c](b/p.svg) *d*](b/c.md)[^1]\n>\n> > ```\n> > x\n> > ```\n\n[^1]: # N [n](b/c.md)\n"

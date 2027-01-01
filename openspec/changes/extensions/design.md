@@ -463,7 +463,7 @@ Read in its source, and tried where the table says so. Nothing here needs native
 
 | Need | How | Tried |
 |---|---|---|
-| Show that a folder belongs to the account | Blood gives the owner of a file only with the capability for foreign functions. Setting the rights of an open folder with `std.sys.set_file_mode` succeeds only for its owner, and the folder is to have the rights 700 in any case | yes: own folder set, folders of the administrator refused |
+| Show that a folder belongs to the account | Blood gives the owner of a file only with the capability for foreign functions. Setting the rights of an open folder with `std.sys.set_file_mode` succeeds only for its owner, and the folder is to have the rights 700 in any case. The administrator can set the rights of every folder, so for that account this shows nothing: no agreement is kept there, and `--allow-run` is needed for each build. Private copies are still made there, because the person has named the program on the command line | yes, as a normal account: own folder set, folders of the administrator refused |
 | Drop what was typed before the question | `std.sys.Tty.raw_mode` and then `restore` on `/dev/tty` | yes: an earlier `yes` was gone, a later line was read |
 | Copy, and tell links and pipes apart | `Fs.copy_file_with`, `Fs.stat`, `Fs.read_regular_bounded_nofollow`, `Fs.create_dir_mode`. `Fs.list` leaves out names that are not UTF-8, `Fs.list_lossless` gives them | yes, except the lists |
 | Remove the copy | `Fs.remove_tree` failed on a folder without the right to write, so the rights have to be set again first | yes |

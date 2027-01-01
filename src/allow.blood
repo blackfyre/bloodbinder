@@ -1,0 +1,193 @@
+/// What `bloodbinder allow` shows and asks, as lines for the terminal. The rules are in the specification `extensions`. Nothing here reads the answer or writes to the
+/// terminal: the command gives `answer` what the person typed.
+///
+/// A person decides by these lines, and much in them was written by a stranger. So each line that holds a name or a value begins with `|`, or with `|+` when it goes on
+/// with the line before, and each line of Bloodbinder itself begins with something else and holds no such text. Long lines are broken here and not by the terminal,
+/// because otherwise a value with enough spaces could begin a line of the screen with words of its choice.
+namespace allow
+
+/// For a terminal that does not say how wide it is, and the narrowest for which lines are broken.
+priv const USUAL_WIDTH: u64 = 80
+priv const LEAST_WIDTH: u64 = 20
+
+/// What the person is asked. `terms` is what `lines` show, and nothing else can be kept with an answer to this question. `prompt` stands behind the lines, without a line break.
+pub struct Question { priv terms: agreement.Terms, priv lines: Vec<str>, priv prompt: str }
+
+pub struct Answer { pub is_kept: bool, pub lines: Vec<str> }
+
+/// Everything that the person has to see before the answer. `width` is the number of columns of the terminal, or 0 when it is not known. A terminal that is too narrow would
+/// break our lines itself, so nothing is asked there.
+pub fn ask(c: agreement.Copy, width: u64) -> Question needs { std.sys.Fs, std.sys.Env } fails { extension.Failure } {
+    if width > 0 && width < LEAST_WIDTH {
+        fail extension.Failure { extension: c.extension.name.clone(), category: .NotAllowed, text: "the terminal has ${counted(width, "column", "columns")}, and the question needs at least $LEAST_WIDTH so that names and values can be told from the words of Bloodbinder; nothing was kept. Make it wider" }
+    }
+    let t = agreement.terms(c)
+    let s = Screen { width: columns(width), lines: [] }
+    say(mut s, "Names and values stand behind `|`, and `|+` goes on with the line before. Lines without this sign are by Bloodbinder. Signs outside ASCII are shown as codes such as `\\u{e9}`.")
+    show_files(mut s, t)
+    show_settings(mut s, t)
+    show_variables(mut s, c)
+    show_changes(mut s, t, agreement.earlier(c, t))
+    s.lines.push("")
+    say(mut s, "This command would run:")
+    show(mut s, "extension: ", t.name)
+    show(mut s, "site: ", agreement.quoted(t.source))
+    let above = s.lines.len()
+    let (parts, strange) = show_command(mut s, c)?
+    say(mut s, "The program and its parts take ${counted(s.lines.len() - above, "line", "lines")}, and ${counted(above, "line stands", "lines stand")} above them. The command has ${counted(parts, "part", "parts")} after the program, of which $strange ${if strange == 1 { "names" } else { "name" }} no file of the extension. Only the program decides whether it takes a part for a file, for code or for something to download.")
+    say(mut s, "The program can do whatever your account can do, such as read, change and send your files. Bloodbinder does not limit it.")
+    say(mut s, "The agreement covers the ${counted(t.files.len(), "file or folder", "files and folders")} and the ${counted(t.table.len(), "setting", "settings")} listed above, `base_url` and `language`. It does not cover a program found on this system, what a program downloads, or files of the site that it reads.")
+    Question { terms: t, lines: s.lines.clone(), prompt: "Type `yes` to agree: " }
+}
+
+/// Keeps the agreement to what `q` showed when the person typed `yes`. Spaces around it and the end of the line do not matter, and everything else is a no.
+pub fn answer(c: agreement.Copy, q: Question, typed: str) -> Answer needs { std.sys.Fs, std.sys.Env } fails { extension.Failure } {
+    if std.text.trim(typed) != "yes" {
+        let is_there = agreement.earlier(c, q.terms).terms is .Some(_)
+        return Answer { is_kept: false, lines: [if is_there { "Nothing was kept. Your earlier agreement still holds for the extension as it was then, and `--remove` takes it back." } else { "Nothing was kept, and a build does not run the program." }] }
+    }
+    agreement.keep(c, q.terms)?
+    Answer { is_kept: true, lines: [
+        "You have agreed. A build runs the program until something that was listed changes.",
+        "For a job elsewhere, `--allow-run NAME=FINGERPRINT` takes this fingerprint:",
+        agreement.fingerprint(q.terms),
+    ] }
+}
+
+/// The command line and the names of the variables, for a run with `--allow-run`, which asks nothing.
+pub fn once(c: agreement.Copy, width: u64) -> Vec<str> fails { extension.Failure } {
+    let s = Screen { width: columns(width), lines: [] }
+    say(mut s, "`--allow-run` allows this command for this run:")
+    show(mut s, "extension: ", c.extension.name)
+    let _ = show_command(mut s, c)?
+    show_variables(mut s, c)
+    s.lines.clone()
+}
+
+/// Why the command asks nothing when its input or its output is no terminal.
+pub fn no_terminal(name: str) -> extension.Failure {
+    extension.Failure { extension: name.clone(), category: .NotAllowed, text: "the question needs a person who can see it, and the input or the output of this command is no terminal; nothing was kept. Use the command in a terminal, or `--allow-run` for one build" }
+}
+
+/// What `--remove` says. `was_there` is the answer of `agreement.withdraw`.
+pub fn removed(was_there: bool) -> str {
+    if was_there { "The agreement was taken back. The next build starts nothing and asks for a new one." } else { "There was no agreement to this extension for this folder." }
+}
+
+// What is shown
+
+priv fn show_files(mut s: Screen, t: agreement.Terms) {
+    let hidden: u64 = 0
+    for f in t.files { if is_hidden(f.path) { hidden += 1 } }
+    s.lines.push("")
+    say(mut s, "The folder of the extension holds ${counted(t.files.len(), "file or folder", "files and folders")}, $hidden of them hidden by a name that begins with a dot:")
+    for f in t.files {
+        let kind = if f.is_folder { "folder" } else if f.is_executable { "program, ${counted(f.size, "byte", "bytes")}" } else { "file, ${counted(f.size, "byte", "bytes")}" }
+        show(mut s, "${if is_hidden(f.path) { "hidden " } else { "" }}$kind: ", agreement.shown_path(f.path))
+    }
+}
+
+/// Whether the name or that of a folder around it begins with a dot.
+priv fn is_hidden(path: str) -> bool { path.starts_with(".") || path.contains("/.") }
+
+priv fn show_settings(mut s: Screen, t: agreement.Terms) {
+    s.lines.push("")
+    say(mut s, "The settings of the site give it ${counted(t.table.len(), "setting", "settings")} of its own, `base_url` and `language`:")
+    for one in t.table { show(mut s, "setting ", "${one.key} = ${one.value}") }
+    show(mut s, "base_url = ", agreement.quoted(t.base_url))
+    show(mut s, "language = ", agreement.quoted(t.language))
+}
+
+priv fn show_variables(mut s: Screen, c: agreement.Copy) {
+    let .Some(command) = c.command else { return }
+    let names = command.variables()
+    s.lines.push("")
+    say(mut s, "The program gets `PATH` and ${counted(names.len(), "other variable", "other variables")} of your environment${if names.is_empty() { "." } else { ":" }}")
+    for name in names { show(mut s, "variable: ", name) }
+}
+
+priv fn show_changes(mut s: Screen, t: agreement.Terms, before: agreement.Earlier) {
+    s.lines.push("")
+    let .Some(old) = before.terms else {
+        if before.why.is_empty() { say(mut s, "There is no earlier agreement to this extension for this folder."); return }
+        say(mut s, "An earlier agreement cannot be used or looked for, so what changed is not known:")
+        show(mut s, "reason: ", agreement.quoted(before.why))
+        return
+    }
+    let all = agreement.changes(old, t)
+    if all.is_empty() { say(mut s, "Nothing has changed since you agreed."); return }
+    say(mut s, "${counted(all.len(), "change", "changes")} since you agreed:")
+    let is_described_anew = false
+    for change in all {
+        show(mut s, "", change.text())
+        if change.what is .File && change.name == extension.DESCRIPTION_FILE { is_described_anew = true }
+    }
+    if is_described_anew { say(mut s, "`${extension.DESCRIPTION_FILE}` holds the command line and the variables. What they were before is not known, so look at them as if they were new.") }
+}
+
+/// Shows the program and each part of its command line, and returns how many parts follow the program and how many of them name no file of the extension.
+priv fn show_command(mut s: Screen, c: agreement.Copy) -> (u64, u64) fails { extension.Failure } {
+    let .Source { run, .. } = c.extension.description.work else { fail extension.Failure { extension: c.extension.name.clone(), category: .Start, text: "the extension has no program" } }
+    let t = agreement.terms(c)
+    show(mut s, if t.real_program.is_empty() { "program, a file of the extension: " } else { "program: " }, agreement.quoted(run[0]))
+    if !t.real_program.is_empty() {
+        show(mut s, "found at: ", agreement.quoted(t.program))
+        show(mut s, "real path: ", agreement.quoted(t.real_program))
+    }
+    let files = Set.new<str>()
+    for f in t.files { if !f.is_folder { files.insert(as_part(f)) } }
+    let strange: u64 = 0
+    let i: u64 = 1
+    while i < run.len() {
+        // The limit for the command line counts characters, so there can be any number of empty parts.
+        let same: u64 = 1
+        while run[i].is_empty() && i + same < run.len() && run[i + same].is_empty() { same += 1 }
+        let is_file = names_file(files, run[i])
+        if !is_file { strange += same }
+        show(mut s, "${if is_file { "part with the name of a file of the extension" } else { "part that is NO FILE OF THE EXTENSION" }}${if same > 1 { ", $same times" } else { "" }}: ", agreement.quoted(run[i]))
+        i += same
+    }
+    (run.len() - 1, strange)
+}
+
+/// The path of a file as `quoted` writes a part of the command line that names it. A name that is not UTF-8 is like none.
+priv fn as_part(f: agreement.File) -> str { "\"${f.path.replace("\"", "\\\"")}\"" }
+
+/// Whether the part is the path of a file of the extension, also with `./` before it. Programs take a part that begins with `-` for an option, even when a file has that name.
+priv fn names_file(files: Set<str>, part: str) -> bool {
+    let path = part.clone()
+    while path.starts_with("./") { path = path[2..].clone() }
+    !part.starts_with("-") && files.contains(agreement.quoted(path))
+}
+
+priv fn counted(n: u64, one: str, more: str) -> str { "$n ${if n == 1 { one } else { more }}" }
+
+// Lines
+
+/// The lines so far, and the greatest length of one.
+priv struct Screen { width: u64, lines: Vec<str> }
+
+priv fn columns(width: u64) -> u64 { if width == 0 { USUAL_WIDTH } else if width < LEAST_WIDTH { LEAST_WIDTH } else { width } }
+
+/// Words of Bloodbinder, broken between words. Nothing by anybody else may be in `text`.
+priv fn say(mut s: Screen, text: str) {
+    let line = ""
+    for word in text.split(" ") {
+        if !line.is_empty() && line.len() + 1 + word.len() > s.width { s.lines.push(line.clone()); line = "" }
+        if !line.is_empty() { line.push(" ") }
+        line.push(word)
+    }
+    s.lines.push(line)
+}
+
+/// A name or a value behind our words for it, which come first so that no length can push them away. Nothing is left out.
+priv fn show(mut s: Screen, label: str, text: str) {
+    let line = "| "
+    let n: u64 = 2
+    for c in "$label$text".chars() {
+        if n == s.width { s.lines.push(line.clone()); line = "|+ "; n = 3 }
+        line.push_char(c)
+        n += 1
+    }
+    s.lines.push(line)
+}

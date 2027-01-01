@@ -383,6 +383,8 @@ test "a chain of many base templates" {
     assert t.render("t399", plain([])).html is .Some(out) && out == ""
 }
 
+/// With address checks the ten million steps take a while, and the usual limit of 30 seconds is too near on a slow machine.
+@timeout(ms: 60000)
 test "loops inside loops stop at the limit of steps" {
     let list = "[${std.text.join(["1" for _ in 0..300], ",")}]"
     let got = one("{% set l = $list %}{% for a in l %}{% for b in l %}\n{% for c in l %}{% for d in l %}{% endfor %}{% endfor %}{% endfor %}{% endfor %}")
@@ -461,6 +463,8 @@ test "a question about a long list is one step" {
     assert shown_page([("page.html", "{% set l = $list %}{% for a in l %}{% for b in l %}{% if v and v | length != 100000 or v == [] or \"x\" in m %}x{% endif %}{% endfor %}{% endfor %}.")], v) == "."
 }
 
+/// With address checks the ten million steps take a while, and the usual limit of 30 seconds is too near on a slow machine.
+@timeout(ms: 60000)
 test "too many steps are reported at the name of the large value" {
     let v = [Entry { name: "v", value: text(std.text.repeat("abcdefghij", 200_000)) }]
     let list = "[${std.text.join(["1" for _ in 0..100], ",")}]"
