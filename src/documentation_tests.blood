@@ -107,6 +107,13 @@ test "the documentation has every option of a build and every command, and no ot
     assert there == commands && commands.len() == 7
 }
 
+test "each category of extension errors has a row in the documentation" {
+    let page = ""
+    provide { std.sys.Host } { page = page_text("settings.md")? }
+    let section = page.split("## Extension errors\n")[1].split("\n## ")[0]
+    assert [line.split("`")[1].clone() for line in section.lines() if line.starts_with("| `")] == [c.name() for c in extension.CATEGORIES]
+}
+
 test "the documentation lists every language that comes with the program, with the names for a fence" {
     let (languages, highlighting, status) = ("", "", "")
     provide { std.sys.Host } { languages = page_text("languages.md")?; highlighting = page_text("highlighting.md")?; status = page_text("status.md")? }

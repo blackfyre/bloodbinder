@@ -48,6 +48,8 @@ A `base.html` of yours needs the block `main` as long as one of the first four i
 
 The name of a template is its path in the folder `templates`, for example `parts/card.html`. Only files whose name ends with `.html` are templates.
 
+To change just images, links, headings or quotes, add a [template for that element](elements.md) in `templates/markdown/`.
+
 ## The example site
 
 The examples on this page belong to a site with these files. Where nothing else is said, an example is the file `templates/page.html`, and the result is the page
@@ -143,7 +145,7 @@ A hyphen, as in `{%-` or `-%}`, removes the white space on that side.
 - **An unknown name is an error**, with file, line and the nearest known name. For a value that can be missing, write `default` or `is defined`.
   A name that can be right on no page, such as `page.titel`, is also found in a part that no page runs. A template that no page uses is not looked at.
 - **An empty value is an error** where it would be written, such as `page.date` of a page without a date. Ask first: `{% if page.date %}`.
-- **There is no arithmetic**, and there are no functions of your own.
+- For arithmetic or another operation that the language lacks, add a [filter in Lua](functions.md).
 
 In a loop, `loop` tells where it stands:
 
@@ -177,7 +179,8 @@ What pages have in common stands in one template. Others extend it and fill its 
 
 ## The data
 
-Every template has the names `site` and `page`. The template `code.html` also has `code`. "Can be empty" means that the entry is always
+Every template has the names `site` and `page`. The template `code.html` also has `code`.
+[Templates for Markdown elements](elements.md) also have `element`. "Can be empty" means that the entry is always
 there, but has no value on some pages.
 
 ### site
@@ -204,14 +207,14 @@ there, but has no value on some pages.
 | `page.title` | text |
 | `page.title_in_content` | whether the title is a heading in `page.content` already, so that you do not show it twice |
 | `page.description` | text, which can be an empty one |
-| `page.content` | the finished HTML of the text, with the code blocks. A template for code does not have this entry |
+| `page.content` | The finished HTML of the text. Templates for code blocks and Markdown elements do not have this entry |
 | `page.url` | the address for links, with the path of the base address: `/docs/guide/install/` |
 | `page.absolute_url` | the whole address: `https://example.org/docs/guide/install/`. Can be empty: it needs `base_url`, and the page `/404.html` has none |
 | `page.date` | date. Can be empty |
 | `page.updated` | date. Can be empty |
 | `page.weight` | whole number. Can be empty |
 | `page.params` | your own keys in the front matter |
-| `page.file` | the path in the source folder. Can be empty: a section or a home page may have no file |
+| `page.file` | The path in the source folder. A section or home page may have no file. Pages from a [content source](content-sources.md) have none |
 | `page.files` | the other files in the folder of the page |
 | `page.headings` | the headings, each with those below it |
 | `page.heading_count` | the number of all of them |
@@ -449,10 +452,14 @@ templates/page.html:2: error: this value is inside `<script>`, where escaping fo
 your libraries do not read, such as `data-title`, and read them from there.
 
 A template is trusted: what you write in it is not checked for scripts. The filter `raw` turns the protection off for one value.
+If a function makes HTML or SVG, [escape the input first](functions.md#a-picture-from-a-code-block), including text from a content source.
 
 ## Limits
 
 A build stops with file and line when a template never ends or takes too much: 50 templates inside each other through `include`, 300 levels of tags,
 blocks and templates together, 10,000,000 steps for a page, 100 MB for a page, and about 32 MB for a value that a template makes.
+
+All names together can hold about 256,000,000 bytes. Lists and maps can nest 100 levels deep.
+The [limits for functions](functions.md#limits) count calls and results across the text and template of a page.
 
 A message about a template names the first page on which it came up, and how many more pages have it.

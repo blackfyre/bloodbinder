@@ -1,10 +1,10 @@
 ---
 description: What works, what does not yet, and what was never tried.
-weight: 10
+weight: 13
 ---
 # What works and what does not yet
 
-This is the state of version 0.1.2, a security repair. It adds nothing else to version 0.1.1.
+Version 0.1.2 repairs a security fault in version 0.1.1. The [extensions](#extensions) below need a newer build.
 
 > [!WARNING]
 > Bloodbinder is written in [Blood](https://github.com/anomalyco/blood), a language in early pre-alpha. Blood promises no compatibility before its
@@ -20,6 +20,15 @@ This is the state of version 0.1.2, a security repair. It adds nothing else to v
   [templates](templates.md).
 - **Builds that keep the old site** when there is an error, and that touch only their own files: [the output folder](settings.md#the-output-folder).
 - **Messages** that name the file, the line where there is one, and what was expected: [messages](settings.md#messages).
+
+## Extensions
+
+**No release includes extensions yet.** To try them, [build Bloodbinder from the source](quick-start.md#from-the-source) on `main`.
+The interfaces are experimental and may change.
+
+- [Give pictures captions](elements.md) or change how links, headings and quotes look. Check any files you already have in `templates/markdown/`.
+- [Add a filter in Lua](functions.md) or draw a chart from a code block.
+- [Make pages with a program](content-sources.md). Read the program before you agree to run it. Bloodbinder does not limit what it can do.
 
 ## Changed since version 0.1.1
 
@@ -58,13 +67,13 @@ The phases are those of the [plan](https://github.com/blackfyre/bloodbinder/blob
 
 | Missing | Planned for |
 |---|---|
-| Functions of your own in Lua; content sources of your own as separate programs; templates for single Markdown elements; shortcodes; a template for tables | phase 2, Extensions |
+| Shortcodes and a template for tables | phase 2, Extensions |
 | Tags and categories; feeds; a sitemap; lists on several pages; related pages; data files; menus of your own | phase 3, Blog |
 | Smaller copies of pictures and other image processing; preview pictures for links; joining and shrinking style sheets | phase 4, Assets and images |
 | One site in several languages; titles of alerts, and names of months and days, in other languages than English | phase 5, Languages |
 | A preview in the browser that follows your changes | phase 6, Authoring |
 
-Search in the site, mathematics, diagrams made from text, and themes as packages have no phase yet. Checks and build steps of your own wait until a site needs them.
+Search in the site, mathematics, built-in diagrams from text and themes as packages have no phase yet. Checks and build steps of your own wait until a site needs them.
 
 ## Where it runs
 
