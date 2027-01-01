@@ -186,7 +186,7 @@ test "the tests for authors name what fails" {
     for (script, code, says) in [
         ("function shout(v) return string.upper(v) end", 0u8, "passed: $LOADS\npassed: $ANSWERS\n"), ("function shout(", 1, "failed: $LOADS\n"), ("local x = 1", 1, "failed: $LOADS\n"),
     ] {
-        provide { Memory } {
+        provide { InMemory } {
             put([("/s/a.md", "# A"), ("/s/bloodbinder.toml", "[extensions.shout]\n"), ("/s/extensions/shout/extension.toml", lua.clone()), ("/s/extensions/shout/f.lua", script.clone())])?
             let r = ran(["test-extension", "shout", "--source", "/s"])?
             expect_text("output", "${r.out}${r.errors}", says)
