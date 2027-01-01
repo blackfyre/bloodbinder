@@ -180,7 +180,7 @@ test "links and code inside an element are finished like those beside it" {
     let inner = pages.Element { shape: .Link { url: "", title: "", external: false }, id: "", classes: [], attributes: [], html_attributes: [], parts: [.Html { html: "<b>\u{0}L1\u{0}</b>" }], line: 1 }
     let quote = pages.Element { shape: .Quote { kind: "" }, parts: [.Element { element: inner.clone() }, block], ..inner.clone() }
     let content = pages.Content { parts: [.Html { html: "\u{0}L0\u{0}" }, .Element { element: quote }], headings: [] }
-    fill_links(mut content) { _, k => "link $k" }
+    fill_links(mut content) { _, k => .Address { url: "link $k" } }
     let messages: Vec<bloodbinder.Message> = []
     let library = highlight.Library.open(built_in.grammars(), [])
     colour(mut content, "a.md", mut library, mut messages)

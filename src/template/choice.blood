@@ -50,7 +50,7 @@ priv fn close_name(name: str, known: [str]) -> Option<str> {
     .None
 }
 
-/// Files in the folder for templates that seem to have a misspelt name: nothing uses them, and a built-in template that the site does not replace has nearly this name.
+/// Files for elements that do not exist, and files in the folder for templates that seem to have a misspelt name: nothing uses them, and a built-in template that the site does not replace has nearly this name.
 /// Templates of a site's own can have any name, so nothing is said when one is included whose name only shows when a page is written.
 priv fn misspelt_files(site: pages.Site, own: [str], used: [str], t: Templates) -> Vec<bloodbinder.Message> {
     let out: Vec<bloodbinder.Message> = []
@@ -65,6 +65,7 @@ priv fn misspelt_files(site: pages.Site, own: [str], used: [str], t: Templates) 
         if !part.starts_with(FOLDER) { continue }
         let name = part[FOLDER.len()..].clone()
         if contains_name(built_in, name) || contains_name(names, name) { continue }
+        if unknown_elements(part, names) is .Some(m) { out.push(move m); continue }
         let .Some(like) = close_name(name, built_in) else { continue }
         if contains_name(own, like) { continue }
         out.push(bloodbinder.Message { level: .Warning, file: part.clone(), line: 0, text: "nothing uses this file; expected the name `$like`, if it is there to replace that built-in template. Rename it, or remove it" })

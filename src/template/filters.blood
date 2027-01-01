@@ -77,7 +77,7 @@ priv fn filtered(name: str, v: Value, args: [Value], line: u64, mut warnings: Ve
         "length" => match v {
             .List(items) => .Whole(items.len().to_i64()),
             .Map(entries) => .Whole(entries.len().to_i64()),
-            .Text(t) | .Marked { text: t, form: .Json } | .Marked { text: t, form: .Address } => .Whole(std.text.char_count(t).to_i64()),
+            .Text(t) | .Marked { text: t, form: .Json } | .Marked { text: t, form: .Address } | .Marked { text: t, form: .Checked { .. } } => .Whole(std.text.char_count(t).to_i64()),
             _ => fail wrong_kind(name, v, "a list, a map or a text", line),
         },
         "first" | "last" => {

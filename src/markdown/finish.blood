@@ -91,6 +91,8 @@ priv fn finish(mut s: State) -> Draft {
     for k in 1..=n.order.len() { ids.push("fn:$k") }
     let parts: Vec<pages.Part> = []
     let html = std.bytes.Bytes.new()
+    // For each element that is open: its number, and the parts before it.
+    let around: Vec<(u64, Vec<pages.Part>)> = []
     let text = page.view_of()
     let at: u64 = 0
     while find_place(text, at) is .Some(place) {
@@ -109,9 +111,20 @@ priv fn finish(mut s: State) -> Draft {
                 html.push_str("<sup id=\"$id\"><a href=\"#fn:$number\" class=\"footnote\" role=\"doc-noteref\">$number</a></sup>")
             },
             'L' | 'S' => html.push_bytes(text[place.start..place.end]),
+            'B' => {
+                push_html(mut parts, mut html)
+                if s.pieces[place.number].slot is .Some(slot) && !s.slots[slot].id.is_empty() { ids.push(s.slots[slot].id.clone()) }
+                around.push((place.number, std.mem.take(mut parts)))
+            },
+            'E' | 'I' => {
+                push_html(mut parts, mut html)
+                // Each end has its beginning.
+                let (number, before) = around.pop() ?? (0, [])
+                let inner = std.mem.replace(mut parts, move before)
+                parts.push(.Element { element: finished_element(s, number, move inner) })
+            },
             _ => {
-                if !html.is_empty() { parts.push(.Html { html: string(html.view_of()) }) }
-                html.clear()
+                push_html(mut parts, mut html)
                 let block = finished_code(mut s, place.number)
                 if !block.id.is_empty() { ids.push(block.id.clone()) }
                 parts.push(.Code { block })
@@ -119,7 +132,7 @@ priv fn finish(mut s: State) -> Draft {
         }
     }
     html.push_bytes(text[at..])
-    if !html.is_empty() { parts.push(.Html { html: string(html.view_of()) }) }
+    push_html(mut parts, mut html)
     for i in 0..s.links.len() {
         for a in s.slots[s.links[i].image ?? continue].others {
             if a.name == "width" { s.links[i].width = .Some(a.value.clone()) }
@@ -128,6 +141,36 @@ priv fn finish(mut s: State) -> Draft {
     }
     let messages = std.mem.take(mut s.messages)
     Draft { content: pages.Content { parts, headings }, messages, links: std.mem.take(mut s.links), ids: ids_of(ids) }
+}
+
+/// What was written since the last part becomes one.
+priv fn push_html(mut parts: Vec<pages.Part>, mut html: std.bytes.Bytes) {
+    if html.is_empty() { return }
+    parts.push(.Html { html: string(html.view_of()) })
+    html.clear()
+}
+
+/// The title of an image has a place of its own, so it is not among `html_attributes`. Width and height are in both: a template that does not name them keeps the place of a picture
+/// free as well. `give` let only attributes through that may stand in a tag.
+priv fn finished_element(s: State, number: u64, move inner: Vec<pages.Part>) -> pages.Element {
+    let p = s.pieces[number]
+    let out = pages.Element { shape: p.shape.clone(), id: "", classes: [], attributes: [], html_attributes: [], parts: move inner, line: p.line }
+    let slot = s.slots[p.slot ?? return out]
+    out.id = slot.id.clone()
+    out.classes = slot.classes.clone()
+    let .Image { url, text, alone, .. } = p.shape else {
+        out.attributes = slot.others.clone()
+        out.html_attributes = slot.others.clone()
+        return out
+    }
+    let (title, width, height) = ("", "", "")
+    for a in slot.others {
+        match a.name { "title" => title = a.value.clone(), "width" => width = a.value.clone(), "height" => height = a.value.clone(), _ => {} }
+        if a.name != "title" { out.html_attributes.push(a.clone()) }
+        if a.name != "title" || !p.has_title { out.attributes.push(a.clone()) }
+    }
+    out.shape = .Image { url: url.clone(), text: text.clone(), title, width, height, alone }
+    out
 }
 
 priv fn finished_code(mut s: State, number: u64) -> pages.CodeBlock {

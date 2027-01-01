@@ -97,16 +97,55 @@ priv fn code_data(b: pages.CodeBlock) -> Value {
         if is_marked { next += 1 }
         lines.push(.Map([entry("tokens", .List([.Map([entry("class", text(t.class)), entry("text", text(t.text))]) for t in b.lines[i]])), entry("marked", .Flag(is_marked))]))
     }
-    // A tag has no place for the name of an attribute as a value. The Markdown part lets only harmless names and values through.
-    let attributes = ""
-    for a in b.html_attributes { attributes.push(" ${a.name}=\"${escaped(a.value)}\"") }
     .Map([
         entry("language", text(b.language)),
         entry("id", text(b.id)),
         entry("classes", .List([text(c) for c in b.classes])),
-        entry("attributes", .Map([entry(a.name, text(a.value)) for a in b.attributes])),
-        entry("html_attributes", .Marked { text: attributes, form: .Raw }),
+        entry("attributes", attributes_as(b.attributes)),
+        entry("html_attributes", tag_attributes(b.html_attributes)),
         entry("source", text(b.source)),
         entry("lines", .List(lines)),
     ])
+}
+
+priv fn attributes_as(list: [pages.Attribute]) -> Value { .Map([entry(a.name, text(a.value)) for a in list]) }
+
+/// Attributes as they stand in a tag. A tag has no place for the name of an attribute as a value. The Markdown part lets only harmless names and values through.
+priv fn tag_attributes(list: [pages.Attribute]) -> Value {
+    let out = ""
+    for a in list { out.push(" ${a.name}=\"${escaped(a.value)}\"") }
+    .Marked { text: out, form: .Raw }
+}
+
+/// An image, a link, a heading or a quote. `content` is what stands inside it, as finished HTML.
+priv fn element_data(e: pages.Element, content: str) -> Value {
+    let out: Vec<Entry> = [
+        entry("id", text(e.id)),
+        entry("classes", .List([text(c) for c in e.classes])),
+        entry("attributes", attributes_as(e.attributes)),
+        entry("html_attributes", tag_attributes(e.html_attributes)),
+    ]
+    match e.shape {
+        .Image { url, text: words, title, width, height, alone } => {
+            out.push(entry("url", .Marked { text: url.clone(), form: .Checked { image: true } }))
+            out.push(entry("text", text(words)))
+            out.push(entry("title", text(title)))
+            out.push(entry("width", text(width)))
+            out.push(entry("height", text(height)))
+            out.push(entry("alone", .Flag(alone)))
+            return .Map(out)
+        },
+        .Link { url, title, external } => {
+            out.push(entry("url", .Marked { text: url.clone(), form: .Checked { image: false } }))
+            out.push(entry("title", text(title)))
+            out.push(entry("external", .Flag(external)))
+        },
+        .Heading { level, text: words } => {
+            out.push(entry("level", .Whole(level.to_i64())))
+            out.push(entry("text", text(words)))
+        },
+        .Quote { kind } => out.push(entry("kind", text(kind))),
+    }
+    out.push(entry("content", .Marked { text: content.clone(), form: .Html }))
+    .Map(out)
 }
