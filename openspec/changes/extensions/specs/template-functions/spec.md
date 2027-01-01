@@ -75,7 +75,7 @@ A function SHALL give the same result for the same arguments on the same page in
 - **THEN** the blocks show 1 and 2, and the template of the page shows 1
 
 ### Requirement: Functions always end
-A call of a function, and the loading of its file, SHALL be ended by a limit of steps, of memory and of depth, which the script cannot catch. Each call SHALL also count towards the steps of the page, and the calls for the text of a page SHALL count together with those of its template. So SHALL, on a page that called a function, all its other steps and each search for a name in a map. The value before the sign `|` and all arguments of one call together SHALL be no larger than one value of a template may be, and all results for one page together SHALL have a limit of their size. Reaching a limit SHALL fail the build with the category `limit`, the extension, the function, and the file and line of the template. Reaching a limit of the page itself, for its steps or the size of values and results, SHALL fail the build with the file and line of the template and the limit.
+A call of a function, and the loading of its file, SHALL be ended by a limit of steps, of memory and of depth, which the script cannot catch. Reaching a limit SHALL fail the build with the category `limit`, the extension, the function, and the file and line of the template.
 
 #### Scenario: Endless loop
 - **WHEN** a function has `while true do pcall(f) end`
@@ -84,6 +84,9 @@ A call of a function, and the loading of its file, SHALL be ended by a limit of 
 #### Scenario: Memory
 - **WHEN** a function doubles a text without end, or asks for a text of 1 GB
 - **THEN** the build fails with the category `limit`, and the memory of the program stayed below a limit that the documentation names
+
+### Requirement: Functions share the limits of a page
+Each call SHALL count towards the steps of the page, and so SHALL each search for a name in a map on a page that called a function. The steps and the size of all results SHALL count together for the text of a page and its template. The value and the arguments of one call SHALL together be no larger than one value of a template. Reaching a limit SHALL fail the build with the file and line of the template.
 
 #### Scenario: Many calls in many parts of a page
 - **WHEN** a page has three code blocks, and the template for code calls a function 4,000 times for each
