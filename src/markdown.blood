@@ -14,7 +14,7 @@ pub struct Rendered { pub content: pages.Content, pub messages: Vec<bloodbinder.
 
 /// Renders the text of a page by itself: its links stay as they are written, and its code has no colours. `file` and `first_line`, the line of the file at which `body` starts, are for messages.
 pub fn render(body: str, file: str, first_line: u64, options: Options) -> Rendered {
-    let d = draft(body, file, first_line, options)
+    let d = draft(body, file, first_line, options, "")
     let links = std.mem.take(mut d.links)
     fill_links(mut d.content) { kind, k => if kind == 'S' { .Sizes { width: "", height: "" } } else { .Address { url: encoded_address(links[k].address) } } }
     bloodbinder.sort_messages(mut d.messages)
@@ -22,9 +22,11 @@ pub fn render(body: str, file: str, first_line: u64, options: Options) -> Render
     Rendered { content, messages }
 }
 
-priv fn draft(body: str, file: str, first_line: u64, options: Options) -> Draft {
+/// `source` is the content source that gave the page, or empty.
+priv fn draft(body: str, file: str, first_line: u64, options: Options, source: str) -> Draft {
     let p = prepare(body)
     let s = state(p, file, first_line, options)
+    s.source = source.clone()
     md.parse_events(p.text, .Gfm) { batch, mut inlines => write_blocks(mut s, batch, mut inlines) }
     finish(mut s)
 }
@@ -36,23 +38,45 @@ pub struct Texts { pub contents: Vec<pages.Content>, pub messages: Vec<bloodbind
 /// `library` gives code its colours. It is made once for the whole site, see `colours`, and loads the grammars that the code needs.
 pub fn render_site(site: pages.Site, move library: highlight.Library) -> Texts {
     let options = Options { raw_html: site.settings.raw_html, own: template.elements_of(site.parts) }
-    let drafts = [draft(p.body, p.file, p.body_line, options) for p in site.pages]
+    let drafts = [draft(p.body, p.file, p.body_line, Options { raw_html: may_have_html(site, p), ..options }, p.extension) for p in site.pages]
     let (index, left_out) = (index_of(site), index_of_left_out(site))
     let contents: Vec<pages.Content> = []
     let messages: Vec<bloodbinder.Message> = []
     let broken = Set.new<str>()
+    let told = sources.Told.new()
     for i in 0..drafts.len() {
-        for m in drafts[i].messages { messages.push(m.clone()) }
+        let page = site.pages[i]
+        let is_given = !page.extension.is_empty()
+        // Those about this page: of its text, of its links and of its code.
+        let own = drafts[i].messages.clone()
+        let links: Vec<bloodbinder.Message> = []
         let content = drafts[i].content.clone()
         fill_links(mut content) { kind, k =>
             let link = drafts[i].links[k]
-            if kind == 'S' { sizes_of(index, folder_of(site.pages[i].file), link, mut broken, mut messages) } else { .Address { url: url_of(site, index, left_out, drafts, i, link, mut messages) } }
+            // All of these are errors, and the first are enough to stop the build.
+            if is_given && links.len() > sources.MAX_OF_PAGE { links.truncate(sources.MAX_OF_PAGE) }
+            if kind == 'S' { sizes_of(index, folder_of(page.file), link, mut broken, mut messages) } else { .Address { url: url_of(site, index, left_out, drafts, i, link, mut links) } }
         }
-        colour(mut content, site.pages[i].file, mut library, mut messages)
+        let code: Vec<bloodbinder.Message> = []
+        colour(mut content, page.file, mut library, mut code)
         contents.push(move content)
+        for list in [links, code] {
+            for k in 0..list.len() {
+                if is_given && k > sources.MAX_OF_PAGE { break }
+                own.push(if is_given && k == sources.MAX_OF_PAGE { bloodbinder.Message { line: 0, text: MORE, ..list[k].clone() } } else { list[k].clone() })
+            }
+        }
+        for m in own { if is_given { told.add(mut messages, page.extension, m) } else { messages.push(m.clone()) } }
     }
     bloodbinder.sort_messages(mut messages)
     Texts { contents, messages }
+}
+
+/// The text of a content source is not trusted more than a page: what the site allows its own pages does not count for it, only what the table of the extension says.
+priv fn may_have_html(site: pages.Site, p: pages.Page) -> bool {
+    if p.extension.is_empty() { return site.settings.raw_html }
+    for e in site.extensions { if e.name == p.extension { return e.table.raw_html } }
+    false
 }
 
 /// The text of the first level-one heading that is not in a quote or a list, without its markup, attributes and footnotes.

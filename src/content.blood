@@ -8,8 +8,28 @@ pub struct Options { pub drafts: bool = false, pub output: str = "", pub base_ur
     pub runs_extensions: bool = false,
 }
 
-/// `site` is there unless a message is an error.
-pub struct Reading { pub site: Option<pages.Site>, pub messages: Vec<bloodbinder.Message> }
+/// `site` is there unless a message is an error. `base` is there when the site also has content sources: then the site is not complete, and `with_pages` makes the whole one.
+pub struct Reading { pub site: Option<pages.Site>, pub messages: Vec<bloodbinder.Message>, pub base: Option<Base> = .None }
+
+/// What `with_pages` needs of the first reading, so that it does not read the folder again: a file that a program wrote meanwhile is no page.
+pub struct Base {
+    priv source: Source,
+    priv root: Folder,
+    priv settings: pages.Settings,
+    priv parts: Vec<str>,
+    priv extensions: Vec<extension.Extension>,
+    priv fronts: Map<str, Front>,
+    priv address_lines: Map<str, u64>,
+    priv drafts: bool,
+    priv other_folder: str,
+    priv stamps: Map<str, Stamp>,
+}
+
+/// The absolute path of the source folder, without links.
+pub fn Base.folder(b: Base) -> view str { b.source.real }
+
+/// What shows that a file was changed.
+@derive(Eq) priv struct Stamp { priv real: str, priv len: u64, priv modified: std.time.Timestamp, priv changed: std.time.Timestamp, priv inode: u64, priv dev: u64 }
 
 /// A page and what lies below it, before pages get their positions in the list.
 priv struct Node { priv page: pages.Page, priv nodes: Vec<Node> }
@@ -26,6 +46,12 @@ priv struct Work {
     /// The line of the `slug` or `url` that gives a file its address.
     priv address_lines: Map<str, u64>,
     priv messages: Vec<bloodbinder.Message>,
+    /// The front matter that was read already, by path. It is only kept when a second reading follows.
+    priv fronts: Map<str, Front> = Map.new<str, Front>(),
+    priv keeps_fronts: bool = false,
+    /// The content source that gave the page of a path, or the only pages of a folder, whose path ends with a slash.
+    priv givers: Map<str, str> = Map.new<str, str>(),
+    priv base: Option<Base> = .None,
 }
 
 /// Where a page stands: the address of what holds it, and the draft that this belongs to when it is left out, or "".
@@ -36,7 +62,109 @@ pub fn read(folder: str, options: Options) -> Reading needs { std.sys.Fs } {
     let site = read_site(folder, options, mut work)
     let messages = std.mem.take(mut work.messages)
     bloodbinder.sort_messages(mut messages)
+    if bloodbinder.has_errors(messages) { return Reading { site: .None, messages } }
+    Reading { site: move site, messages, base: std.mem.take(mut work.base) }
+}
+
+/// The whole site: that of the first reading with the pages of its content sources, as if each were a file in the folder of its source. The messages are only those that are new.
+pub fn with_pages(b: Base, given: [Given]) -> Reading needs { std.sys.Fs } {
+    let work = Work { fronts: b.fronts.clone(), drafts: b.drafts, base_path: base_path_of(b.settings.base_url), files: [], left_out: 0, hidden: [], other_folder: "", address_lines: b.address_lines.clone(), messages: [] }
+    let paths: Vec<str> = []
+    let (told, notes): (sources.Told, Vec<bloodbinder.Message>) = (sources.Told.new(), [])
+    for g in given {
+        for m in g.notes { told.add_worded(mut notes, g.extension, m) }
+        if work.fronts.contains(g.path) {
+            let other = if work.givers.lookup(g.path) is .Some(name) { "the extension $name" } else { "a file of the site" }
+            told.add(mut notes, g.extension, error(g.path, 0, "$other has a page at the same path; expected another path, or another `folder` for the extension"))
+            continue
+        }
+        work.fronts.insert(g.path.clone(), g.front.clone())
+        work.givers.insert(g.path.clone(), g.extension.clone())
+        paths.push(g.path.clone())
+    }
+    paths.sort()
+    let root = b.root.clone()
+    add_files(mut root, paths, mut work.givers)
+    let site: Option<pages.Site> = .None
+    if count_markdown(root) == 0 { work.messages.push(no_content(b.source, b.other_folder, ", and no extension gave a page")) } else { site = assembled(b.source, root, b.settings, b.parts, b.extensions, mut work) }
+    let messages = move notes
+    for m in work.messages { if work.givers.lookup(m.file) is .Some(name) { told.add(mut messages, name, m) } else { messages.push(m.clone()) } }
+    bloodbinder.sort_messages(mut messages)
     Reading { site: if bloodbinder.has_errors(messages) { .None } else { move site }, messages }
+}
+
+/// Puts files into the tree. `paths` are in order and all below `folder`, so those of one inner folder stand together.
+priv fn add_files(mut folder: Folder, paths: [str], mut givers: Map<str, str>) {
+    // Without them, this folder would have no page at all.
+    if count_markdown(folder) == 0 && !folder.path.is_empty() && givers.lookup(paths[0]) is .Some(name) { givers.insert("${folder.path}/", name.clone()) }
+    let start = if folder.path.is_empty() { 0 } else { folder.path.len() + 1 }
+    let places = Map.new<str, u64>()
+    for i in 0..folder.folders.len() { places.insert(folder.folders[i].name.clone(), i) }
+    let i: u64 = 0
+    while i < paths.len() {
+        let slash = paths[i].find_from("/", start) ?? paths[i].len()
+        if slash == paths[i].len() { folder.markdown.push(paths[i].clone()); i += 1; continue }
+        let (path, name) = (paths[i][0..slash].clone(), paths[i][start..slash].clone())
+        let (from, inside) = (i, "$path/")
+        while i < paths.len() && paths[i].starts_with(inside) { i += 1 }
+        let at = places.lookup(name) ?? folder.folders.len()
+        if at == folder.folders.len() { folder.folders.push(Folder { path, name, folders: [], markdown: [], others: [] }) }
+        add_files(mut folder.folders[at], paths[from..i], mut givers)
+    }
+    folder.markdown.sort()
+    folder.folders.sort_by { (a: Folder, b: Folder) -> Ordering => a.name.cmp(b.name) }
+}
+
+/// A file that is published, or would be, and is not as it was at the first reading.
+pub struct Change { pub path: str, pub what: Changed }
+
+@derive(Copy, Eq, Show) pub enum Changed { New, Other, Gone }
+
+/// Looks again at the files that a build publishes, and gives those that appeared, changed or went away since the first reading, in the order of their paths.
+pub fn changes(b: Base) -> Vec<Change> needs { std.sys.Fs } {
+    let out: Vec<Change> = []
+    // The first reading had no error, so each message is about something new.
+    let messages: Vec<bloodbinder.Message> = []
+    let open: Vec<str> = []
+    let links = Links { }
+    let root = walk(b.source, "", b.root.name, b.source.real, mut open, mut links, mut messages)
+    root.folders = [f.clone() for f in root.folders if !holds_parts(f.path)]
+    let is_whole = !is_over(links)
+    if !is_whole { messages.push(error(links.first, 0, "")) }
+    let now = stamps_of(b.source, root)
+    let paths = [path.clone() for path in now.keys_view()]
+    for m in messages { if !now.contains(m.file) { paths.push(m.file.clone()) } }
+    if is_whole { for path in b.stamps.keys_view() { if !now.contains(path) && messages.find_index({ m => m.file == path }) is .None { paths.push(path.clone()) } } }
+    paths.sort()
+    for i in 0..paths.len() {
+        if i > 0 && paths[i] == paths[i - 1] { continue }
+        let path = paths[i]
+        let (before, after) = (b.stamps.lookup(path), now.lookup(path))
+        let what = if before is .Some(x) { if after is .Some(y) { if x == y { continue }; Changed.Other } else if messages.find_index({ m => m.file == path }) is .Some(_) { Changed.Other } else { Changed.Gone } } else { Changed.New }
+        out.push(Change { path: path.clone(), what })
+    }
+    out
+}
+
+/// The state of all files in the tree, by path.
+priv fn stamps_of(source: Source, root: Folder) -> Map<str, Stamp> needs { std.sys.Fs } {
+    let out = Map.new<str, Stamp>()
+    let (markdown, others): (Vec<str>, Vec<str>) = ([], [])
+    push_all(root, mut markdown, mut others)
+    for path in others { markdown.push(path.clone()) }
+    for path in markdown {
+        let real = std.sys.Fs.resolve(on_disk(source, path)) ?? ""
+        let stamp = try {
+            let s = std.sys.Fs.stat(real)?
+            Stamp { real: real.clone(), len: s.len, modified: s.modified, changed: s.changed, inode: s.inode, dev: s.dev }
+        } catch { std.sys.IoError { .. } => Stamp { real, len: 0, modified: std.time.Timestamp { ns: 0 }, changed: std.time.Timestamp { ns: 0 }, inode: 0, dev: 0 } }
+        out.insert(path.clone(), stamp)
+    }
+    out
+}
+
+priv fn no_content(source: Source, other_folder: str, more: str) -> bloodbinder.Message {
+    error("", 0, "found no content in ${bloodbinder.shown(source.real)}$more; expected at least one Markdown file, with a name that ends with .md${if other_folder.is_empty() { "" } else { ". To read another folder, use `$other_folder`" }}")
 }
 
 /// The text of a file that `read` found, such as a grammar or the theme. `path` is relative to the source folder.
@@ -128,28 +256,42 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
     }
     parts.sort()
     root.folders = move kept
-    if count_markdown(root) == 0 {
-        if !bloodbinder.has_errors(work.messages) {
-            work.messages.push(error("", 0, "found no content in ${bloodbinder.shown(source.real)}; expected at least one Markdown file, with a name that ends with .md${if options.other_folder.is_empty() { "" } else { ". To read another folder, use `${options.other_folder}`" }}"))
-        }
+    let has_sources = extensions.find_index({ e => e.description.kind() is .ContentSource }) is .Some(_)
+    if count_markdown(root) == 0 && !has_sources {
+        if !bloodbinder.has_errors(work.messages) { work.messages.push(no_content(source, options.other_folder, "")) }
         return .None
     }
+    if !has_sources { return assembled(source, root, c.settings, parts, extensions, mut work) }
+    // Before the files are read, so that no change after this is missed.
+    let stamps = stamps_of(source, root)
+    work.keeps_fronts = true
+    let site = assembled(source, root, c.settings, parts, extensions, mut work)
+    work.base = .Some(Base {
+        source, root, settings: c.settings.clone(), parts, extensions, fronts: std.mem.take(mut work.fronts), address_lines: work.address_lines.clone(), drafts: options.drafts,
+        other_folder: options.other_folder.clone(), stamps,
+    })
+    site
+}
 
-    let node = home(source, root, c.settings.title, mut work) ?? return .None
+/// The site from its tree of files.
+priv fn assembled(source: Source, root: Folder, settings: pages.Settings, parts: [str], extensions: [extension.Extension], mut work: Work) -> Option<pages.Site> needs { std.sys.Fs } {
+    let node = home(source, root, settings.title, mut work) ?? return .None
     let list: Vec<pages.Page> = []
     place_nodes(move node, .None, mut list)
+    // Once for each page: a title can be long, and sorting compares it with many others.
+    let keys = [order_key(p.title) for p in list]
     for i in 0..list.len() {
         let (inner, sections) = (std.mem.take(mut list[i].pages), std.mem.take(mut list[i].sections))
-        sort_positions(mut inner, list)
-        sort_positions(mut sections, list)
+        sort_positions(mut inner, list, keys)
+        sort_positions(mut sections, list, keys)
         list[i].pages = move inner
         list[i].sections = move sections
     }
-    check_collisions(list, work.files, work.address_lines, mut work.messages)
+    check_collisions(list, mut work)
     for i in 0..list.len() { measure(source, mut list[i].files) }
     measure(source, mut work.files)
     .Some(pages.Site {
-        settings: c.settings.clone(), base_path: work.base_path.clone(), pages: move list, files: std.mem.take(mut work.files), parts, extensions, drafts_left_out: work.left_out,
+        settings: settings.clone(), base_path: work.base_path.clone(), pages: move list, files: std.mem.take(mut work.files), parts: parts.to_vec(), extensions: extensions.to_vec(), drafts_left_out: work.left_out,
         left_out: std.mem.take(mut work.hidden),
     })
 }
@@ -258,7 +400,9 @@ priv fn fill(source: Source, folder: Folder, place: Place, mut node: Node, mut w
     }
     for path in folder.others { add_file(path, "/$path", place.draft, mut work) }
     for inner in folder.folders {
-        if folder_node(source, inner, place, mut work) is .Some(found) { node.nodes.push(found.clone()) }
+        let found = folder_node(source, inner, place, mut work)
+        // A copy in each folder would be one of everything below it.
+        match move found { .Some(inner_node) => node.nodes.push(move inner_node), .None => {} }
     }
 }
 
@@ -281,7 +425,7 @@ priv fn folder_node(source: Source, folder: Folder, place: Place, mut work: Work
         if std.text.ascii_lower_str(stem(path)) != (if is_section { "_index" } else { "index" }) { continue }
         if own is .Some(first) {
             // A second `index.md` is one of the Markdown files that are reported below.
-            if is_section { work.messages.push(error(path, 0, "${bloodbinder.shown(first)} and this file are both the page of this folder; expected one of them")) }
+            if is_section { work.messages.push(error(path, 0, "${name_of(first, work)} and this file are both the page of this folder; expected one of them")) }
         } else { own = .Some(path.clone()) }
     }
     let front = Front { }
@@ -317,7 +461,7 @@ priv fn folder_node(source: Source, folder: Folder, place: Place, mut work: Work
         if path == node.page.file { continue }
         let hint = if work.other_folder.is_empty() { "" } else { ". The source folder is ${bloodbinder.shown(source.real)}; if you mean ${bloodbinder.shown(folder.path)}, use `${work.other_folder}`" }
         work.other_folder = ""
-        work.messages.push(error(path, 0, "${bloodbinder.shown(node.page.file)} makes this folder one page, which holds no other Markdown file; expected `_index.md` in its place, which makes a folder with several pages$hint"))
+        work.messages.push(error(path, 0, "${name_of(node.page.file, work)} makes this folder one page, which holds no other Markdown file; expected `_index.md` in its place, which makes a folder with several pages$hint"))
     }
     if hidden {
         work.left_out += 1
@@ -333,11 +477,18 @@ priv fn has_index(folder: Folder) -> bool {
     false
 }
 
+/// A page in a message about another one: a page of a content source is no file that somebody could look for.
+priv fn name_of(file: str, work: Work) -> str {
+    if work.givers.lookup(file) is .Some(name) { "${bloodbinder.shown(file)} of the extension $name" } else { bloodbinder.shown(file) }
+}
+
 priv fn front_of(source: Source, path: str, mut work: Work) -> Front needs { std.sys.Fs } {
+    if work.fronts.lookup(path) is .Some(known) { return known.clone() }
     let text = read_text(source, path) catch { Fault { line, text } => { work.messages.push(error(path, line, text)); return Front { } } }
     let front = read_front(path, text, mut work.messages)
     let line = std.num.max(front.slug_line, front.url_line)
     if line > 0 { work.address_lines.insert(path.clone(), line) }
+    if work.keeps_fronts { work.fronts.insert(path.clone(), front.clone()) }
     front
 }
 
@@ -393,7 +544,7 @@ priv fn page_of(kind: pages.Kind, file: Option<str>, folder: str, address: str, 
     }
     if title.is_empty() { title = name.clone() }
     pages.Page {
-        kind, has_file: file is .Some(_), file: if file is .Some(path) { path.clone() } else { "$folder/" }, address: address.clone(), url: "$base_path${encoded(address)}",
+        kind, has_file: file is .Some(_) && front.extension.is_empty(), extension: front.extension.clone(), file: if file is .Some(path) { path.clone() } else { "$folder/" }, address: address.clone(), url: "$base_path${encoded(address)}",
         title, title_in_body: in_body, description: front.description.clone(), date: front.date, updated: front.updated, weight: front.weight,
         template: front.template.clone(), template_line: front.template_line, params: front.params.clone(), body: front.body.clone(), body_line: front.body_line,
         files: [], parent: .None, pages: [], sections: [],
@@ -427,11 +578,11 @@ priv fn place_nodes(move node: Node, parent: Option<u64>, mut list: Vec<pages.Pa
 }
 
 /// By weight when it is set, then by date with the newest first, then by title. The address decides between equals.
-priv fn sort_positions(mut positions: Vec<u64>, list: [pages.Page]) {
-    positions.sort_by { (a: u64, b: u64) -> Ordering => compare(list[a], list[b]) }
+priv fn sort_positions(mut positions: Vec<u64>, list: [pages.Page], keys: [str]) {
+    positions.sort_by { (a: u64, b: u64) -> Ordering => compare(list[a], list[b], keys[a], keys[b]) }
 }
 
-priv fn compare(a: pages.Page, b: pages.Page) -> Ordering {
+priv fn compare(a: pages.Page, b: pages.Page, a_key: str, b_key: str) -> Ordering {
     let by_weight: Ordering = match (a.weight, b.weight) {
         (.Some(x), .Some(y)) => x.cmp(y), (.Some(_), .None) => .Less, (.None, .Some(_)) => .Greater, (.None, .None) => .Equal,
     }
@@ -440,19 +591,19 @@ priv fn compare(a: pages.Page, b: pages.Page) -> Ordering {
         (.Some(x), .Some(y)) => y.seconds.cmp(x.seconds), (.Some(_), .None) => .Less, (.None, .Some(_)) => .Greater, (.None, .None) => .Equal,
     }
     if !(by_date is .Equal) { return by_date }
-    let by_title = order_key(a.title).cmp(order_key(b.title))
+    let by_title = a_key.cmp(b_key)
     if !(by_title is .Equal) { return by_title }
     a.address.cmp(b.address)
 }
 
 /// No two sources may lead to the same output file, and no output file may stand where another one needs a folder.
-priv fn check_collisions(list: [pages.Page], files: [pages.File], lines: Map<str, u64>, mut messages: Vec<bloodbinder.Message>) {
+priv fn check_collisions(list: [pages.Page], mut work: Work) {
     let all: Vec<(str, str)> = []
     for p in list {
         all.push((p.file.clone(), p.address.clone()))
         for f in p.files { all.push((f.file.clone(), f.address.clone())) }
     }
-    for f in files { all.push((f.file.clone(), f.address.clone())) }
+    for f in work.files { all.push((f.file.clone(), f.address.clone())) }
     all.sort_by { (a: (str, str), b: (str, str)) -> Ordering => a.0.cmp(b.0) }
     let taken: Map<str, u64> = Map.new<str, u64>()
     for i in 0..all.len() {
@@ -460,8 +611,8 @@ priv fn check_collisions(list: [pages.Page], files: [pages.File], lines: Map<str
         if taken.lookup(path) is .Some(first) {
             let hint = if bloodbinder.composed(std.text.lower(all[first].0)) == bloodbinder.composed(std.text.lower(all[i].0)) { ". The names differ only in capitals or in how accents are stored" }
                 else if all[i].0.ends_with("/") || all[first].0.ends_with("/") { ". Move the text of the page into `_index.md` in the folder" } else { "" }
-            let (one, other) = (with_line(all[first].0, lines), with_line(all[i].0, lines))
-            messages.push(error(all[i].0, lines.lookup(all[i].0) ?? 0, "$one and $other have the same address ${bloodbinder.shown(all[i].1)}; expected one address for each$hint"))
+            let (one, other) = (with_line(all[first].0, work), with_line(all[i].0, work))
+            push_collision(all[i].0, all[first].0, "$one and $other have the same address ${bloodbinder.shown(all[i].1)}; expected one address for each$hint", mut work)
         } else { taken.insert(path, i) }
     }
     for i in 0..all.len() {
@@ -469,12 +620,18 @@ priv fn check_collisions(list: [pages.Page], files: [pages.File], lines: Map<str
         for at in 0..path.len() {
             if path.byte(at) != '/' { continue }
             if taken.lookup(path[0..at].clone()) is .Some(other) {
-                messages.push(error(all[other].0, lines.lookup(all[other].0) ?? 0, "${bloodbinder.shown(all[other].0)} is published as a file at /${bloodbinder.shown(path[0..at].clone())}, where ${with_line(all[i].0, lines)} needs a folder of that name; expected different names"))
+                push_collision(all[other].0, all[i].0, "${name_of(all[other].0, work)} is published as a file at /${bloodbinder.shown(path[0..at].clone())}, where ${with_line(all[i].0, work)} needs a folder of that name; expected different names", mut work)
             }
         }
     }
 }
 
-priv fn with_line(file: str, lines: Map<str, u64>) -> str {
-    if lines.lookup(file) is .Some(line) { "${bloodbinder.shown(file)}:$line" } else { bloodbinder.shown(file) }
+/// The message is about `file`, unless only the other one is a page of a content source: the site was without an error before that page came.
+priv fn push_collision(file: str, other: str, text: str, mut work: Work) {
+    let at = if work.givers.contains(other) && !work.givers.contains(file) { other } else { file }
+    work.messages.push(error(at, work.address_lines.lookup(at) ?? 0, text))
+}
+
+priv fn with_line(file: str, work: Work) -> str {
+    if work.address_lines.lookup(file) is .Some(line) { "${bloodbinder.shown(file)}:$line" } else { name_of(file, work) }
 }

@@ -56,7 +56,7 @@ priv fn is_one_of(name: str, names: [str]) -> bool {
 }
 
 /// The known name that is most like `name`, and how many letters differ.
-priv fn nearest(name: str, known: [str]) -> (str, u64) {
+pub fn nearest(name: str, known: [str]) -> (str, u64) {
     let best = known[0].clone()
     let distance = std.u64.MAX
     for k in known {

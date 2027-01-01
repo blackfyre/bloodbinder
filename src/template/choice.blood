@@ -31,7 +31,8 @@ pub fn choose(page: pages.Page, own: [str]) -> Choice {
     let known = [k.clone() for k in own]
     for s in built_in_templates() { known.push(s.name.clone()) }
     let text = if !name.ends_with(".html") { without_ending(name, known) } else { "`template` is ${std.text.fmt_quoted(name)}, but there is no file ${bloodbinder.shown("$FOLDER$name")} and no built-in template of this name${nearest_hint(name, known)}" }
-    Choice { name, places, error: .Some(error(page.file, page.template_line, text)) }
+    let wrong = error(page.file, page.template_line, text)
+    Choice { name, places, error: .Some(if page.extension.is_empty() { wrong } else { sources.of_page(page.extension, wrong) }) }
 }
 
 /// What is wrong with a name such as `wide` or `wide.htm`.

@@ -871,3 +871,72 @@ test "a picture behind a link has the size of its target, and by its own name" {
         assert site.files.len() == 2 && site.files[0].size == .Unknown && site.files[1].size == pages.Size.Pixels { width: 600, height: 300 }
     }
 }
+
+/// The messages of a site with these files and sources: the name, the folder, and the path and slug of each page.
+priv fn with_sources(files: [(str, str)], given: [(str, str, str, str)]) -> str fails { std.sys.IoError, Refused } {
+    let out = ""
+    provide { std.sys.MemFs } {
+        let settings = "[extensions]\n"
+        for (name, folder, _, _) in given {
+            if !settings.contains("[extensions.$name]") { settings.push("[extensions.$name]\nrun = true\nfolder = '$folder'\n") }
+            put("/s/extensions/$name/extension.toml", "interface = 1\nkind = 'content-source'\nrun = ['x']\n")?
+        }
+        put("/s/bloodbinder.toml", settings)?
+        let r = site_of(files, Options { runs_extensions: true })?
+        let .Some(base) = r.base else { return lines(r.messages) }
+        let all: Vec<Given> = []
+        for (name, folder, path, slug) in given {
+            let fields: Vec<pages.Entry> = [pages.Entry { name: "path", value: .Text(path.clone()) }]
+            if !slug.is_empty() { fields.push(pages.Entry { name: "slug", value: .Text(slug.clone()) }) }
+            all.push(given_page(name, folder, fields)?)
+        }
+        out = lines(with_pages(base, all).messages)
+    }
+    out
+}
+
+priv fn given_page(name: str, folder: str, fields: [pages.Entry]) -> Given fails { Refused } { given(name, folder, fields)? }
+
+test "two sources of one address" {
+    let home = ("index.md", "# H")
+    let cases: Vec<(Vec<(str, str)>, Vec<(str, str, str, str)>, str)> = [
+        ([home.clone(), ("books/dune.md", "")], [("books", "books", "dune.md", "")], "error: extension books: answer: page books/dune.md: a file of the site has a page at the same path; expected another path, or another `folder` for the extension"),
+        ([home.clone()], [("books", "x", "dune.md", ""), ("films", "x", "dune.md", "")], "error: extension films: answer: page x/dune.md: the extension books has a page at the same path"),
+        ([home.clone(), ("other.md", "---\nurl: /books/dune/\n---\n")], [("books", "books", "dune.md", "")], "error: extension books: answer: page books/dune.md: books/dune.md of the extension books and other.md:2 have the same address /books/dune/"),
+        ([home.clone(), ("books.md", "")], [("books", "books", "dune.md", "")], "error: extension books: answer: page books/: books.md and books/ of the extension books have the same address /books/; expected one address for each. Move the text of the page into `_index.md` in the folder"),
+        ([home.clone()], [("books", "x", "dune.md", ""), ("films", "x", "b.md", "dune")], "x/b.md of the extension films and x/dune.md of the extension books have the same address /x/dune/"),
+        ([home.clone()], [("books", "books", "a.md", "dune"), ("books", "books", "dune.markdown", "")], "error: extension books: answer: page books/dune.markdown: books/a.md of the extension books and books/dune.markdown of the extension books have the same address"),
+        ([home.clone(), ("books/dune", "file")], [("books", "books", "dune.md", "")], "error: extension books: answer: page books/dune.md: books/dune is published as a file at /books/dune, where books/dune.md of the extension books needs a folder of that name"),
+        ([home.clone(), ("books/own.md", "")], [("books", "books", "index.md", "")], "books/own.md: error: books/index.md of the extension books makes this folder one page"),
+        ([home.clone(), ("books/_index.md", "")], [("books", "books", "_index.markdown", "")], "error: books/_index.markdown of the extension books and this file are both the page of this folder"),
+        ([], [("books", "books", "dune.md", "")], ""),
+        // With nothing at all, the first reading is no error, because pages can still come.
+        ([], [("books", "books", "dune.md", "x")], ""),
+    ]
+    for (files, given, wanted) in cases {
+        let text = with_sources(files, given)?
+        if if wanted.is_empty() { !text.is_empty() } else { !text.contains(wanted) } { std.test.fail_msg("expected $wanted\n got $text") }
+    }
+}
+
+test "a site whose sources gave nothing has no content" {
+    provide { std.sys.MemFs } {
+        put("/s/extensions/books/extension.toml", BOOKS)?
+        let r = site_of([("bloodbinder.toml", "[extensions.books]\nrun = true\n")], Options { runs_extensions: true, other_folder: "bloodbinder build FOLDER" })?
+        let .Some(base) = r.base else { std.test.fail_msg(lines(r.messages)); return }
+        assert lines(with_pages(base, []).messages) == "error: found no content in /s, and no extension gave a page; expected at least one Markdown file, with a name that ends with .md. To read another folder, use `bloodbinder build FOLDER`\n"
+        // Without a content source there is no second reading.
+        assert site_of([("index.md", ""), ("bloodbinder.toml", "")], Options { runs_extensions: true })?.base is .None
+    }
+}
+
+/// A title can be long, and a source can give many. Made ready again in each comparison, 5,000 of them took a minute.
+test "sorting compares the keys that were made once, and not the titles" {
+    let page = pages.Page {
+        kind: .Page, file: "a.md", has_file: true, address: "/a/", url: "/a/", title: "A", title_in_body: false, description: "", date: .None, updated: .None, weight: .None,
+        template: "", template_line: 0, params: [], body: "", body_line: 1, files: [], parent: .None, pages: [], sections: [],
+    }
+    let positions: Vec<u64> = [0, 1]
+    sort_positions(mut positions, [page.clone(), pages.Page { title: "B", ..page.clone() }], ["b", "a"])
+    assert positions[0] == 1 && positions[1] == 0
+}

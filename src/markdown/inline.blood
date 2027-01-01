@@ -122,7 +122,10 @@ priv fn pass_break(mut s: State) {
 /// Goes on to `at`, and counts the lines on the way.
 priv fn pass_to(mut s: State, at: u64) {
     if at <= s.cursor.at { return }
-    s.cursor.line += std.bytes.count_byte(std.bytes.of_str(s.cursor.text)[s.cursor.at..at], '\n')
+    // Without a copy of the text: this runs for each word, and a paragraph can be of any length.
+    let passed: [u8] = s.cursor.text[s.cursor.at..at]
+    let breaks = std.bytes.count_byte(passed, '\n')
+    s.cursor.line += breaks
     s.cursor.at = at
 }
 
@@ -466,7 +469,7 @@ priv fn write_tag(mut s: State, tag: [u8], can_skip: bool) {
     let end = if is_comment { tag.len() } else { std.bytes.find_byte2(tag, 0, tag.len(), ' ', '\n') }
     let shown = if is_comment { std.text.fmt_quoted(restored(s.p, tag)) } else if end < tag.len() { "${string(tag[0..end])} ...>" } else { string(tag) }
     let what = if s.skipping.is_empty() { "${if is_comment { "the comment $shown" } else { "`$shown`" }} is left out, because raw HTML is off" } else { "`$shown` and its content are left out, because raw HTML is off" }
-    warn(mut s, line, "$what; expected Markdown, or `raw_html = true` in bloodbinder.toml")
+    warn(mut s, line, "$what; expected Markdown, or ${with_raw_html(s)}")
 }
 
 priv fn write_autolink(mut s: State, kind: md.AutoKind, text: [u8]) {
