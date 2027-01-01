@@ -14,6 +14,9 @@ priv const MAX_TABLES: u64 = 262_144
 /// The largest file of a script, for who reads it.
 pub const MAX_FILE: u64 = 1_048_576
 
+/// So many extensions with functions may a site have. Each can take `MAX_MEMORY` on a page, and who made a site is not to choose how much memory its build takes.
+pub const MAX_EXTENSIONS: u64 = 8
+
 /// So many steps of its page each call counts as, because the package does not say how many it used.
 pub const PAGE_STEPS: u64 = 1000
 
@@ -63,6 +66,16 @@ pub fn load(scripts: [Script], filters: [str]) -> Loading {
 /// The tests give smaller limits.
 priv fn load_within(scripts: [Script], filters: [str], limits: lua.Limits) -> Loading {
     let failures: Vec<extension.Failure> = []
+    // Before any script runs.
+    let with_functions: u64 = 0
+    for s in scripts {
+        if s.extension.description.kind() is .Functions { with_functions += 1 }
+        if with_functions > MAX_EXTENSIONS {
+            let text = "this is one more than $MAX_EXTENSIONS extensions with functions; expected at most $MAX_EXTENSIONS, because each may take ${MAX_MEMORY / 1_048_576} MiB of memory on a page. One extension can hold many functions"
+            failures.push(extension.Failure { extension: s.extension.name.clone(), category: .Settings, text, file: content.SETTINGS_FILE.clone(), line: s.extension.table.line })
+            return Loading { functions: .None, failures }
+        }
+    }
     let places: Map<str, u64> = Map.new()
     // Whose each name is. Those of Bloodbinder have no extension.
     let owners: Map<str, str> = Map.new()

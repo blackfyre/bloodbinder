@@ -65,6 +65,20 @@ test "the smallest function" {
     assert called(f, mut state, "reading_minutes", [text("one two three")]) == "2"
 }
 
+test "eight extensions with functions, and not one more" {
+    // The last one would end the loading with another message if it ran.
+    let many = [script("e$i", "function f$i() end", ["f$i"]) for i in 0..8]
+    let source = extension.Description { work: .Source { run: ["x"], env: [] }, lines: [] }
+    many.push(Script { extension: extension.Extension { name: "source", description: source, table: extension.Table { } }, text: [] })
+    assert load(many, []).functions is .Some(f) && f.names().len() == 8
+    let ninth = script("ninth", "error('ran')", ["f9"])
+    ninth.extension.table.line = 12
+    many.push(ninth)
+    many.push(script("tenth", "error('ran')", ["f10"]))
+    expect("nine", complaints(many),
+        "bloodbinder.toml:12: error: extension ninth: settings: this is one more than 8 extensions with functions; expected at most 8, because each may take 64 MiB of memory on a page. One extension can hold many functions")
+}
+
 test "a name that is there twice names both" {
     let one = "function shout(s) return s end"
     expect("two extensions", complaints([script("a", one, ["shout"]), script("b", one, ["shout"])]),
