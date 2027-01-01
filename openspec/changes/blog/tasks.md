@@ -21,7 +21,7 @@ Merge them in order before group 2. Keep the new settings internal until the lis
 
 - [ ] 1.4 Add the shared address and budget checks, section list, pager, summary and built-in links. Test undated drafts last, empty, exact and partial slices, ties, custom templates, base paths, stale output and collisions. Check the boundary and first excess of each applicable limit in every group.
 - [ ] 1.5 Test nested posts, ignored weights, section slug and URL, introduction only on page one, hidden sections, `page` collisions, custom `blog.html` and explicit overrides. Check side navigation with 500 posts and unchanged ordinary sections.
-- [ ] 1.6 Add the offline link check to `tools/check.sh` and its workflow. Use the existing isolated browser with requests blocked. Parse every HTML file under a sample base path. Map local URLs to files and fragments to identifiers. Break a file link and a fragment separately to prove failure.
+- [x] 1.6 Add the offline link check to `tools/check.sh` and its workflow. Use the existing isolated browser with requests blocked. Parse every HTML file under a sample base path. Map local URLs to files and fragments to identifiers. Break a file link and a fragment separately to prove failure.
 
 ## 2. Tags and other taxonomies
 
