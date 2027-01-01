@@ -6,6 +6,8 @@ pub struct Options {
     /// Lets HTML, attributes and addresses of any kind pass.
     pub raw_html: bool = false,
     pub heading_ids: bool = true,
+    /// The elements that the site has a template for. They are kept as data; all others are written as HTML.
+    pub own: template.Elements = template.Elements { },
 }
 
 pub struct Rendered { pub content: pages.Content, pub messages: Vec<bloodbinder.Message> }
@@ -14,7 +16,7 @@ pub struct Rendered { pub content: pages.Content, pub messages: Vec<bloodbinder.
 pub fn render(body: str, file: str, first_line: u64, options: Options) -> Rendered {
     let d = draft(body, file, first_line, options)
     let links = std.mem.take(mut d.links)
-    fill_links(mut d.content) { kind, k => if kind == 'S' { "" } else { escaped(encoded_address(links[k].address)) } }
+    fill_links(mut d.content) { kind, k => if kind == 'S' { .Sizes { width: "", height: "" } } else { .Address { url: encoded_address(links[k].address) } } }
     bloodbinder.sort_messages(mut d.messages)
     let Draft { content, messages, .. } = move d
     Rendered { content, messages }
@@ -33,7 +35,7 @@ pub struct Texts { pub contents: Vec<pages.Content>, pub messages: Vec<bloodbind
 /// Renders all pages, and leads each relative link and image to the address of its target. A target that the site does not have is an error.
 /// `library` gives code its colours. It is made once for the whole site, see `colours`, and loads the grammars that the code needs.
 pub fn render_site(site: pages.Site, move library: highlight.Library) -> Texts {
-    let options = Options { raw_html: site.settings.raw_html }
+    let options = Options { raw_html: site.settings.raw_html, own: template.elements_of(site.parts) }
     let drafts = [draft(p.body, p.file, p.body_line, options) for p in site.pages]
     let (index, left_out) = (index_of(site), index_of_left_out(site))
     let contents: Vec<pages.Content> = []
@@ -44,7 +46,7 @@ pub fn render_site(site: pages.Site, move library: highlight.Library) -> Texts {
         let content = drafts[i].content.clone()
         fill_links(mut content) { kind, k =>
             let link = drafts[i].links[k]
-            if kind == 'S' { size_attributes(index, folder_of(site.pages[i].file), link, mut broken, mut messages) } else { escaped(url_of(site, index, left_out, drafts, i, link, mut messages)) }
+            if kind == 'S' { sizes_of(index, folder_of(site.pages[i].file), link, mut broken, mut messages) } else { .Address { url: url_of(site, index, left_out, drafts, i, link, mut messages) } }
         }
         colour(mut content, site.pages[i].file, mut library, mut messages)
         contents.push(move content)

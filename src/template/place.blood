@@ -268,6 +268,11 @@ priv fn write_in_attribute(mut p: Page, t: str, form: Option<Form>, spot: Spot) 
         .Page => if !(form is .Some(.Html) && p.out.len() == p.start) { fail Fault { line, text: "this value is $place, which holds a whole page, so escaping it once does not protect; expected finished HTML at the start of the value. The filter `raw` works for HTML whose quotation marks are escaped" } },
         .Address => {
             if p.settled { put_value(mut p, escaped(t), spot); return .None }
+            // Here the address does what it does without a template, where the rules of the Markdown part alone count. The next value in this attribute is checked with what stands before it.
+            if form is .Some(.Checked { image }) && p.out.len() == p.start && (if image { p.tag == "img" && p.attribute == "src" } else { p.tag == "a" && p.attribute == "href" }) {
+                put_value(mut p, escaped(t), spot)
+                return .None
+            }
             let is_list = p.attribute == "values"
             if is_list && p.out.len() - p.start > MAX_LIST { fail Fault { line, text: "this value is $place, which is longer than $MAX_LIST bytes already; expected a shorter list, or the filter `raw`" } }
             let before = p.out[p.start..].clone()

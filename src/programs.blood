@@ -507,9 +507,3 @@ priv fn of_run(e: extension.Extension, category: extension.Category, text: str) 
 priv fn brief(text: str) -> str { bloodbinder.shown(extension.shortened(text)) }
 
 priv fn quoted(text: str) -> str { std.text.fmt_quoted(extension.shortened(text)) }
-
-/// This part belongs to the module for agreements and moves there with it.
-namespace agreement
-
-/// A command that the person agreed to. Its field is `priv`, so nothing outside this namespace can make one.
-pub struct Agreed { priv command: programs.Command }

@@ -1,0 +1,278 @@
+/// Templates for elements of Markdown text, on whole sites.
+namespace template
+
+/// Templates that repeat what the Markdown part writes by itself.
+priv const IMAGE: str = "<img src=\"{{ element.url }}\" alt=\"{{ element.text }}\"{% if element.id %} id=\"{{ element.id }}\"{% endif %}{% if element.classes %} class=\"{{ element.classes | join(\" \") }}\"{% endif %}{% if element.title %} title=\"{{ element.title }}\"{% endif %}{{ element.html_attributes }}>\n"
+priv const LINK: str = "<a href=\"{{ element.url }}\"{% if element.title %} title=\"{{ element.title }}\"{% endif %}>{{ element.content }}</a>\n"
+priv const HEADING: str = "<h{{ element.level }}{% if element.id %} id=\"{{ element.id }}\"{% endif %}{% if element.classes %} class=\"{{ element.classes | join(\" \") }}\"{% endif %}{{ element.html_attributes }}>{{ element.content }}</h{{ element.level }}>\n"
+priv const QUOTE: str = "{% if element.kind %}{% set titles = {note: \"Note\", tip: \"Tip\", important: \"Important\", warning: \"Warning\", caution: \"Caution\"} %}<div{% if element.id %} id=\"{{ element.id }}\"{% endif %} class=\"alert alert-{{ element.kind }}{% for c in element.classes %} {{ c }}{% endfor %}\"{{ element.html_attributes }}>\n<p class=\"alert-title\">{{ titles[element.kind] }}</p>\n{{ element.content }}</div>\n{% else %}<blockquote{% if element.id %} id=\"{{ element.id }}\"{% endif %}{% if element.classes %} class=\"{{ element.classes | join(\" \") }}\"{% endif %}{{ element.html_attributes }}>\n{{ element.content }}</blockquote>\n{% endif %}"
+
+priv fn built_in_forms() -> Vec<(str, str)> {
+    [("image", IMAGE.clone()), ("link", LINK.clone()), ("heading", HEADING.clone()), ("quote", QUOTE.clone())]
+}
+
+/// The text of the page `a.md` with the templates for elements `own`, after all messages, also those of the Markdown part. After an error there is no text.
+priv fn text_with(body: str, settings: str, own: [(str, str)]) -> str fails { std.sys.IoError } {
+    let files: Vec<(str, str)> = [
+        ("bloodbinder.toml", "base_url = 'https://x.org/d/'\n$settings"), ("index.md", "x"), ("a.md", body.clone()), ("b/c.md", "# C\n\n## Über uns"), ("b/p.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"20\"/>"),
+        ("templates/page.html", "{{ page.content }}"), ("templates/home.html", "-"),
+    ]
+    for (name, text) in own { files.push(("templates/markdown/$name.html", text.clone())) }
+    provide { std.sys.MemFs } {
+        for (name, text) in files {
+            std.sys.Fs.make_dir_all(std.path.parent("/s/$name") ?? "/")?
+            std.sys.Fs.write("/s/$name", std.bytes.of_str(text))?
+        }
+        let r = content.read("/s", content.Options { })
+        let .Some(site) = r.site else { return listed(r.messages) }
+        let texts = markdown.render_site(site, highlight.Library.load([]))
+        let out = listed(texts.messages)
+        if bloodbinder.has_errors(texts.messages) { return out }
+        let w = write_site(site, texts.contents, bloodbinder.own_templates("/s", site).sources, "/style.css")
+        out.push(listed(w.messages))
+        if w.pages is .Some(all) { for i in 0..all.len() { if site.pages[i].file == "a.md" { out.push(all[i]) } } }
+        out
+    }
+}
+
+priv fn only(name: str, text: str) -> Vec<(str, str)> { [(name.clone(), text.clone())] }
+
+/// The two parts of the program write these two signs in different ways.
+priv fn same_signs(html: str) -> str { html.replace("&#34;", "&quot;").replace("&#39;", "'") }
+
+test "pictures with a caption, and the rest of the page as before" {
+    let body = "Text *a*.\n\n![A & \"b\" *c*](b/p.svg \"T < 'u'\"){.wide #p loading=lazy}\n\n> ![x](b/p.svg)\n\n[l](b/c.md)\n"
+    let figure = "<figure><img src=\"{{ element.url }}\" alt=\"{{ element.text }}\"{{ element.html_attributes }}><figcaption>{{ element.title }}</figcaption></figure>\n"
+    let got = text_with(body, "", only("image", figure))?
+    let size = "width=\"30\" height=\"20\""
+    expect(got == "<p>Text <em>a</em>.</p>\n<figure><img src=\"/d/b/p.svg\" alt=\"A &amp; &#34;b&#34; c\" loading=\"lazy\" $size><figcaption>T &lt; &#39;u&#39;</figcaption></figure>\n<blockquote>\n<figure><img src=\"/d/b/p.svg\" alt=\"x\" $size><figcaption></figcaption></figure>\n</blockquote>\n<p><a href=\"/d/b/c/\">l</a></p>\n", got)
+}
+
+test "what the template of each element gets" {
+    let common = "{{ element.id }}|{{ element.classes | join(\"+\") }}|{% for k, v in element.attributes %}{{ k }}={{ v }};{% endfor %}|{{ element.html_attributes }}|"
+    let image = "[$common{{ element.url }}|{{ element.text }}|{{ element.title }}|{{ element.width }}x{{ element.height }}|{{ element.alone }}]\n"
+    let link = "[$common{{ element.url }}|{{ element.title }}|{{ element.external }}|{{ element.content }}]\n"
+    let heading = "[{% if element.id %}<i id=\"{{ element.id }}\">{% endif %}|$common{{ element.level }}|{{ element.text }}|{{ element.content }}]"
+    let quote = "[$common{{ element.kind }}|{{ element.content }}]"
+    let templates: [(str, str)] = [("image", image), ("link", link), ("heading", heading), ("quote", quote)]
+    for (name, body, expected) in [
+        ("image", "![a\nb `c` ![d](e) <k>](b/p.svg)", "[||| width=&#34;30&#34; height=&#34;20&#34;|/d/b/p.svg|a\nb c d &lt;k&gt;||30x20|true]\n"),
+        ("image", "x ![a](b/p.svg \"t\"){#i .k .l width=60 title=u}", "<p>x [i|k+l|width=60;| width=&#34;60&#34; height=&#34;40&#34;|/d/b/p.svg|a|t|60x40|false]</p>\n"),
+        ("image", "![a](https://y.org/?a=1&b=é){title=u}", "[||title=u;||https://y.org/?a=1&amp;b=%C3%A9|a|u|x|true]\n"),
+        ("image", "- ![a](b/p.svg#x)\n- [ ] ![b](b/p.svg#x)\n- ![c](b/p.svg#x) c", "<ul>\n<li>[||||/d/b/p.svg#x|a||x|true]</li>\n<li class=\"task\"><label><input type=\"checkbox\" disabled> [||||/d/b/p.svg#x|b||x|false]</label></li>\n<li>[||||/d/b/p.svg#x|c||x|false] c</li>\n</ul>\n"),
+        ("image", "![a](b/p.svg#x)", "[||||/d/b/p.svg#x|a||x|true]\n"),
+        ("image", "[![a](b/p.svg#x)](b/c.md)", "<p><a href=\"/d/b/c/\">[||||/d/b/p.svg#x|a||x|false]</a></p>\n"),
+        ("image", "| ![a](b/p.svg#x) |\n|-|\n", "<div class=\"table\" tabindex=\"0\"><table>\n<thead>\n<tr>\n<th>[||||/d/b/p.svg#x|a||x|false]</th>\n</tr>\n</thead>\n</table></div>\n"),
+        ("link", "[a *b*](b/c.md#über-uns 't').", "<p>[||||/d/b/c/#%C3%BCber-uns|t|false|a <em>b</em>].</p>\n"),
+        ("link", "[a]() [b](//y.org) [c](mailto:a@b.c) [d](#top) [e][r]\n\n[r]: /b/p.svg?x", "<p>[||||||false|a] [||||//y.org||true|b] [||||mailto:a@b.c||true|c] [||||#top||false|d] [||||/d/b/p.svg?x||false|e]</p>\n"),
+        ("link", "<https://y.org/a?b=\"> www.y.org a@b.org", "<p>[||||https://y.org/a?b=%22||true|https://y.org/a?b=&quot;] [||||http://www.y.org||true|www.y.org] [||||mailto:a@b.org||true|a@b.org]</p>\n"),
+        ("heading", "## A `b` [c](b/c.md) {.k lang=de title=u}", "[<i id=\"a-b-c\">|a-b-c|k|lang=de;title=u;| lang=&#34;de&#34; title=&#34;u&#34;|2|A b c|A <code>b</code> <a href=\"/d/b/c/\">c</a>]\n"),
+        ("quote", "> a\n{.k cite=\"https://y.org\"}\n\n> [!NOTE]\n> b *c*\n{#n}\n", "[|k|cite=https://y.org;| cite=&#34;https://y.org&#34;||<p>a</p>\n]\n[n||||note|<p>b <em>c</em></p>\n]\n"),
+    ] {
+        let got = text_with(body, "", [t.clone() for t in templates if t.0 == name])?
+        // `html_attributes` are written between tags here, where nothing escapes them.
+        expect(got.ends_with(expected.replace("=&#34;", "=\"").replace("&#34; ", "\" ").replace("&#34;|", "\"|")), "$body\n     gave $got\n expected $expected")
+    }
+}
+
+test "an image with a footnote reference beside it or in its description is not alone" {
+    for (line, is_alone) in [("![a](b/p.svg)", true), ("![a](b/p.svg){.k}", true), ("![a[^1]](b/p.svg) some text", false), ("![a[^1]](b/p.svg)", false), ("![a](b/p.svg)[^1]", false), ("![a](b/p.svg) text[^1]", false), ("- ![a](b/p.svg)[^1]", false)] {
+        let got = text_with("Before[^1].\n\n$line\n\n[^1]: n", "", only("image", "({{ element.alone }})"))?
+        expect(got.contains("($is_alone)"), "$line gave $got")
+    }
+}
+
+test "an element in an element: the inner ones are written first" {
+    let own = [("heading", "<h2 id=\"{{ element.id }}\">H({{ element.content }})</h2>\n"), ("link", "L({{ element.content }})"), ("image", "I({{ element.text }})")]
+    let body = "> # A [b ![c](b/p.svg) *d*](b/c.md)[^1]\n>\n> > ```\n> > x\n> > ```\n\n[^1]: # N [n](b/c.md)\n"
+    let got = text_with(body, "", own)?
+    expect(got.starts_with("<blockquote>\n<h2 id=\"a-b-c-d\">H(A L(b I(c) <em>d</em>)<sup id=\"fnref:1\"><a href=\"#fn:1\" class=\"footnote\" role=\"doc-noteref\">1</a></sup>)</h2>\n<blockquote>\n<div class=\"code\">"), got)
+    assert got.contains("<li id=\"fn:1\">\n<h2 id=\"n-n\">H(N L(n))</h2>\n<p><a href=\"#fnref:1\"")
+    let all: Vec<(str, str)> = [o.clone() for o in own]
+    all.push(("quote", "Q({{ element.content }})"))
+    let nested = text_with(body, "", all)?
+    expect(nested.starts_with("Q(<h2 id=") && nested.contains("</h2>\nQ(<div class=\"code\">") && nested.contains("</div>\n)\n)\n<section"), nested)
+}
+
+test "the line break at the end of the file" {
+    for end in ["", "\n", "\r\n"] {
+        for (name, body) in [("link", "See [this](b/c.md)."), ("image", "See ![this](b/p.svg).")] { assert text_with(body, "", only(name, "<i>x</i>$end"))? == "<p>See <i>x</i>.</p>\n" }
+        // Blocks stand on lines of their own, whatever the file ends with.
+        for (name, body) in [("heading", "# this"), ("quote", "> this")] { assert text_with("$body\n\nb", "", only(name, "<i id=\"{{ element.id | default(\"\") }}\">x</i>$end"))?.replace("\r", "").replace("id=\"\"", "id=\"this\"") == "<i id=\"this\">x</i>\n<p>b</p>\n" }
+    }
+    // Only one is taken away, and none that a value has.
+    assert text_with("See [this](b/c.md).", "", only("link", "x\n\n"))? == "<p>See x\n.</p>\n"
+}
+
+test "addresses are checked before the template gets them, with the same messages" {
+    let bodies = [
+        "[x](javascript:alert(1)) ![y](javascript:alert(2)) <javascript:alert(3)>", "![y](data:image/svg+xml,x 't') [x](data:text/html,x)", "[x](b/none.md) ![x](b/c.md)", "[x](b/c.md#none)", "![x](b/p.svg){onclick=x style=y data-z=1 .k}", "# x {onclick=x}", "> x\n{cite=\"javascript:x\"}",
+        "[x](b/c.md)\n[x](<java\tscript:x>)", "a[^1] [b[^1]](b/c.md)", "[x](JAVASCRIPT:x)", "[x](&#106;avascript:x)", "<a href=\"javascript:x\">x</a>",
+    ]
+    for body in bodies {
+        let before = text_with(body, "", [])?
+        let after = text_with(body, "", built_in_forms())?
+        expect(same_signs(after) == same_signs(before), "$body\n gave $after\n not $before")
+        assert !after.contains("href=\"javascript") && !after.contains("src=\"javascript") && !after.contains("href=\"#\"")
+    }
+    let shown = text_with(bodies[0], "", [("link", "LINK {{ element.url }}"), ("image", "IMAGE {{ element.url }}")])?
+    expect(shown.ends_with("<p>x y javascript:alert(3)</p>\n") && shown.count("warning: ") == 3, shown)
+}
+
+test "an address that the Markdown part let through does the same in the same place, and is checked in any other" {
+    let png = "data:image/png;base64,AAAA"
+    let refused = "was replaced by `#`"
+    // The place of the element itself, also through a name, an argument or a list.
+    for template in ["<img src=\"{{ element.url }}\" alt=\"\">", "{% set u = element.url %}<img src='{{ u }}' alt=\"\">", "{% for u in [element.url] %}<IMG SRC=\"{{ u }}\" alt=\"\">{% endfor %}", "{% set e = element %}<img alt=\"\" src=\"{{ e.url | default(\"\") }}\">"] {
+        let got = text_with("![a]($png)", "", only("image", template))?
+        expect(got.contains(png) && !got.contains("warning"), "$template gave $got")
+    }
+    for (inner, passes) in [("<img src=\"{{ u }}\">", true), ("<iframe src=\"{{ u }}\"></iframe>", false)] {
+        let got = text_with("![a]($png)", "", [("image", "{% include \"markdown/part.html\" with { u: element.url } %}"), ("part", inner.clone())])?
+        expect(got.contains("=\"$png\"") == passes && got.contains(refused) != passes, "$inner gave $got")
+    }
+    for template in [
+        "<a href=\"{{ element.url }}\">x</a>", "<iframe src=\"{{ element.url }}\"></iframe>", "<img src=\"{{ element.url | trim }}\">", "<img src=\"{{ element.url ~ \"\" }}\">", "<img src=\"{{ element.url | url }}\">", "<img src=\"{{ element.url | replace(\"x\", \"y\") }}\">", "<img src=\" {{ element.url }}\">",
+        "<img longdesc=\"{{ element.url }}\">", "<video src=\"{{ element.url }}\" poster=\"{{ element.url }}\"></video>", "<form action=\"{{ element.url }}\"></form>",
+    ] {
+        let got = text_with("![a]($png)", "", only("image", template))?
+        expect(got.contains(refused) && !got.contains("=\"$png"), "$template gave $got")
+    }
+    // With raw HTML the author decides about links too, but only for the link itself.
+    let raw = "raw_html = true"
+    for (template, passes) in [("<a href=\"{{ element.url }}\">x</a>", true), ("<area href=\"{{ element.url }}\">", false), ("<img src=\"{{ element.url }}\">", false), ("<iframe src=\"{{ element.url }}\"></iframe>", false), ("<a href=\"{{ element.url | lower }}\">x</a>", false)] {
+        let got = text_with("[a](javascript:x\\(1\\))", raw, only("link", template))?
+        expect(got.contains("=\"javascript:x(1)\"") == passes && got.contains(refused) != passes, "$template gave $got")
+    }
+    // What follows such an address in one attribute is checked with it.
+    assert text_with("[a](javascript:x)", raw, only("link", "<a href=\"{{ element.url }}{{ page.title }}\">x</a>"))?.contains("error: this value is in the attribute `href` in an address that starts with `javascript:`")
+    // Places where no value can stand refuse this one too.
+    for template in ["<a href={{ element.url }}>x</a>", "<a onclick=\"{{ element.url }}\">x</a>", "<script>{{ element.url }}</script>", "<a {{ element.url }}>x</a>"] { assert text_with("[a](b/c.md)", "", only("link", template))?.contains("templates/markdown/link.html:1: error: this value is in") }
+    assert text_with("[a](b/c.md)", "", only("link", "{{ element.url | length }}{{ element.url == \"/d/b/c/\" }}"))? == "<p>7true</p>\n"
+}
+
+test "the address of an element finds an entry of a map" {
+    let settings = "[params.labels]\n'/d/b/c/' = 'C <'\n'/d/b/p.svg' = 'data:image/png;base64,AAAA'"
+    for (template, expected) in [
+        ("{{ site.params.labels[element.url] }}", "C &lt;"), ("{% set l = site.params.labels[element.url] %}{{ l }}", "C &lt;"), ("{{ (site.params.labels | default({}))[element.url] }}", "C &lt;"),
+        ("{% set l = (site.params.labels | default({}))[element.url] %}{{ l }}", "C &lt;"), ("{{ site.params.labels[element.url ~ \"x\"] | default(\"none\") }}", "none"),
+    ] {
+        let got = text_with("[a](b/c.md)", settings, only("link", template))?
+        expect(got == "<p>$expected</p>\n", "$template gave $got")
+    }
+    // What is found is a value of the settings, which nobody has checked. Other marks find nothing, as before.
+    for template in ["<img src=\"{{ site.params.labels[element.url] }}\">", "{% set l = site.params.labels[element.url] %}<img src=\"{{ l }}\">", "<img src=\"{{ (site.params.labels | default({}))[element.url] }}\">"] {
+        let got = text_with("![a](b/p.svg)", settings, only("image", template))?
+        expect(got.contains("was replaced by `#`") && !got.contains("=\"data:"), "$template gave $got")
+    }
+    assert text_with("[a](b/c.md)", settings, only("link", "{{ site.params.labels[element.url | raw] }}"))?.contains("is looked for in a map")
+}
+
+/// The pages of a content source have a permission of their own. What the Markdown part refuses for one is not there for a template, whatever the site allows.
+test "a page that may not use raw HTML gets no more through a template than without one" {
+    let bodies = ["[x](javascript:x) ![y](javascript:y) <javascript:z>", "<a href=\"javascript:x\">x</a> [a](u) <b>b</b>", "![a](p.png){onclick=x} ![a](data:text/html,x)", "# h {style=x data-y=1}\n\n> q\n{onclick=x}\n"]
+    let (refused, allowed) = (markdown.Options { raw_html: false }, markdown.Options { raw_html: true })
+    let all = elements_of(["templates/markdown/image.html", "templates/markdown/link.html", "templates/markdown/heading.html", "templates/markdown/quote.html"])
+    let plain = through_templates(bodies, refused, [])
+    assert through_templates(bodies, markdown.Options { own: all, ..refused }, built_in_forms()) == plain
+    for p in plain { for bad in ["javascript:x\"", "javascript:y", "onclick", "style=", "data-y", "text/html", "<b>"] { assert !p.contains(bad) } }
+    assert through_templates(bodies, markdown.Options { own: all, ..allowed }, built_in_forms()) == through_templates(bodies, allowed, [])
+}
+
+test "text of a page cannot become markup through a template" {
+    let hostile = "\"><script>alert('1')</script>"
+    let own = [("image", "<i title=\"{{ element.text }}\" lang=\"{{ element.title }}\">{{ element.text }}{{ element.title }}</i>"), ("link", "<i title=\"{{ element.title }}\">{{ element.title }}{{ element.content }}</i>"), ("heading", "<h1 id=\"{{ element.id }}\" title=\"{{ element.text }}\">{{ element.text }}{{ element.content }}</h1>"), ("quote", "<q class=\"{{ element.classes | join(\" \") }}\"{{ element.html_attributes }} lang=\"{{ element.attributes.title }}\">{{ element.content }}</q>")]
+    let quoted = hostile.replace("\"", "\\\"")
+    let body = "# `$hostile` {#x}\n\n![`$hostile`](b/p.svg \"$quoted\")\n\n[`$hostile`](b/c.md \"$quoted\")\n\n> x\n{.a title=\"\u{27}><script>x</script>\"}\n"
+    let got = text_with(body, "", own)?
+    expect(!got.contains("<script") && got.contains("id=\"x\"") && got.contains("<q class=\"a\" title=\"&#39;&gt;&lt;script&gt;x") && got.contains("&lt;script&gt;alert") && !got.contains("error") && !got.contains("warning"), got)
+}
+
+test "a mistake in the template of an element names the template and the first place" {
+    let body = "# x\n\ntext\n[a](b/c.md) [b](b/c.md)\n"
+    let got = text_with(body, "", only("link", "<a href=\"{{ element.url }}\">\n{{ element.contents }}</a>"))?
+    expect(got == "templates/markdown/link.html:2: error: unknown name `contents`; the nearest known name is `content` (in the link at a.md:4)\n", got)
+    // Entries of another element, and a part that no page runs.
+    for (name, text, missing) in [("heading", "{{ element.url }}", "url"), ("heading", "<i id=\"{{ element.id }}\">{% if false %}{{ element.url }}{% endif %}</i>", "url"), ("image", "{% if false %}{{ element.contnt }}{% endif %}", "contnt"), ("quote", "{% if false %}{{ element.level }}{% endif %}", "level")] {
+        let told = text_with("$body\n![a](b/p.svg)\n\n> q", "", only(name, text))?
+        expect(told.starts_with("templates/markdown/$name.html:1: error: unknown name `$missing`"), "$text gave $told")
+    }
+    // The template of an element that no page has can be unfinished, and one that several include can ask for what some have.
+    assert text_with("x", "", only("quote", "{{ element.url }}"))? == "<p>x</p>\n"
+    let shared = page_of_site([("index.md", "[a](b.md)\n\n# h"), ("b.md", ""), ("templates/home.html", "{{ page.content }}"), ("templates/markdown/link.html", "{% include \"part.html\" %}"), ("templates/markdown/heading.html", "<i id=\"{{ element.id }}\">{% include \"part.html\" %}</i>"), ("templates/part.html", "{% if element.level is defined %}{{ element.level }}{% else %}{{ element.url }}{% endif %}{% if false %}{{ element.kind }}{% endif %}")], "index.md")?
+    expect(shared == "<p>/b/</p>\n<i id=\"h\">1</i>\n", shared)
+}
+
+test "a file for an element that does not exist" {
+    for (file, hint) in [("markdown/picture.html", ""), ("markdown/images.html", ". Is it `image.html`?"), ("markdown/image.htm", ". Is it `image.html`?"), ("Markdown/link.html", ". Is it `link.html`?")] {
+        let got = page_of_site([("index.md", "x"), ("templates/home.html", "{{ page.content }}"), ("templates/$file", "{{ no }}")], "index.md")?
+        expect(got == "templates/$file: warning: nothing uses this file; expected one of `image.html`, `link.html`, `heading.html`, `quote.html` in the folder `templates/markdown/`, which are the elements that can have a template$hint\n<p>x</p>\n", got)
+    }
+    // Something uses it, or it is no template.
+    assert page_of_site([("index.md", "x"), ("templates/home.html", "{% include \"markdown/part.html\" %}"), ("templates/markdown/part.html", "P"), ("templates/markdown/note.txt", "N")], "index.md")? == "P"
+}
+
+test "a heading without its identifier" {
+    let forgotten = "<h{{ element.level }}>{{ element.content }}</h{{ element.level }}>"
+    let got = text_with("# a\n\n## b", "", only("heading", forgotten))?
+    expect(got == "templates/markdown/heading.html: warning: this template does not write the identifier of a heading, where the table of contents and links lead to; expected `id=\"{{ element.id }}\"` in a tag (in the heading at a.md:1 and 1 more page)\n<h1>a</h1>\n<h2>b</h2>\n", got)
+    for (template, is_right) in [("<h1><a id='{{ element.id }}'></a></h1>", true), ("<h1 ID=\"{{ element.id }}\">x</h1>", true), ("<h1 data-id=\"{{ element.id }}\">x</h1>", false), ("<!-- id=\"{{ element.id }}\" -->", false), ("{{ element.id }}", false), ("<a href=\"#{{ element.id }}\">x</a>", false)] {
+        assert text_with("# a {#q\"'&<x}", "", only("heading", template))?.contains("does not write the identifier") != is_right
+    }
+}
+
+priv fn deep(n: u64) -> str { "${std.text.repeat(">", n)} x\n" }
+
+test "a quote that is too deep" {
+    assert text_with(deep(100), "", only("quote", QUOTE))? == text_with(deep(100), "", [])?
+    for n in [101u64, 5000u64] { assert text_with("a\n\n${deep(n)}", "", only("quote", QUOTE))? == "a.md:3: error: quotes are more than 100 deep inside each other here; expected less, because this site has a template for quotes\n" }
+    assert text_with(deep(5000), "", only("link", LINK))?.count("<blockquote>") == 5000
+}
+
+/// The pages `bodies` as HTML, with these templates for elements and with the built-in form of each.
+priv fn through_templates(bodies: [str], options: markdown.Options, own: [(str, str)]) -> Vec<str> needs { std.test.Asserts } {
+    let page = pages.Page {
+        kind: .Page, file: "a.md", has_file: true, address: "/a/", url: "/a/", title: "A", title_in_body: false, description: "", date: .None, updated: .None, weight: .None,
+        template: "", template_line: 0, params: [], body: "", body_line: 1, files: [], parent: .None, pages: [], sections: [],
+    }
+    let site = pages.Site { settings: pages.Settings { raw_html: true }, base_path: "/", pages: [page.clone() for _ in bodies], files: [], parts: [], drafts_left_out: 0 }
+    let sources: Vec<Source> = [own_template("page.html", "{{ page.content }}."), own_template("code.html", "<pre>{{ code.source }}</pre>")]
+    for (name, text) in own { sources.push(own_template("markdown/$name.html", text)) }
+    let w = write_site(site, [markdown.render(b, "a.md", 1, options).content.clone() for b in bodies], sources, "/style.css")
+    let told = listed(w.messages)
+    let .Some(all) = w.pages else { expect(false, told); return [] }
+    expect(told.is_empty(), told)
+    [same_signs(p) for p in all]
+}
+
+priv fn next_piece(mut seed: u64, below: u64) -> u64 { seed = (seed * 48271) % 2147483647; seed % below }
+
+/// Any Markdown gives the same page with and without templates that repeat the built-in form. Each of the four is tried alone too.
+/// A `<script>` that raw HTML never closes is left out: the template after it is refused, because its values then stand in the script.
+priv fn compare_random(raw_html: bool, seed_from: u64) needs { std.test.Asserts } {
+    let parts = [
+        "W", " ", "\n", "\n\n", "> ", ">> ", "- ", "1. ", "- [ ] ", "    ", "  ", "# ", "## ", "\n===\n", "\n---\n", "[", "]", "](u)", "](<u v> \"t\")", "![", "![W](p.png)", "![W](p.png \"T\"){.c #i}", "{.c}", "{#W lang=de}", "{title=T}", "[W](u)", "[W][r]", "[^n]", "[^m]",
+        "\n[^n]: ", "\n\n[r]: /u 'x'\n\n", "> [!NOTE]\n> W", "> [!TIP]\n", "`W`", "*", "**", "~~", "<https://x.org/W>", "www.x.org/W", "a@b.org", "<i>", "</i>", "<div>\n", "</div>\n", "<!-- W -->", "<script>W</script>", "</script>", "<br>", "| W | ![W](p) |\n|---|---|\n| [W](u) | [^n] |\n", "```\nW\n```\n", "\\", "&amp;", "&#0;", "\"", "'", "<", "javascript:W", "](javascript:x)", "](data:image/png,x)", "\u{203D}q", "\t", "  \n",
+    ]
+    let seed = seed_from
+    let bodies: Vec<str> = []
+    for _ in 0..1000 {
+        let body = ""
+        for _ in 0..next_piece(mut seed, 14) + 2 { body.push(parts[next_piece(mut seed, parts.len())]) }
+        bodies.push("$body\n")
+    }
+    let forms = built_in_forms()
+    let plain = through_templates(bodies, markdown.Options { raw_html }, [])
+    for k in 0..5 {
+        let chosen = [forms[i].clone() for i in 0..4 if k == 4 || k == i]
+        let options = markdown.Options { raw_html, own: elements_of(["templates/markdown/${c.0}.html" for c in chosen]) }
+        let got = through_templates(bodies, options, chosen)
+        for i in 0..plain.len() { if got[i] != plain[i] { expect(false, "$k: ${std.text.fmt_quoted(bodies[i])}\n     gave ${got[i]}\n expected ${plain[i]}"); return } }
+    }
+}
+
+@timeout(ms: 20000)
+test "templates that repeat the built-in form change nothing" { compare_random(false, 11) }
+
+@timeout(ms: 20000)
+test "nor do they with raw HTML" { compare_random(true, 12) }

@@ -19,8 +19,9 @@ pub enum Value {
     Shared { at: u64 },
 }
 
-/// `Html` is finished HTML from the program, such as the content of a page. The others are results of the filters `raw`, `json` and `url`.
-@derive(Copy, Eq) pub enum Form { Html, Raw, Json, Address }
+/// `Html` is finished HTML from the program, such as the content of a page. `Raw`, `Json` and `Address` are results of the filters `raw`, `json` and `url`.
+/// `Checked` is the address of an image or a link that the Markdown part let through. It is plain text, and anything that changes it gives a value without this form.
+@derive(Copy, Eq) pub enum Form { Html, Raw, Json, Address, Checked { image: bool } }
 
 pub struct Entry { pub name: str, pub value: Value }
 

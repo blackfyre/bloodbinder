@@ -495,6 +495,14 @@ priv fn is_reported(steps: [Step], wanted: bool) -> bool {
     wanted
 }
 
+/// What stands in `[ ]`. The checked address of an element is plain text there, as the name of an entry.
+priv fn index_of(t: Templates, data: Data, mut run: Run, index: Expr, line: u64) -> Value fails { Fault } {
+    match value_of(t, data, mut run, index, line)? {
+        .Marked { text, form: .Checked { .. } } => .Text(text),
+        v => v,
+    }
+}
+
 /// A value with its steps. The positions in `[ ]` up to the first filter are worked out before the first step.
 priv fn find_chain(t: Templates, data: Data, mut run: Run, start: Expr, steps: [Step], line: u64, wanted: bool) -> Found fails { Fault } {
     let taken: u64 = 0
@@ -504,7 +512,7 @@ priv fn find_chain(t: Templates, data: Data, mut run: Run, start: Expr, steps: [
         while taken < steps.len() {
             match steps[taken] {
                 .Key { name: key, line: where_ } => path.push(Reach { index: .Text(key.clone()), by_name: true, line: where_ }),
-                .At { index, line: where_ } => path.push(Reach { index: value_of(t, data, mut run, index, where_)?, by_name: false, line: where_ }),
+                .At { index, line: where_ } => path.push(Reach { index: index_of(t, data, mut run, index, where_)?, by_name: false, line: where_ }),
                 .Filter { .. } => break,
             }
             taken += 1
@@ -519,7 +527,7 @@ priv fn find_chain(t: Templates, data: Data, mut run: Run, start: Expr, steps: [
         match step {
             .Key { name, line: at } => found = reached(data, run, move found, Reach { index: .Text(name.clone()), by_name: true, line: at }, hint)?,
             .At { index, line: at } => {
-                let i = value_of(t, data, mut run, index, at)?
+                let i = index_of(t, data, mut run, index, at)?
                 found = reached(data, run, move found, Reach { index: i, by_name: false, line: at }, hint)?
             },
             .Filter { name, args, line: at } => {

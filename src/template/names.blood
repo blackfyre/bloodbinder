@@ -18,6 +18,8 @@ priv struct Examples {
     /// Whether each name that a template gives to something is in `names`. One that is not there is then a mistake, or given by nobody, and can hold anything.
     priv is_complete: bool,
     priv misses: Vec<Fault>,
+    /// What `element` holds in the template of each element, in the order of `ELEMENT_TEMPLATES`, and last all of this together for a template that several of them may include.
+    priv elements: Vec<Value>,
 }
 
 /// Messages about the templates that `used` names, and those that they use. Others may be unfinished. `reported` are the messages of the pages.
@@ -28,7 +30,7 @@ priv fn unknown_names(t: Templates, used: [str], reported: [bloodbinder.Message]
         x.is_complete = is_complete
         loop {
             x.has_changed = false
-            for template in t.list { look_through(mut x, template) }
+            for template in t.list { set_element(mut x, t, template.name); look_through(mut x, template) }
             if !x.has_changed { break }
         }
     }
@@ -38,12 +40,22 @@ priv fn unknown_names(t: Templates, used: [str], reported: [bloodbinder.Message]
     let told = Set.new<str>()
     for m in reported { let _ = told.insert("${m.file}:${m.line}:${first_words(m.text)}") }
     for i in within_reach(t, used) {
+        set_element(mut x, t, t.list[i].name)
         look_through(mut x, t.list[i])
         for miss in std.mem.take(mut x.misses) {
             if told.insert("${t.list[i].file}:${miss.line}:${first_words(miss.text)}") { out.push(error(t.list[i].file, miss.line, miss.text)) }
         }
     }
     out
+}
+
+/// Sets what `element` holds in the template `name`, unless a template gives this name to something else.
+priv fn set_element(mut x: Examples, t: Templates, name: str) {
+    if x.names.lookup("element") is .Some(.Nothing) { return }
+    let at = ELEMENT_TEMPLATES.find_index({ e => e == name }) ?? 4
+    // One that another template includes can get another element.
+    if at < 4 && t.list.find_index({ other => other.uses.find_index({ u => u.name == name }) is .Some(_) }) is .Some(_) { at = 4 }
+    x.names.insert("element", x.elements[at].clone())
 }
 
 /// A message without its hint, which names other names when a page is written.
@@ -68,7 +80,19 @@ priv fn examples() -> Examples {
     names.insert("site", .Shared(0))
     names.insert("code", code_data(code))
     names.insert("loop", loop_state(0, 1))
-    Examples { shared, names, has_changed: false, asked: Set.new<str>(), any_asked: false, is_complete: false, misses: [] }
+    let elements: Vec<Value> = []
+    let all: Vec<Entry> = []
+    let shapes: [pages.Shape; 4] = [
+        .Image { url: "", text: "", title: "", width: "", height: "", alone: false }, .Link { url: "", title: "", external: false }, .Heading { level: 1, text: "" }, .Quote { kind: "" },
+    ]
+    for shape in shapes {
+        let data = element_data(pages.Element { shape: shape.clone(), id: "", classes: [""], attributes: [], html_attributes: [], parts: [], line: 1 }, "")
+        if data is .Map(entries) { for e in entries { if position_in(all, e.name) is .None { all.push(e.clone()) } } }
+        elements.push(move data)
+    }
+    elements.push(.Map(all))
+    names.insert("element", elements[4].clone())
+    Examples { elements, shared, names, has_changed: false, asked: Set.new<str>(), any_asked: false, is_complete: false, misses: [] }
 }
 
 /// The positions of the templates that `used` names and of all that these use by a fixed name. Those that a page chose by a value are in `used`. Another one that a value
