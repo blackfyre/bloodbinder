@@ -7,9 +7,9 @@ priv const SETTING_KEYS: [str; 9] = ["title", "description", "language", "base_u
 priv const VALUE_KEYS: [str; 7] = ["title", "description", "language", "base_url", "output", "raw_html", "theme"]
 
 /// The settings and the lines of those that are checked against the folder later.
-priv struct Configured { priv settings: pages.Settings, priv output_line: u64, priv theme_line: u64, priv extensions: Vec<NamedTable> = [] }
+priv struct Configured { priv settings: pages.Settings, priv output_line: u64, priv theme_line: u64, priv extensions: Vec<NamedTable> = [], priv blog_line: u64 = 0 }
 
-priv fn read_settings(text: str, mut messages: Vec<bloodbinder.Message>) -> Configured {
+priv fn read_settings(text: str, mut messages: Vec<bloodbinder.Message>, enable_blog: bool = false) -> Configured {
     let c = Configured { settings: pages.Settings { }, output_line: 0, theme_line: 0 }
     let start: u64 = if text.starts_with("\u{FEFF}") { 3 } else { 0 }
     let read: Result<Vec<Field>, Fault> = try toml_fields(text[start..].clone(), 1)
@@ -18,7 +18,7 @@ priv fn read_settings(text: str, mut messages: Vec<bloodbinder.Message>) -> Conf
         .Ok(fields) => {
             // Copied once and not for each key, because both can be many.
             let inside = text[start..].clone()
-            for f in fields { use_setting(mut c, f, inside) catch { Fault { line, text: why } => messages.push(error(SETTINGS_FILE, line, why)) } }
+            for f in fields { use_setting(mut c, f, inside, enable_blog) catch { Fault { line, text: why } => messages.push(error(SETTINGS_FILE, line, why)) } }
             warn_of_misplaced(SETTINGS_FILE, 1, inside, VALUE_KEYS, "setting", [f.name.clone() for f in fields], mut messages)
             c.settings.word_lines = [(k.name.clone(), k.line) for k in keys_below(inside, ["params", "words"])]
         },
@@ -37,7 +37,7 @@ priv fn warn_of_misplaced(file: str, first_line: u64, text: str, known: [str], w
     }
 }
 
-priv fn use_setting(mut c: Configured, f: Field, text: str) fails { Fault } {
+priv fn use_setting(mut c: Configured, f: Field, text: str, enable_blog: bool) fails { Fault } {
     match f.name {
         "title" => c.settings.title = as_text(f)?,
         "description" => c.settings.description = as_text(f)?,
@@ -64,6 +64,28 @@ priv fn use_setting(mut c: Configured, f: Field, text: str) fails { Fault } {
         },
         "params" => c.settings.params = as_map(f)?,
         "extensions" => c.extensions = named_tables(f, text)?,
+        "blog" => {
+            if !enable_blog { fail Fault { line: f.line, text: "`[blog]` is not ready in this version of Bloodbinder; remove it until the blog section list is available" } }
+            let .Map(entries) = f.value else { fail wrong(f, "a `[blog]` table with `section`") }
+            let lines = lines_below(text, "blog")
+            let path = ""
+            let section_line = f.line
+            for entry in entries {
+                let line = lines.lookup(entry.name) ?? f.line
+                if entry.name != "section" {
+                    fail Fault { line, text: "unknown blog setting `${bloodbinder.shown(entry.name)}`; expected `section`" }
+                }
+                let section = Field { name: "blog.section", line, value: entry.value.clone(), written: .None }
+                path = as_text(section)?
+                if !is_page_path(path) || holds_parts(path.split("/")[0]) || path.split("/").len() > MAX_FOLDERS {
+                    fail wrong(section, "the relative path of a source section, such as `news` or `journal/news`")
+                }
+                section_line = line
+            }
+            if path.is_empty() { fail Fault { line: f.line, text: "`[blog]` needs `section`, the relative path of a source section such as `news`" } }
+            c.settings.blog_section = path
+            c.blog_line = section_line
+        },
         _ => {
             let (like, _) = nearest(f.name, SETTING_KEYS)
             fail Fault { line: f.line, text: "unknown key `${bloodbinder.shown(f.name)}`; the nearest known key is `$like`. Put keys of your own below `[params]`" }

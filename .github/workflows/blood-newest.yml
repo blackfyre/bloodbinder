@@ -67,6 +67,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The release check compares builds of the 0.3.0 example and documentation.
+          fetch-depth: 0
       - name: Install OpenSpec
         run: |
           npm ci --prefix tools/openspec --ignore-scripts --no-audit --no-fund

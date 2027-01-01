@@ -50,7 +50,7 @@ priv fn index_of(site: pages.Site) -> Index {
     index
 }
 
-/// The same for what is left out because of a draft: each goal is a position in `Site.left_out`. It is apart, so that a draft never takes the place of a target that the site has.
+/// Each excluded target is a position in `Site.left_out`. A published target takes precedence.
 priv fn index_of_left_out(site: pages.Site) -> Index {
     let index = Index { files: Map.new<str, Goal>(), folders: Map.new<str, Goal>(), addresses: Map.new<str, Goal>(), others: [], similar: Map.new<str, str>() }
     for is_exact in [true, false] {
@@ -60,6 +60,10 @@ priv fn index_of_left_out(site: pages.Site) -> Index {
             if !l.file.ends_with("/") { insert(mut index.files, form(l.file, is_exact), goal) }
             if l.is_page && folder_of_page(l.file) is .Some(folder) { insert(mut index.folders, form(folder, is_exact), goal) }
             add_address(mut index, l.address, is_exact, goal)
+            if l.is_post_or_owned && !l.is_page && l.address.ends_with("/index.html") {
+                insert(mut index.folders, form(folder_of(l.file), is_exact), goal)
+                add_address(mut index, l.address[0..l.address.len() - 10].clone(), is_exact, goal)
+            }
         }
     }
     index
@@ -204,7 +208,7 @@ priv fn url_of(site: pages.Site, index: Index, left_out: Index, drafts: [Draft],
         let folder = folder_of(page.file)
         goal = goal_of_address(index, folder, path)
         if goal is .None {
-            let why = if goal_of_address(left_out, folder, path) is .Some(.File { at }) { to_draft(site.left_out[at]) } else { "leads nowhere: ${missing(index, folder, decoded_address(path))}" }
+            let why = if goal_of_address(left_out, folder, path) is .Some(.File { at }) { to_excluded(site.left_out[at]) } else { "leads nowhere: ${missing(index, folder, decoded_address(path))}" }
             messages.push(broken(page.file, link.line, "$what $why"))
             return encoded_address(address)
         }
@@ -252,9 +256,13 @@ priv fn fragment_of(goal: pages.Page, ids: Ids, fragment: str, what: str, file: 
     written
 }
 
-priv fn to_draft(l: pages.LeftOut) -> str {
-    let which = if l.file == l.draft { "a draft, which is left out" } else { "${bloodbinder.shown(l.file)}, which is left out with the draft ${bloodbinder.shown(l.draft)}" }
-    "leads to $which; expected a target that is published. The option `--drafts` builds drafts too"
+priv fn to_excluded(l: pages.LeftOut) -> str {
+    let which = match l.reason {
+        .Draft(file) => if l.file == file { "a draft, which is left out" } else { "${bloodbinder.shown(l.file)}, which is left out with the draft ${bloodbinder.shown(file)}" },
+        .Future(date) => "${bloodbinder.shown(l.file)}, which is left out because its post is not due until ${date.written()}",
+        .Expired(date) => "${bloodbinder.shown(l.file)}, which is left out because its post expired at ${date.written()}",
+    }
+    "leads to $which; expected a target that is published. ${l.reason.preview()}"
 }
 
 /// What is wrong with a path that leads nowhere, and what was expected.

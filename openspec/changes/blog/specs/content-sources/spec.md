@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Fields of a page
-A page SHALL accept `path`, `title`, `description`, `date`, `updated`, `draft`, `weight`, `slug`, `template`, `params` and `body`, with the meaning and the checks of front matter. Only `path` SHALL be required by the message format. On posts also accept optional `summary`, `expires`, `tags`, declared taxonomy names and, with RSS enabled, `id`.
+A page SHALL accept `path`, `title`, `description`, `date`, `updated`, `draft`, `weight`, `slug`, `template`, `params` and `body`, with the meaning and the checks of front matter. Only `path` SHALL be required by the message format. On posts also accept optional `summary`, `expires`, `id`, `tags` and declared taxonomy names. Accept a supplied `id` whether or not RSS is enabled.
 Reject any other field, including `aliases` and `markdown`. Forbid free addresses, finished HTML and files.
 
 #### Scenario: Unknown field

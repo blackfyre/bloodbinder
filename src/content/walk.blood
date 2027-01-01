@@ -28,7 +28,15 @@ priv const MAX_LINKED: u64 = 250_000
 
 /// What was read behind links to folders. `first` is the outermost link on the present way, `messages` how many messages there were before the first of all, and `times` how
 /// often each folder was read, by its real path.
-priv struct Links { priv count: u64 = 0, priv first: str = "", priv messages: Option<u64> = .None, priv times: Map<str, u64> = Map.new<str, u64>() }
+priv struct Links {
+    priv count: u64 = 0,
+    priv first: str = "",
+    priv messages: Option<u64> = .None,
+    priv times: Map<str, u64> = Map.new<str, u64>(),
+    priv keeps_aliases: bool = false,
+    /// Files reached through symbolic links, with their resolved paths relative to the source folder.
+    priv aliases: Map<str, str> = Map.new<str, str>(),
+}
 
 priv fn is_over(l: Links) -> bool { l.count > MAX_LINKED }
 
@@ -180,7 +188,13 @@ priv fn walk(source: Source, path: str, name: str, real: str, mut open: Vec<str>
             .File(_) if hidden_name(at, false) is .Some(_) => {},
             .Folder(_) if hidden_name(at, true) is .Some(_) => {},
             // Programs ask for the files in this folder as they are, so nothing in it becomes a page.
-            .File(inner) => if inner == source.theme_real { } else if is_markdown(entry.name) && at.split("/")[0] != PUBLIC_FOLDER { folder.markdown.push(move at) } else { folder.others.push(move at) },
+            .File(inner) => {
+                if inner == source.theme_real { continue }
+                if links.keeps_aliases && (is_link || !links.first.is_empty()) {
+                    links.aliases.insert(at.clone(), inside(source, inner))
+                }
+                if is_markdown(entry.name) && at.split("/")[0] != PUBLIC_FOLDER { folder.markdown.push(move at) } else { folder.others.push(move at) }
+            },
             .Folder(inner) => {
                 let circle = false
                 for o in open { if inner == o || (is_link && is_inside(o, inner)) { circle = true } }

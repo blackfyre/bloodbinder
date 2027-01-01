@@ -1,0 +1,117 @@
+/// Publication rules shared by local pages and content source answers.
+namespace content
+
+priv fn is_blog_post(path: str, section: str) -> bool {
+    if section.is_empty() || path.len() <= section.len() || !path.starts_with(section) || path.byte(section.len()) != '/' { return false }
+    let name = std.text.ascii_lower_str(stem(path))
+    name != "_index" && !(name == "index" && (path.find_from("/", section.len() + 1) ?? path.len()) == path.len())
+}
+
+priv fn check_post(front: Front) fails { Fault } {
+    if !front.is_post { return }
+    if !front.draft && front.date is .None {
+        fail Fault { line: front.opening_line, text: "the post needs a publication date; expected `date`" }
+    }
+    if front.date is .Some(date) && front.post.expires is .Some(expires) && expires.seconds <= date.seconds {
+        fail Fault { line: front.expires_line, text: "`expires` must be later than the publication date ${date.written()}; expected a later date" }
+    }
+}
+
+priv fn check_post_at(file: str, front: Front, before: u64, mut messages: Vec<bloodbinder.Message>) {
+    if bloodbinder.has_errors(messages[before..]) { return }
+    check_post(front) catch { Fault { line, text } => messages.push(error(file, line, text)) }
+}
+
+priv fn valid_post_id(text: str) -> bool {
+    if text.is_empty() || text.len() > 512 { return false }
+    for c in text.chars() {
+        let n: u32 = c
+        if std.text.is_whitespace(c) || n < 32 || n == 0xFFFE || n == 0xFFFF { return false }
+    }
+    true
+}
+
+priv fn exclusion(front: Front, file: str, place: Place, work: Work) -> Option<pages.Exclusion> {
+    if front.draft && !work.drafts { return .Some(.Draft { file: file.clone() }) }
+    if !place.draft.is_empty() { return .Some(.Draft { file: place.draft.clone() }) }
+    if front.is_post {
+        if front.date is .Some(date) && work.now < date.seconds { return .Some(.Future { date }) }
+        if front.post.expires is .Some(date) && work.now >= date.seconds { return .Some(.Expired { date }) }
+    }
+    .None
+}
+
+priv fn count_exclusion(reason: pages.Exclusion, mut work: Work) {
+    match reason {
+        .Draft(_) => work.left_out += 1,
+        .Future(_) => work.future += 1,
+        .Expired(_) => work.expired += 1,
+    }
+}
+
+/// Check the files that would publish, using the paths already resolved by the walk.
+priv fn check_publication_links(mut node: Node, extensions: [extension.Extension], mut work: Work) {
+    if work.aliases.is_empty() { return }
+    let targets = Map.new<str, u64>()
+    for i in 0..work.hidden.len() {
+        let hidden = work.hidden[i]
+        if !hidden.is_post_or_owned || work.givers.contains(hidden.file) { continue }
+        let target = work.aliases.lookup(hidden.file) ?? hidden.file
+        if target == hidden.file || !targets.contains(target) { targets.insert(target.clone(), i) }
+    }
+    if targets.is_empty() { return }
+    let links: Vec<(str, str)> = []
+    note_published_node(node, work.aliases, mut links, mut targets)
+    for f in work.files { note_published_file(f.file, work.aliases, mut links, mut targets) }
+    // A source can still give a draft section that hides an alias below its folder.
+    let pending = [e.table.folder.clone() for e in extensions if work.keeps_fronts && e.description.kind() is .ContentSource]
+    let deferred = Set.new<str>()
+    for (file, resolved) in links {
+        let i = targets.lookup(resolved) ?? continue
+        if pending.find_index({ folder => is_inside(file, folder) }) is .Some(_) {
+            deferred.insert(file.clone())
+        } else {
+            work.messages.push(publication_link_error(file, resolved, work.hidden[i]))
+        }
+    }
+    // Neither the body nor any output of such an alias can be checked until the source answers.
+    if !deferred.is_empty() {
+        omit_aliases(mut node, deferred)
+        work.files = [f.clone() for f in work.files if !deferred.contains(f.file)]
+    }
+}
+
+priv fn note_published_node(node: Node, aliases: Map<str, str>, mut links: Vec<(str, str)>, mut targets: Map<str, u64>) {
+    if node.page.has_file { note_published_file(node.page.file, aliases, mut links, mut targets) }
+    for f in node.page.files { note_published_file(f.file, aliases, mut links, mut targets) }
+    for child in node.nodes { note_published_node(child, aliases, mut links, mut targets) }
+}
+
+priv fn omit_aliases(mut node: Node, deferred: Set<str>) {
+    node.page.files = [f.clone() for f in node.page.files if !deferred.contains(f.file)]
+    let children = std.mem.take(mut node.nodes)
+    for child in move children {
+        if deferred.contains(child.page.file) { continue }
+        omit_aliases(mut child, deferred)
+        node.nodes.push(move child)
+    }
+}
+
+priv fn note_published_file(file: str, aliases: Map<str, str>, mut links: Vec<(str, str)>, mut targets: Map<str, u64>) {
+    if aliases.lookup(file) is .Some(real) {
+        links.push((file.clone(), real.clone()))
+    } else {
+        // The resolved file is itself published. A different path to it can have blog rules of its own.
+        let _ = targets.remove(file)
+    }
+}
+
+priv fn publication_link_error(file: str, resolved: str, target: pages.LeftOut) -> bloodbinder.Message {
+    let why = match target.reason {
+        .Draft(draft) => "it is left out with the draft ${bloodbinder.shown(draft)}",
+        .Future(date) => "its post is not due until ${date.written()}",
+        .Expired(date) => "its post expired at ${date.written()}",
+    }
+    let named = if resolved == target.file { bloodbinder.shown(resolved) } else { "${bloodbinder.shown(resolved)}, reached by the excluded ${bloodbinder.shown(target.file)}" }
+    error(file, 0, "this link leads to $named, but $why; expected a target that is published under its own name. ${target.reason.preview()}")
+}

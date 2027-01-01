@@ -12,8 +12,8 @@ priv fn example_secrets() -> programs.Secrets { programs.secrets_for([("BOOKS_TO
 priv fn example_ready() -> Vec<programs.Ready> { [programs.ready_for([("BOOKS_TOKEN", "tok/é-4f1c9a")]), programs.ready_for([("FILMS_TOKEN", "films-4f1c9a"), ("LONG", "both-1234-and"), ("LONGER", "1234-and-more")]), programs.ready_for([("PART", "1234-and")])] }
 
 /// What the extension `e` gives with these lines, each as `programs.run` hands it over.
-priv fn answers_of(e: extension.Extension, lines: [str]) -> Answers fails { extension.Failure } {
-    let c = Conversation.new(e)
+priv fn answers_of(e: extension.Extension, lines: [str], blog_section: str = "") -> Answers fails { extension.Failure } {
+    let c = Conversation.new(e, blog_section)
     let secrets = example_secrets()
     let is_done = false
     for i in 0..lines.len() {
@@ -110,7 +110,8 @@ test "every bad conversation of schemas/ is refused with its category" {
             for e in std.sys.Fs.list("schemas/content-source-1/answer/$folder")? {
                 count += 1
                 let lines = std.sys.Fs.read_text("schemas/content-source-1/answer/$folder/${e.name}")?.lines()
-                let category = try { let _ = answers_of(source("books", "books", false), lines)?; "" } catch { extension.Failure { category, .. } => category.name() }
+                let section = if e.name.starts_with("blog-") { "books" } else { "" }
+                let category = try { let _ = answers_of(source("books", "books", false), lines, section)?; "" } catch { extension.Failure { category, .. } => category.name() }
                 let parts = e.name.split(".")
                 let wanted = if folder == "valid" { "" } else { parts[parts.len() - 2].clone() }
                 if category != wanted { std.test.fail_msg("$folder/${e.name}: `$category`, ${said(lines)}") }
@@ -458,6 +459,25 @@ test "no part of a token is shown where a name is there twice or a value has two
         let .Stop { failure: f } = c.take(programs.Line { number: 1, bytes: std.bytes.of_str(line) }, secrets) else { assert false; return }
         assert f.category.name() == category && !f.text.contains("begin-of-it") && !f.text.contains("cdefgh")
         expect(line, f.text, wanted)
+    }
+}
+
+test "blog answer fields are scoped to posts and compared across runs" {
+    let e = source("books", "books", false)
+    let done = "{\"done\":true}"
+    let a_line = page(r#""path":"x.md","date":"2030-05-02","summary":"Oak","expires":"2030-05-03","id":"urn:example:oak""#)
+    let b_line = page(r#""id":"urn:example:ash","expires":"2030-05-04","summary":"Ash","date":"2030-05-02","path":"x.md""#)
+    let a = answers_of(e, [a_line.clone(), done.clone()], "books")?
+    let b = answers_of(e, [b_line.clone(), done.clone()], "books")?
+    assert content.different_fields(a.pages[0], b.pages[0]) == ["summary", "expires", "id"]
+    for fields in [a_line, a_line.replace("x.md", "_index.md"), a_line.replace("x.md", "other/x.md")] {
+        let section = if fields.contains("other/x.md") { "books/news" } else if fields.contains("_index.md") { "books" } else { "" }
+        let message = try {
+            let _ = answers_of(e, [fields.clone(), done.clone()], section)?
+            ""
+        } catch { failure => failure.message().line_of_text() }
+        expect(fields, message, "extension books: answer: line 1, page")
+        expect(fields, message, "unknown field `summary`")
     }
 }
 

@@ -1,0 +1,68 @@
+[notes-site]
+exit 0
+stdout:
+2 pages in <output>: 5 files written, 0 unchanged, 0 removed
+stderr:
+tomorrow.md:4: warning: unknown key `tags`. Put keys of your own below `params`. Templates find it in the page's parameters
+tomorrow.md:5: warning: unknown key `summary`. Put keys of your own below `params`. Templates find it in the page's parameters
+tomorrow.md:6: warning: unknown key `expires`. Put keys of your own below `params`. Templates find it in the page's parameters
+tomorrow.md:7: warning: unknown key `id`. Put keys of your own below `params`. Templates find it in the page's parameters
+files:
+05937d3e12bfd71a9a06654b64966f4991ee3c4a230fa19d43302fee2fa5a0e1  ./404.html
+73971dd6414bcc907f81c0bea7610b0e270f63a32100137a6337f27b51e524a6  ./data/reading.toml
+3c823a665d345977c89ff9739bb9b3e979aeb657e138bcccdbfb63bcf8e8fe6c  ./index.html
+01064981186064e00c5a0fe11d49b03394f11571975ab95a5b526b1313e6d251  ./style-010649811860.css
+ad56e5192f667c42c2caf005872ce2b69353ab5abb203ffd8c9f3c8fe647421f  ./tomorrow/index.html
+[notes-strict]
+exit 1
+stdout:
+stderr:
+tomorrow.md:4: warning: unknown key `tags`. Put keys of your own below `params`. Templates find it in the page's parameters
+tomorrow.md:5: warning: unknown key `summary`. Put keys of your own below `params`. Templates find it in the page's parameters
+tomorrow.md:6: warning: unknown key `expires`. Put keys of your own below `params`. Templates find it in the page's parameters
+tomorrow.md:7: warning: unknown key `id`. Put keys of your own below `params`. Templates find it in the page's parameters
+nothing was written: 4 warnings, and --strict takes each as an error
+files:
+[example-site]
+exit 0
+stdout:
+11 pages in <output>: 14 files written, 0 unchanged, 0 removed
+stderr:
+files:
+c5d843cb41d6706ae350fbf5537b9d2e430485a941f193231dc10aa95e92070f  ./404.html
+1b2e23fd4498be894c8022dbbfd6c465ad70ead90ddfd797ab401d3d48a364ac  ./guide/elements/index.html
+269a9137e65f303d940fbf098a14a59b8d1311cfdd8962c6273561500ce7edf4  ./guide/index.html
+892f99847d782640cb76ab6973dc12647a41694bbee9a7498ea824145bf0c689  ./guide/joints/dovetail/index.html
+1d078f3c246ea0aa5b518ad2a937a77f5701a02ddbdc4f31bc69ca713b68cc8d  ./guide/joints/hand/chisel/index.html
+a03c140065fbfcc4e067a667dc583d3567875038ff97d29d2eaddd7e38eb273d  ./guide/joints/hand/index.html
+5415e5dab4507d1330ca6fda07a742d9ed80b6b1aba9af57956fee8b76fd6f46  ./guide/joints/index.html
+35cf8c77c4d5c4ac05cc3e87752c04efad391904befd97700ebf81282e5c4bcd  ./guide/joints/lap/index.html
+b0713f6c4a6abc89bf44b5963108c984e5862756ab999b30a84138adb90d4f11  ./guide/saw.svg
+372665fa1f79090e13352df37cad64ad831b0b2cdbebaf44108359df1c0161ad  ./index.html
+55c70e78a016e4e7b7d971351e7130e7192e48cbe0ab22025ba4d365bc516838  ./notes/a-very-long-title/index.html
+5192d730e9483cc72e57279da31bcef980dddbc107facb4648e87273f6db5846  ./notes/index.html
+2472eaf3bbb5fdbf343d93a3df7e535d9083168fc55534f7e9cfe3dcaf90e479  ./notes/plain/index.html
+01064981186064e00c5a0fe11d49b03394f11571975ab95a5b526b1313e6d251  ./style-010649811860.css
+[documentation-site]
+exit 0
+stdout:
+15 pages in <output>: 17 files written, 0 unchanged, 0 removed
+stderr:
+files:
+fcd1b5d0f9c39d9703c77843ee7718f8a1cabcde9ae5023d4794ef4285ea19f2  ./404.html
+29f243e860e562edfa15d5d1a74956b01d0dbb3f2cbf78bc0f4332fc3c4a0ecd  ./content-sources/index.html
+f2cc9a9277451d50186b0d79639b1c11cbc2187ecea27e41bde2e21c432dd7dc  ./content/index.html
+2a97371f35825ae517c1ddf9fd67f5a871a1245b00f137a9c739fb9ad563ffc8  ./elements/index.html
+25719042419b4475da1205679c14ffa6beaaec3b71cacfc16870fe65f572ba6c  ./functions/index.html
+1280ba5c0627cdea68b1c595a6e345b5104ff20f79e1352489ca9c6377e9d477  ./highlighting/index.html
+506de7ef213be88c3a3068a9a2a5fc93ac767a48d27b71f56c726fe94c686de7  ./index.html
+c0370ccba77f2a8cda1feeaffff771367820077693603dba7a854fded16b6eef  ./languages/index.html
+d0d52fd30fff2a17fb3bfd787d6a4ea8b39078b5185cc3369349a9621b335aaa  ./look/index.html
+0920d5a2eff116930421db554800a38302228da7e9fd2d89d18c017a03fe5c51  ./markdown/index.html
+d3afceb343cc725ea6a502c08bd38818d6e3cfe6cc88de11478eb918fe5ffe55  ./publish/index.html
+60f18907a919c04d76550ef4e98b93dd6bbb6019e09538deacbf66f35f173991  ./quick-start/index.html
+b09eb2629e0eee9254ab4fff30c7bcd805a754420028f72bcba7998444a26dc3  ./settings/index.html
+3887c92894fe881bb0ac142793d238832486409f14ce775089c9e854be336383  ./shortcodes/index.html
+b996ea88bbb72ab1e75da8cff272f6c315caaae7116db32b8cafc330729d3582  ./status/index.html
+01064981186064e00c5a0fe11d49b03394f11571975ab95a5b526b1313e6d251  ./style-010649811860.css
+4f2f684dcbbe78914c76eb5b560ce09457c8dbf1027ef795a9eb0b128b3f99e1  ./templates/index.html

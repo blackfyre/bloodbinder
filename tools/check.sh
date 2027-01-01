@@ -41,7 +41,10 @@ part_command() { "$here/dev" sh tools/command.sh; }
 part_example() { "$here/dev" sh tools/example.sh; }
 part_look() { "$here/tools/look.sh"; }
 # What it leaves in out/release is what it checked.
-part_release() { "$here/tools/release.sh" && "$here/tools/check-release.sh"; }
+part_release() {
+  "$here/tools/release.sh" && "$here/tools/check-release.sh" &&
+    "$here/tools/check-blog-compatibility.sh" "$root/out/release/bloodbinder-linux-x86_64"
+}
 # It takes the program that the part "release" made. Alone, it makes that program first.
 part_docs() { case "$chosen" in *" release "*) ;; *) "$here/tools/release.sh" ;; esac && "$here/tools/docs.sh"; }
 # It takes the same program.

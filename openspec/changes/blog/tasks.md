@@ -13,9 +13,9 @@ Merge them in order before group 2. Keep the new settings internal until the lis
 
 ### 1A. Publication and input
 
-- [ ] 1.1 Capture version 0.3.0 output and diagnostics for notes, the example and documentation. Include strict mode, future dates, existing parameter names, template helpers and copied data. Compare after each group.
-- [ ] 1.2 Connect settings, section selection and one clock to local and returned pages. Test offsets, equal boundaries, expiry, dated and undated drafts, hidden files, missing dates on published posts and links to excluded targets. Compare fixed-clock builds with reversed source answers.
-- [ ] 1.3 Add scoped top-level fields for summaries and expiry. Preserve unknown-field behaviour elsewhere. Extend the page answer, reader and comparison together. Include valid and invalid fixtures. Run `tools/check.sh schemas extensions` for every change to answers.
+- [x] 1.1 Capture version 0.3.0 output and diagnostics for notes, the example and documentation. Include strict mode, future dates, existing parameter names, template helpers and copied data. Compare after each group.
+- [x] 1.2 Connect settings, section selection and one clock to local and returned pages. Test offsets, equal boundaries, expiry, dated and undated drafts, hidden files, missing dates on published posts and links to excluded targets. Compare fixed-clock builds with reversed source answers.
+- [x] 1.3 Add scoped top-level fields for summaries and expiry. Preserve unknown-field behaviour elsewhere. Accept and check supplied post identifiers with RSS off. Extend the page answer, reader and comparison together. Include valid and invalid fixtures. Run `tools/check.sh schemas extensions` for every change to answers.
 
 ### 1B. The paged section
 
@@ -31,7 +31,7 @@ Merge them in order before group 2. Keep the new settings internal until the lis
 
 ## 3. Full-text RSS and first release boundary
 
-- [ ] 3.1 Test the single feed switch, default address, overrides and refused table. Check identifiers and public membership before limiting. Compare an imported fixture before and after a move. Test duplicate, missing and malformed identifiers outside the window. Add optional `id` to the answer schema. Require it on every non-draft post with RSS enabled. Test all missing fields together, suggestion syntax, distinct values, overflow, no input writes and local checks before programs.
+- [ ] 3.1 Test the single feed switch, default address, overrides and refused table. Check identifiers and public membership before limiting. Compare an imported fixture before and after a move. Test duplicate, missing and malformed identifiers outside the window. Require `id` on every non-draft post with RSS enabled. Test all missing fields together, suggestion syntax, distinct values, overflow, no input writes and local checks before programs.
 - [ ] 3.2 Render feed parts, absolute addresses and XML. Verify the pinned XML package, import rules and licences. Test nested variants, permitted raw HTML, tables, footnotes, query strings, code text, Lua isolation and unused variants. Check invalid scalars, hostile attributes, unsupported HTML and byte limits.
 - [ ] 3.3 Add an independent RSS validator to the offline browser check. Reject DTDs before XML parsing. Use DOMParser in XML mode and check namespace, version, required fields, self link, dates, distinct guids, order and item count against fixtures. Parse each description as HTML and compare body text and absolute destinations. Check local destinations against the site, including fragments.
 - [ ] 3.4 Prove failure with malformed XML, a missing channel field, repeated guid, wrong date, truncated body and relative image in separate fixtures. Run with networking disabled. Verify discovery, unchanged output on failure and byte equality across repeated builds.

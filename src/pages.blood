@@ -70,6 +70,13 @@ pub struct File { pub file: str, pub address: str, pub url: str, pub size: Size 
 @derive(Eq, Show)
 pub enum Size { Unknown, Broken { why: str }, Pixels { width: u64, height: u64 } }
 
+/// Fields read only on a post. The publication date is the page's ordinary date.
+pub struct Post {
+    pub summary: Option<str> = .None,
+    pub expires: Option<Date> = .None,
+    pub id: Option<str> = .None,
+}
+
 pub struct Page {
     pub kind: Kind,
     /// The path in the source folder; for a section or home page without a file of its own, the folder's path with a slash at the end.
@@ -85,6 +92,7 @@ pub struct Page {
     pub description: str,
     pub date: Option<Date>,
     pub updated: Option<Date>,
+    pub post: Option<Post> = .None,
     pub weight: Option<i64>,
     /// The template that the front matter names, or empty, and the line of the file that names it.
     pub template: str,
@@ -112,6 +120,8 @@ pub struct Settings {
     /// The path of the output folder.
     pub output: str = "",
     pub raw_html: bool = false,
+    /// Exact source folder of the blog, or empty.
+    pub blog_section: str = "",
     /// The theme file's path in the source folder, or empty.
     pub theme: str = "",
     pub params: Vec<Entry> = [],
@@ -132,14 +142,36 @@ pub struct Site {
     /// The extensions that the settings name, in the order of their names.
     pub extensions: Vec<extension.Extension> = [],
     pub drafts_left_out: u64,
-    /// What is not published because of a draft, for messages about links that lead there.
+    pub future_left_out: u64 = 0,
+    pub expired_left_out: u64 = 0,
+    /// What is excluded, for messages about links that lead there.
     pub left_out: Vec<LeftOut> = [],
 }
 
-/// A page or another file that belongs to a draft. `file` and `address` are as those of a page or file that is published, and `draft` is the file that is marked
-/// as one: `file` itself, or the page of a folder around it. For a folder without a page of its own, which holds only drafts, it is the first of them. `template` is
-/// the one that the front matter of a page names, or empty.
-pub struct LeftOut { pub file: str, pub address: str, pub draft: str, pub is_page: bool, pub template: str = "" }
+pub enum Exclusion {
+    Draft { file: str },
+    Future { date: Date },
+    Expired { date: Date },
+}
+
+/// A page or file that was excluded. Its addresses still explain links that would otherwise be broken.
+pub struct LeftOut {
+    pub file: str,
+    pub address: str,
+    pub reason: Exclusion,
+    pub is_page: bool,
+    pub is_post_or_owned: bool = false,
+    pub template: str = "",
+}
+
+/// The option that can make an excluded target visible.
+pub fn Exclusion.preview(reason: Exclusion) -> str {
+    match reason {
+        .Draft(_) => "The option `--drafts` builds drafts too",
+        .Future(date) => "Use `--clock` at or after ${date.written()} to preview it",
+        .Expired(date) => "Use `--clock` before ${date.written()} to preview it",
+    }
+}
 
 /// The path in the output folder of what is published at `address`.
 pub fn output_path(address: str) -> str {

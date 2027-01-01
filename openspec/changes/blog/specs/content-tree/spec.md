@@ -1,3 +1,24 @@
+## ADDED Requirements
+
+### Requirement: Symbolic links to excluded posts
+With `[blog]` enabled, a symbolic link that would publish an excluded post or one of its owned files under another name SHALL cause an error before writing. Follow links in parent folders when finding the target. Name the link, target, reason and the preview option that helps. Apply the same publication decision to the target and to any post at the link's path.
+
+#### Scenario: An ordinary page would publish a future post
+- **WHEN** `about.md` is a symbolic link to a future `news/tree.md` and the blog section is `news`
+- **THEN** the build names both paths, the publication date and `--clock`, and writes nothing
+
+#### Scenario: A folder link would publish an owned file
+- **WHEN** a symbolic link to a parent of an expired page folder would publish its picture
+- **THEN** the build names the picture paths, the expiry and `--clock`, and writes nothing
+
+#### Scenario: Both paths are excluded
+- **WHEN** a post path is a symbolic link to a future post and both paths are excluded
+- **THEN** neither path is published and the link causes no error
+
+#### Scenario: Preview includes the target
+- **WHEN** the preview options make the target visible
+- **THEN** the link follows the ordinary rules for symbolic links
+
 ## MODIFIED Requirements
 
 ### Requirement: Place gives the address
@@ -35,9 +56,9 @@ Every other folder that contains pages SHALL become a section with a page that l
 
 ### Requirement: Front matter
 A page SHALL accept YAML front matter between `---` lines or TOML front matter between `+++` lines, with `title`, `description`, `date`, `updated`, `draft`, `weight`, `slug`, `url`, `template` and `params`.
-Only on posts accept `summary`, `expires`, `tags` and configured taxonomy names, plus `id` only with RSS on.
+Only on posts accept `summary`, `expires`, `id`, `tags` and configured taxonomy names. `id` stays known with RSS off.
 Accept `aliases` and `markdown` on local pages only with their respective site switches.
-Only active names count as known keys. Read them at the top level only.
+Read active keys at the top level only.
 
 #### Scenario: Unknown key
 - **WHEN** the front matter has a key outside the active names

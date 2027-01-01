@@ -32,7 +32,7 @@ For RSS, add `feed = true` under `[blog]`. Set the site's `base_url` above the t
 The feed uses `/feed.xml` so that moving or renaming the section leaves subscriptions intact.
 For RSS the site title falls back to the home title. An absent description uses that title to keep the channel complete.
 
-With RSS off, a post can start like this. With RSS on, also supply `id` as described below.
+A post can start like this. It can keep its `id` with RSS off. With RSS on, every non-draft post needs an `id` as described below.
 
 ```yaml
 ---
@@ -163,7 +163,7 @@ Never turn a source field into a file read, alias, raw copy or free page address
 A program supplying posts must provide dates and, when RSS is on, identifiers for non-drafts.
 A program supporting older builds must omit new fields for those builds.
 Run valid conversation fixtures with their matching site settings. Test unknown taxonomy names separately as site validation errors.
-In merge 2 reserve `id` explicitly in the schema so adding the string field in merge 3 never narrows an allowed list field.
+In group 1A, add `summary`, `expires` and `id` to the schema and check them on posts. Group 2 opens the schema to taxonomy lists. Group 3 requires `id` on non-drafts with RSS on.
 
 ### Feed rendering
 
