@@ -26,7 +26,7 @@ The form is [TOML](https://toml.io): a text always stands in quotation marks.
 | `description` | text | empty |
 | `language` | code such as `"en"` or `"pt-BR"` | `"en"` |
 | `base_url` | address such as `"https://example.org/docs/"` | addresses start at `/` |
-| `output` | path of a folder, seen from the source folder | `"public"` |
+| `output` | path of a [folder in the source folder](#which-folder-a-site-can-choose), seen from there | `"public"` |
 | `raw_html` | `true` or `false` | `false` |
 | `theme` | path of a theme file in the source folder | the built-in colours |
 | `extensions` | a table `[extensions.NAME]` for each extension in the folder `extensions/NAME` that the site uses | no extensions |
@@ -91,6 +91,26 @@ The exit code is 0 when all is well, 1 when something is wrong with the site, an
   If you committed `.bloodbinder` before, `git rm -r --cached .bloodbinder` takes it out of the repository and keeps your files.
 - **If you copy a source folder, remove `.bloodbinder` from the copy.** Otherwise a build of the copy into the same output folder takes the files of the original's site for its own, and
   changes or removes them.
+
+### Which folder a site can choose
+
+The setting `output` names a folder inside the source folder, and so does `public` without it. The build stops before it writes anything when that folder is
+
+- outside the source folder, also when a link leads there;
+- behind a name that begins with a dot, such as `.github`, because tools keep their own files there.
+
+Somebody else may have written the site that you build, so only you can choose another place. Name it on the command line:
+
+```sh
+bloodbinder build notes --out FOLDER
+```
+
+`--out` takes folders outside the source folder too. Only a path that leads outside through a link *in* the source folder is refused, because that link belongs to the site. Then write
+the real path, which the message names.
+
+> [!WARNING]
+> Build a site that you do not trust into a new, empty folder. It can bring a list in `.bloodbinder` that calls files in your folder its own, and the build would replace or remove
+> those whose content the author of the list knows. It would also remove empty folders that the list names.
 
 ### If you change the output folder
 

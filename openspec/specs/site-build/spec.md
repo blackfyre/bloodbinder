@@ -41,6 +41,39 @@ The output SHALL go to `public` inside the source folder unless `--out` or the c
 - **WHEN** `--out` or the setting `output` names a folder `.git` or a folder in one, in capitals or not, also through a link, or `.git` is itself a link to another folder
 - **THEN** the build changes nothing, names the folder and says why it is refused, and the exit code is 1
 
+### Requirement: Folder that a site can choose
+The folder of the setting `output`, or `public` without it, SHALL be used only when its real path is below that of the source folder and no name on the way
+begins with a dot. `--out` SHALL keep its free choice, except for a path that leads through a link in the source folder to a place outside. A refusal SHALL come
+before anything is written and before a program of the site starts.
+
+#### Scenario: Setting that leads outside
+- **WHEN** line 2 of `bloodbinder.toml` has `output = "../x"`, an absolute path outside the source folder, or the path of a link that leads outside, whether the folder exists or not
+- **THEN** nothing is written anywhere, the message has `bloodbinder.toml:2`, the real place and `--out FOLDER`, and the exit code is 1
+
+#### Scenario: Setting that stays inside
+- **WHEN** `output` is `sites/new`, or an absolute path or a link that leads to a folder below the source folder, and no name on the way begins with a dot
+- **THEN** the site is written there
+
+#### Scenario: Folder of a tool
+- **WHEN** `output` is `.github/workflows`, or a link whose target is below `.github` in the source folder
+- **THEN** nothing is written, the message has the line and the name `.github`, and the exit code is 1
+
+#### Scenario: Link with the name public
+- **WHEN** no setting names a folder, and `public` in the source folder is a link that leads outside
+- **THEN** nothing is written, the message names `public`, the real place and `--out FOLDER`, and the exit code is 1
+
+#### Scenario: Site that is built elsewhere
+- **WHEN** a site is refused for one of these reasons and is built again with `--out` and a folder outside the source folder
+- **THEN** it is written there, and no file of the site has to be changed for it
+
+#### Scenario: Option that leads through a link of the site
+- **WHEN** `--out` names a path that leads through a link in the source folder to a place outside it, also when a link of the user leads to that link
+- **THEN** nothing is written, the message names the link and the real place and says to write the real path, and the exit code is 1
+
+#### Scenario: Command that writes no site
+- **WHEN** `output` names a folder outside the source folder, and the user runs `bloodbinder explain` for a page of the site
+- **THEN** it answers as for any other site
+
 ### Requirement: Only own files are changed
 The command SHALL overwrite or remove an output file only when an earlier build of the same source folder wrote it, it still has the content that this build
 gave it, and the present build has other content for it or none. Every other file in the output folder is foreign and SHALL keep its place and its content. The
@@ -97,11 +130,15 @@ command SHALL write no file through a link inside the output folder.
 
 ### Requirement: List of own files
 The command SHALL keep the paths and the hashes of the files that it wrote in `.bloodbinder/` in the source folder, one list for each output folder. Without a
-list, every file in the output folder is foreign. A list that is damaged, or that names a place outside the output folder, SHALL stop the build before it changes
-anything. So SHALL a source folder in which the list cannot be saved.
+list, every file in the output folder is foreign. A list that is damaged, or that names a path that is refused as an address, such as one outside the output
+folder or in a repository `.git`, SHALL stop the build before it changes anything. So SHALL a source folder in which the list cannot be saved.
 
 #### Scenario: List names a file outside
 - **WHEN** the list was edited and names `../thesis.txt`
+- **THEN** no file has changed, the error names the list and says what to do, and the exit code is 1
+
+#### Scenario: List names a file in a repository
+- **WHEN** a list names `.git/HEAD` or `a/.git/HEAD`, also in another spelling that some disk takes for it, and the file there has the content that the list says
 - **THEN** no file has changed, the error names the list and says what to do, and the exit code is 1
 
 #### Scenario: Nothing to save in a folder that cannot be written to
