@@ -92,6 +92,8 @@ priv fn change(root: str, what: str) -> str needs { std.sys.Fs, std.sys.Env.Test
         "mode" => set_rights("$folder/books.py", 493)?,
         "empty folder" => std.sys.Fs.make_dir_all("$folder/empty")?,
         "hidden file" => put("$folder/data/.x", "")?,
+        "command" => put("$folder/extension.toml", BOOKS.replace("'books.py'", "'books.py', 'data'"))?,
+        "order of parts" => put("$folder/extension.toml", BOOKS.replace("'books.py'", "'data', 'books.py'"))?,
         "file gone" => std.sys.Fs.remove("$folder/data/books.json")?,
         "folder for a file" => { std.sys.Fs.remove("$folder/data/books.json")?; std.sys.Fs.make_dir_all("$folder/data/books.json")? },
         "link" => std.sys.Fs.symlink("books.py", "$folder/other.py")?,
@@ -115,6 +117,7 @@ test "each change of a byte, name, mode, setting or place ends the agreement" {
         for (what, said) in [
             ("byte", "changed: books.py."), ("name", "new: library.py; gone: books.py."), ("mode", "changed: books.py, before cannot be executed, now can be executed."), ("empty folder", "new: empty."),
             ("hidden file", "new: data/.x."), ("file gone", "gone: data/books.json."), ("folder for a file", "changed: data/books.json, before cannot be executed, now a folder."), ("link", "this is a link"),
+            ("command", "changed: extension.toml"), ("order of parts", "changed: extension.toml"),
             ("setting", "changed: setting settings.file, before \"a\", now \"b\"."), ("kind of a setting", "changed: setting settings.limit, before 3, now \"3\"."), ("order of settings", "changed: the order of the settings"),
             ("raw_html", "new: setting raw_html, now false."), ("granted variable", "changed: setting env, before [\"BOOKS_TOKEN\"], now [\"BOOKS_TOKEN\", \"OTHER\"]."),
             ("base_url", "changed: base_url, before \"https://example.org/\", now \"https://example.com/\"."), ("language", "changed: language, before \"hu\", now \"en\"."),
@@ -124,14 +127,58 @@ test "each change of a byte, name, mode, setting or place ends the agreement" {
             defer std.r#test.TempDir.close(move dir)?
             let root = dir.path().clone()
             make_site(root)?
+            if what == "order of parts" { let _ = change(root, "command")? }
             let print = agree("$root/site")?
             let now = change(root, what)?
             let text = build(now, .Record)
             expect(what, text, said)
             let by_fingerprint = build(now, .Fingerprint(print.clone()))
             if what.contains("place") || what.contains("target") { if by_fingerprint != "ok" { std.test.fail_msg("$what: $by_fingerprint") } }
-            else if what != "link" { expect(what, by_fingerprint, "the fingerprint given with `--allow-run` is not that") }
+            else if what == "link" { expect(what, by_fingerprint, said) }
+            else { expect(what, by_fingerprint, "the fingerprint given with `--allow-run` is not that") }
         }
+    }
+}
+
+test "a link in place of a file, folder or extension ends both forms of agreement" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        for path in ["books/books.py", "books/data", "books"] {
+            let dir = std.r#test.TempDir.with_prefix("agreement")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            make_site(root)?
+            let print = agree("$root/site")?
+            let old = "$root/site/extensions/$path"
+            std.sys.Fs.rename(old, "$root/old")?
+            std.sys.Fs.symlink("$root/old", old)?
+            for how in [Permission.Record, .Fingerprint(print.clone())] {
+                expect(path, build("$root/site", how), "link")
+            }
+        }
+    }
+}
+
+test "two sites with books have separate agreements by real path" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("agreement")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        std.sys.Fs.rename("$root/site", "$root/other")?
+        make_site(root)?
+        let print = agree("$root/site")?
+        std.sys.Fs.symlink("$root/site", "$root/link")?
+        assert build("$root/link", .Record) == "ok"
+        expect("same extension", build("$root/other", .Record), "nobody has agreed")
+        assert build("$root/other", .Fingerprint(print)) == "ok"
+        put("$root/other/extensions/books/books.py", "print(2)")?
+        let _ = agree("$root/other")?
+        std.sys.Fs.rename("$root/site", "$root/first")?
+        std.sys.Fs.rename("$root/other", "$root/site")?
+        expect("another site in its place", build("$root/link", .Record), "changed: books.py")
+        // The real path and the terms count, even when the folder itself is new.
+        put("$root/site/extensions/books/books.py", "print(1)")?
+        assert build("$root/site", .Record) == "ok"
     }
 }
 
@@ -270,6 +317,29 @@ test "a folder for records that is relative, a link, or open to others is not us
     }
 }
 
+test "a private copy needs an absolute path and a folder of our own" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        for (what, said) in [("relative", "is no absolute path"), ("link", "is a link"), ("file", "is not a folder"), ("rights", "other accounts could write to")] {
+            let dir = std.r#test.TempDir.with_prefix("agreement")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            make_site(root)?
+            let print = agree("$root/site")?
+            let copies = "$root/home/.cache/bloodbinder/copies"
+            std.sys.Fs.rename(copies, "$root/old")?
+            match what {
+                "relative" => std.sys.Env.TestControl.set("XDG_CACHE_HOME", "home/.cache"),
+                "link" => std.sys.Fs.symlink("$root/old", copies)?,
+                "file" => put(copies, "")?,
+                _ => { std.sys.Fs.make_dir_all(copies)?; set_rights(copies, 504)? },
+            }
+            expect(what, build("$root/site", .Record), said)
+            expect(what, build("$root/site", .Fingerprint(print)), said)
+            assert names_in("$root/old") == ""
+        }
+    }
+}
+
 test "a folder of another account is not used" {
     provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
         // Everything in `/usr` belongs to the administrator, whom these tests do not run as.
@@ -280,7 +350,7 @@ test "a folder of another account is not used" {
 
 test "a record that is damaged, a link, or made for something else is no agreement" {
     provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
-        for (what, said) in [("empty", "is not in the expected form"), ("format", "has the format 2"), ("other site", "belongs to another extension"), ("link", "cannot be read")] {
+        for (what, said) in [("empty", "is not in the expected form"), ("format", "has the format 2"), ("other site", "belongs to another extension"), ("link", "cannot be read"), ("folder", "cannot be read"), ("long", "cannot be read")] {
             let dir = std.r#test.TempDir.with_prefix("agreement")?
             defer std.r#test.TempDir.close(move dir)?
             let root = dir.path().clone()
@@ -292,6 +362,13 @@ test "a record that is damaged, a link, or made for something else is no agreeme
                 "empty" => put(file, "")?,
                 "format" => put(file, text.replace("\"format\":1", "\"format\":2"))?,
                 "other site" => put(file, text.replace("$root/site", "$root/sitf"))?,
+                "folder" => { std.sys.Fs.remove(file)?; std.sys.Fs.make_dir_all(file)? },
+                "long" => {
+                    std.sys.Fs.remove(file)?
+                    let fd = std.sys.Fs.open(file, .CreateNew)?
+                    defer std.sys.Fs.close_quiet(move fd)
+                    std.sys.Fs.truncate(fd, MAX_RECORD + 1)?
+                },
                 _ => { std.sys.Fs.rename(file, "$root/record")?; std.sys.Fs.symlink("$root/record", file)? },
             }
             expect(what, build("$root/site", .Record), said)

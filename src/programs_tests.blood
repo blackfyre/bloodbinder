@@ -113,18 +113,22 @@ test "the child of a program is gone afterwards, whether the program ends or sta
 test "after a signal the program and its child are gone, and the next program does not start" {
     provide { std.sys.Host } {
         assert told(["sh", "signal.sh", "INT"], [], "{}", Limits { })?.end == "signal 2"
+        assert told(["sh", "signal.sh", "QUIT"], [], "{}", Limits { })?.end == "signal 3"
         assert told(["sh", "signal.sh", "TERM"], [], "{}", Limits { })?.end == "signal 15"
         assert told(["sh", "signal.sh", "HUP"], [], "{}", Limits { })?.end == "signal 1"
         let dir = std.r#test.TempDir.with_prefix("programs")?
         defer std.r#test.TempDir.close(move dir)?
         let lines: Vec<str> = []
         let r = Ready { command: Command { extension: "books", folder: dir.path(), program: "/bin/sh", real: "/bin/sh", is_own: false, args: ["-c", "echo x > started"], path: "", variables: [] }, environment: [], secrets: secrets_of([]) }
-        let w = Watch.open()?
-        let _ = try std.sys.Process.kill(std.sys.Process.pid().to_u64(), 15)
-        let end = end_of(r, "{}", Limits { }, w, mut lines)
-        let _ = try (move w).close()
-        let is_there = std.sys.Fs.exists(dir.join("started")?)?
-        assert end == "signal 15" && !is_there
+        let first = Ready { command: Command { args: ["-c", "echo done"], ..r.command.clone() }, ..r.clone() }
+        for signal in [2i32, 3, 15, 1] {
+            let w = Watch.open()?
+            let before = end_of(first, "{}", Limits { }, w, mut lines)
+            let _ = try std.sys.Process.kill(std.sys.Process.pid().to_u64(), signal)
+            let end = end_of(r, "{}", Limits { }, w, mut lines)
+            let _ = try (move w).close()
+            assert before == "ended, done: true" && end == "signal $signal" && !std.sys.Fs.exists(dir.join("started")?)?
+        }
     }
 }
 
@@ -148,10 +152,12 @@ test "the watch has to be open before parallel work, and is closed when the site
 
 test "a signal between the last look and the end of the watch is not lost" {
     provide { std.sys.Host } {
-        let w = Watch.open()?
-        let _ = try std.sys.Process.kill(std.sys.Process.pid().to_u64(), 1)
-        let end = try { (move w).close()?; "closed" } catch { Interrupted { signal } => "signal ${signal.number()}" }
-        assert end == "signal 1"
+        for number in [2i32, 3, 15, 1] {
+            let w = Watch.open()?
+            let _ = try std.sys.Process.kill(std.sys.Process.pid().to_u64(), number)
+            let end = try { (move w).close()?; "closed" } catch { Interrupted { signal } => "signal ${signal.number()}" }
+            assert end == "signal $number"
+        }
     }
 }
 
@@ -243,6 +249,7 @@ test "the environment holds PATH and what was granted, and the program has a ses
             let text = try { told(["perl", "around.pl", "a b", "$$HOME"], ["BOOKS_TOKEN"], "{}", Limits { })?.text() } catch { std.sys.IoError { kind, .. } => "${kind.message()}" }
             std.sys.Fs.close(move held)?
             assert text.starts_with("variable BOOKS_TOKEN=a=b c\nvariable PATH=/") && !text.contains("DEPLOY_KEY") && !text.contains("nosuch") && !text.contains("PATH=relative") && !text.contains(":.")
+            assert text.split("variable ").len() == 3 && !text.contains("\nfile ")
             assert text.contains("\nfolder /") && text.contains("/copy\nargument a b\nargument $$HOME\nsession its own\n")
             // Perl itself ignores the signal 8.
             assert text.ends_with("SigBlk 0000000000000000\nSigIgn 0000000000000080\ndone\nended, done: true")
