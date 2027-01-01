@@ -23,6 +23,8 @@ priv struct Front {
     priv param_lines: Vec<u64> = [],
     priv body: str = "",
     priv body_line: u64 = 1,
+    /// The content source that gave the page, or empty.
+    priv extension: str = "",
 }
 
 @derive(Copy, Eq) priv enum Fence { Yaml, Toml }
@@ -372,6 +374,94 @@ priv fn end_of_words(text: str, to: u64) -> u64 {
     let at = to
     while at > 0 && std.text.is_ascii_space(text.byte(at - 1)) { at -= 1 }
     at
+}
+
+/// A page of a content source as its program gave it, with every field checked. Only `given` makes one. `path` is that of the file that the page would be.
+pub struct Given { pub extension: str, pub path: str, priv front: Front, priv notes: Vec<bloodbinder.Message> }
+
+/// Why there is no page.
+pub struct Refused { pub category: extension.Category, pub text: str }
+
+/// What a page of a source can say.
+priv const GIVEN_KEYS: [str; 11] = ["path", "title", "description", "date", "updated", "draft", "weight", "slug", "template", "params", "body"]
+
+/// A page has as many values as front matter can have. A path is at most so long, and a part of an address fits into the name of a file.
+pub const MAX_VALUES_OF_PAGE: u64 = MAX_VALUES
+priv const MAX_PATH: u64 = 500
+priv const MAX_PART: u64 = 255
+
+/// Checks a page of the content source `name`, whose pages are in `folder`. Front matter forgives more, because its author reads the warnings. A program gets an error for each doubt.
+pub fn given(name: str, folder: str, fields: [pages.Entry]) -> Given fails { Refused } {
+    let front = Front { extension: name.clone() }
+    let path = ""
+    for f in fields {
+        if !is_one_of(f.name, GIVEN_KEYS) {
+            let (like, _) = nearest(f.name, GIVEN_KEYS)
+            fail no_page("unknown field `${brief(f.name)}`; the nearest known field is `$like`. What only your templates know goes into `params`. A newer version of Bloodbinder may know more fields")
+        }
+        if f.value is .Nothing { fail no_page("`${f.name}` is null; expected a value, or a page without this field") }
+        let field = Field { name: f.name.clone(), line: 0, value: f.value.clone(), written: .None }
+        // Some programs write each number with a point.
+        if f.name == "weight" && f.value is .Decimal(n) && n == n.trunc() && n.abs() < 9_007_199_254_740_992.0 { field.value = .Whole(n.to_i64()) }
+        try {
+            match f.name {
+                "path" => path = as_text(field)?,
+                "body" => front.body = with_line_feeds(as_text(field)?),
+                _ => { let none: Vec<bloodbinder.Message> = []; use_field(mut front, "", field, mut none)? },
+            }
+        } catch { Fault { text, .. } => fail no_page(text) }
+    }
+    check_path(path, folder)?
+    if front.slug is .Some(slug) { check_slug(slug, path)? }
+    if front.body.starts_with("\u{FEFF}") { front.body = front.body[3..].clone() }
+    let out = Given { extension: name.clone(), path: "$folder/$path", front, notes: [] }
+    check_body(mut out)?
+    out
+}
+
+priv fn no_page(text: str) -> Refused { Refused { category: .Answer, text: text.clone() } }
+
+priv fn too_much(text: str) -> Refused { Refused { category: .Limit, text: text.clone() } }
+
+priv fn check_path(path: str, folder: str) fails { Refused } {
+    if path.is_empty() { fail no_page("`path` is missing; expected a path such as `dune.md`") }
+    let length: u64 = 0
+    for _ in path.chars() { length += 1 }
+    if length > MAX_PATH { fail too_much("`path` has $length characters; expected at most $MAX_PATH") }
+    if !is_page_path(path) || !(path.ends_with(".md") || path.ends_with(".markdown")) {
+        fail no_page("`path` is ${quoted(path)}; expected a path such as `classics/dune.md`, which ends with `.md` or `.markdown`, without an empty part, a part that begins with a dot, `\\` and control characters")
+    }
+    let parts = "$folder/$path".split("/")
+    if parts.len() - 1 > MAX_FOLDERS { fail too_much("`path` is ${quoted(path)}, which is more than $MAX_FOLDERS folders deep; expected fewer levels") }
+    for part in parts { if segment(part).len() > MAX_PART { fail too_much("`path` is ${quoted(path)}, which has a part of more than $MAX_PART bytes; expected shorter names") } }
+}
+
+priv fn check_slug(slug: str, path: str) fails { Refused } {
+    let part = segment(slug)
+    // A browser takes a backslash for a slash.
+    if !is_page_path(part) || part.contains("/") { fail no_page("`slug` is ${quoted(slug)}; expected one part of an address, such as first-steps, which does not begin with a dot") }
+    if part.len() > MAX_PART { fail too_much("`slug` is ${quoted(slug)}, which has more than $MAX_PART bytes; expected a shorter one") }
+    if bloodbinder.repository_in(part) is .Some(name) { fail no_page("`slug` is ${quoted(slug)}, which is $name; expected another one") }
+    let small = std.text.ascii_lower_str(stem(path))
+    if !path.contains("/") && (small == "index" || small == "_index") {
+        fail no_page("`slug` is ${quoted(slug)}, but this is the page of the folder itself, and its address would be outside that folder; expected no `slug`. The setting `folder` of the extension names the folder")
+    }
+}
+
+/// Front matter in the text would be published, and a draft with it. A program has fields for what it says.
+priv fn check_body(mut g: Given) fails { Refused } {
+    let fault: Option<u64> = .None
+    if misplaced(g.front.body) is .Some(f) { fault = .Some(f.line) } else if front_below(g.front.body, []) is .Some(_) {
+        if front_below(g.front.body, markdown.literal_lines(g.front.body)) is .Some(below) {
+            if below.is_draft { fault = .Some(below.line) } else {
+                g.notes.push(sources.of_page(g.extension, bloodbinder.Message { level: .Warning, file: g.path.clone(), line: below.line,
+                    text: "this line looks like front matter, so it is published as text; expected fields of the page beside `body`. For a horizontal line above words such as these, write `***`" }))
+            }
+        }
+    }
+    if fault is .Some(line) {
+        fail no_page("line $line of `body` looks like front matter, but it would be published as text; expected fields of the page beside `body`, such as `\"draft\": true`. For a horizontal line above words such as these, write `***`")
+    }
 }
 
 priv fn use_field(mut front: Front, file: str, f: Field, mut messages: Vec<bloodbinder.Message>) fails { Fault } {

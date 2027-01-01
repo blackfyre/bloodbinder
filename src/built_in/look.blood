@@ -177,8 +177,8 @@ deleted     #a0111f  #ff9a92
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{% if page != site.home %}{{ page.title }} - {% endif %}{{ site.title }}{% endblock %}</title>
 {% block meta %}{# What search engines and previews of links show. The description of the site is that of its home page.
-   Only the page for unknown addresses is a page without a file, and there is nothing to say about it. #}
-{%- if page.kind != "page" or page.file %}{% set description = page.description or (page == site.home and site.description) %}
+   There is nothing to say about the page for unknown addresses, which has no file. A page of an extension has none either, and is at another address. #}
+{%- if page.kind != "page" or page.file or page.url != site.base_path ~ "404.html" %}{% set description = page.description or (page == site.home and site.description) %}
 {%- if description %}<meta name="description" content="{{ description }}">
 {% endif %}{% if page.absolute_url %}<link rel="canonical" href="{{ page.absolute_url }}">
 <meta property="og:url" content="{{ page.absolute_url }}">

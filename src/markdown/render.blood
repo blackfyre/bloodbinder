@@ -46,6 +46,8 @@ priv struct State {
     priv p: Prepared,
     priv file: str,
     priv raw_html: bool,
+    /// The content source that gave the page, or empty.
+    priv source: str,
     priv heading_ids: bool,
     priv own: template.Elements,
     priv pieces: Vec<Piece>,
@@ -106,7 +108,7 @@ priv fn state(p: Prepared, file: str, first_line: u64, options: Options) -> Stat
     let starts: Vec<u64> = [0]
     for i in 0..p.text.len() { if p.text.byte(i) == '\n' { starts.push(i + 1) } }
     let s = State {
-        p: p.clone(), file: file.clone(), raw_html: options.raw_html, heading_ids: options.heading_ids, own: options.own, pieces: [], quotes: 0, starts, first_line,
+        p: p.clone(), file: file.clone(), raw_html: options.raw_html, source: "", heading_ids: options.heading_ids, own: options.own, pieces: [], quotes: 0, starts, first_line,
         out: [std.bytes.Bytes.new()], open: [], last: [.None], slots: [], headings: [], codes: [], code_slots: [], references: [], notes: [],
         note_of: Map.new<str, u64>(), note_at: Map.new<u64, u64>(), cursor: Cursor { text: "", at: 0, line: 0, last_break: 0 }, targets: [], in_link: 0, in_image: 0,
         waiting: [], image: .None, box: "", task: "", alone: .None, is_only: false, links: [], raw_ids: [], own_ids: [], text_only: "", after_alert: false, plain: "", skipping: "", html_line: 0, messages: [],
@@ -130,6 +132,9 @@ priv fn line_at(s: State, at: u64) -> u64 {
     }
     s.first_line + low
 }
+
+/// What allows raw HTML on this page.
+priv fn with_raw_html(s: State) -> str { if s.source.is_empty() { "`raw_html = true` in bloodbinder.toml" } else { "`raw_html = true` below `[extensions.${s.source}]` in bloodbinder.toml" } }
 
 priv fn warn(mut s: State, line: u64, text: str) {
     s.messages.push(bloodbinder.Message { level: .Warning, file: s.file.clone(), line, text: text.clone() })
@@ -208,13 +213,13 @@ priv fn give(mut s: State, slot: u64, list: [pages.Attribute], line: u64) {
             continue
         }
         if !s.raw_html && refusal(a.name, a.value, element) is .Some(why) {
-            warn(mut s, line, "the attribute `${a.name}` is left out, because it $why. Attributes of any kind need `raw_html = true` in bloodbinder.toml")
+            warn(mut s, line, "the attribute `${a.name}` is left out, because it $why. Attributes of any kind need ${with_raw_html(s)}")
             continue
         }
         if !add_other(mut s.slots[slot], a.name, a.value) { warn(mut s, line, "the attribute `${a.name}` is given twice; expected it once. The first one is used"); continue }
         if a.name == "mark" { s.slots[slot].mark_line = line }
         if !s.raw_html && element is .Code && a.name.starts_with("data-") {
-            warn(mut s, line, "the attribute `${a.name}` is not written to the page, because it $DATA. A template for code can still use it. To write it, set `raw_html = true` in bloodbinder.toml")
+            warn(mut s, line, "the attribute `${a.name}` is not written to the page, because it $DATA. A template for code can still use it. To write it, set ${with_raw_html(s)}")
         }
     }
 }

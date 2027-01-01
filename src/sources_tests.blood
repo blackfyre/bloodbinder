@@ -1,0 +1,412 @@
+/// The scenarios of the specification `content-sources`. Lines come from a test and not from a program, except where a program is named.
+namespace sources
+
+priv fn source(name: str, folder: str, raw_html: bool) -> extension.Extension {
+    extension.Extension { name: name.clone(), description: extension.Description { work: .Source { run: ["python3"], env: [] }, lines: [] }, table: extension.Table { run: true, folder: folder.clone(), raw_html } }
+}
+
+/// The values in `schemas/content-source-1/environment.json`.
+priv fn example_secrets() -> programs.Secrets { programs.secrets_for([("BOOKS_TOKEN", "tok/é-4f1c9a"), ("BOOKS_KEY", "first-line-of-the-key\nsecond-line-of-the-key\n"), ("BOOKS_NUMBER", "1234567890")]) }
+
+/// What the extension `e` gives with these lines, each as `programs.run` hands it over.
+priv fn answers_of(e: extension.Extension, lines: [str]) -> Answers fails { extension.Failure } {
+    let c = Conversation.new(e)
+    let secrets = example_secrets()
+    let is_done = false
+    for i in 0..lines.len() {
+        match c.take(programs.Line { number: i + 1, bytes: std.bytes.of_str(lines[i]) }, secrets) {
+            .More => {},
+            .Done => is_done = true,
+            .Stop { failure } => fail failure.clone(),
+        }
+    }
+    (move c).end(programs.Finished { is_done, output: ["last words"] })?
+}
+
+/// The paths of the pages and the warnings, or the message.
+priv fn said(lines: [str]) -> str {
+    try {
+        let a = answers_of(source("books", "books", false), lines)?
+        "${std.text.join([p.path.clone() for p in a.pages], " ")}${std.text.join(["\n${w.line_of_text()}" for w in a.warnings], "")}"
+    } catch { f => f.message().line_of_text() }
+}
+
+priv fn page(fields: str) -> str { "{\"page\": {$fields}}" }
+
+/// What one page with these fields leads to.
+priv fn about(fields: str) -> str { said([page(fields), "{\"done\": true}"]) }
+
+priv fn expect(what: str, text: str, wanted: str) needs { std.test.Asserts } { if !text.contains(wanted) { std.test.fail_msg("$what: expected `$wanted` in `$text`") } }
+
+/// A content source of a site: its name, its folder, whether it may have raw HTML, and the lines of its answer.
+priv struct Given { priv name: str, priv folder: str, priv raw_html: bool, priv lines: Vec<str> }
+
+priv fn books(lines: [str]) -> Given { Given { name: "books", folder: "books", raw_html: false, lines: lines.to_vec() } }
+
+/// Puts the files and the sources into `/s`, and reads the whole site as a build will.
+priv fn reading_of(files: [(str, str)], given: [Given]) -> content.Reading needs { std.sys.Fs } fails { std.sys.IoError, extension.Failure } {
+    std.sys.Fs.make_dir_all("/s")?
+    let settings = ""
+    for f in files { if f.0 == "bloodbinder.toml" { settings.push("${f.1}\n") } else { put("/s/${f.0}", f.1)? } }
+    for g in given {
+        settings.push("[extensions.${g.name}]\nrun = true\nfolder = '${g.folder}'\nraw_html = ${g.raw_html}\n")
+        put("/s/extensions/${g.name}/extension.toml", "interface = 1\nkind = 'content-source'\nrun = ['python3']\n")?
+    }
+    put("/s/bloodbinder.toml", settings)?
+    let first = content.read("/s", content.Options { runs_extensions: true })
+    if first.site is .None || first.base is .None { return first }
+    let (.Some(site), .Some(base)) = (first.site, first.base) else { return content.Reading { site: .None, messages: [] } }
+    let all: Vec<content.Given> = []
+    for e in site.extensions { for g in given { if g.name == e.name { for p in answers_of(e, g.lines)?.pages { all.push(p.clone()) } } } }
+    content.with_pages(base, all)
+}
+
+priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+priv fn listed(messages: [bloodbinder.Message]) -> str { std.text.join(["${m.line_of_text()}\n" for m in messages], "") }
+
+/// All messages, then each page with its title, in the order of the site, and its place among the lists of the page above it.
+priv fn outline(files: [(str, str)], given: [Given]) -> str fails { std.sys.IoError, extension.Failure } {
+    let out = ""
+    provide { std.sys.MemFs } {
+        let r = reading_of(files, given)?
+        out.push(listed(r.messages))
+        if r.site is .Some(site) {
+            for p in site.pages { out.push("${match p.kind { .Home => "Home", .Section => "Section", .Page => "Page" }} ${p.address} ${p.title} ${p.pages.len()} ${p.sections.len()} ${[site.pages[i].title.clone() for i in p.pages]}\n") }
+            if site.drafts_left_out > 0 { out.push("drafts: ${site.drafts_left_out}\n") }
+        }
+    }
+    out
+}
+
+/// The page at `address` as it is written, after all messages.
+priv fn written_page(files: [(str, str)], given: [Given], address: str) -> str fails { std.sys.IoError, extension.Failure } {
+    let out = ""
+    provide { std.sys.MemFs } {
+        let r = reading_of(files, given)?
+        out.push(listed(r.messages))
+        if r.site is .Some(site) {
+            let texts = markdown.render_site(site, highlight.Library.load([]))
+            let own = bloodbinder.own_templates("/s", site)
+            let w = template.write_site(site, texts.contents, own.sources, "/style.css")
+            out.push("${listed(texts.messages)}${listed(own.messages)}${listed(w.messages)}")
+            if address == "404" { out.push(w.not_found) }
+            if w.pages is .Some(all) { for i in 0..all.len() { if site.pages[i].address == address { out.push(all[i]) } } }
+        }
+    }
+    out
+}
+
+test "every bad conversation of schemas/ is refused with its category" {
+    let count: u64 = 0
+    provide { std.sys.Host } {
+        for folder in ["valid", "invalid", "refused"] {
+            for e in std.sys.Fs.list("schemas/content-source-1/answer/$folder")? {
+                count += 1
+                let lines = std.sys.Fs.read_text("schemas/content-source-1/answer/$folder/${e.name}")?.lines()
+                let category = try { let _ = answers_of(source("books", "books", false), lines)?; "" } catch { extension.Failure { category, .. } => category.name() }
+                let parts = e.name.split(".")
+                let wanted = if folder == "valid" { "" } else { parts[parts.len() - 2].clone() }
+                if category != wanted { std.test.fail_msg("$folder/${e.name}: `$category`, ${said(lines)}") }
+            }
+        }
+    }
+    assert count >= 30
+}
+
+test "the smallest source gives a page and a section that lists it" {
+    let dune = books(["{\"page\": {\"path\": \"dune.md\", \"title\": \"Dune\", \"body\": \"A *desert*.\"}}", "{\"done\": true}"])
+    assert outline([("index.md", "# H")], [dune.clone()])? == "Home / H 0 1 []\nSection /books/ Books 1 0 [Dune]\nPage /books/dune/ Dune 0 0 []\n"
+    let html = written_page([("index.md", "# H")], [dune.clone()], "/books/dune/")?
+    assert html.starts_with("<!doctype html>") && html.contains("<p>A <em>desert</em>.</p>")
+    // Without any file of its own, and with the page of the folder among the files.
+    assert outline([], [dune.clone()])? == "Home / S 0 1 []\nSection /books/ Books 1 0 [Dune]\nPage /books/dune/ Dune 0 0 []\n"
+    assert outline([("index.md", "# H"), ("books/_index.md", "---\ntitle: My shelf\n---\n")], [dune.clone()])? == "Home / H 0 1 []\nSection /books/ My shelf 1 0 [Dune]\nPage /books/dune/ Dune 0 0 []\n"
+}
+
+test "pages of a source make the same site as files with the same content" {
+    let pages = [
+        ("_index.md", "\"title\": \"Shelf\", \"weight\": 2", "title: Shelf\nweight: 2", "All"), ("b/x.md", "\"date\": \"2026-01-02\"", "date: 2026-01-02", "# X"), ("b/a.markdown", "\"slug\": \"first one\"", "slug: first one", ""), ("b.c/y.md", "\"weight\": 1.0", "weight: 1", ""),
+        ("trip/index.md", "\"params\": {\"a\": [1, 2.5, null, true, {\"b\": \"c\"}]}", "params: {a: [1, 2.5, null, true, {b: c}]}", "# Trip"), ("z.md", "\"draft\": true", "draft: true", ""), ("Éa b.md", "\"description\": \"d\"", "description: d", ""),
+    ]
+    let (files, lines): (Vec<(str, str)>, Vec<str>) = ([("index.md", "# H"), ("books/b/own.md", "# Own"), ("books/n.txt", "")], [])
+    let more = files.clone()
+    for (path, json, yaml, body) in pages {
+        more.push(("books/$path", "---\n$yaml\n---\n$body"))
+        lines.push(page("\"path\": \"$path\", $json, \"body\": \"$body\""))
+    }
+    lines.push("{\"done\": true}")
+    let none = Given { name: "other", folder: "other", raw_html: false, lines: ["{\"done\": true}"] }
+    let wanted = outline(more, [none.clone()])?
+    assert wanted.contains("drafts: 1") && wanted.contains("/books/b/first-one/")
+    assert outline(files, [books(lines)])? == wanted
+    lines.reverse()
+    let _ = lines.remove(0)?
+    lines.push("{\"done\": true}")
+    assert outline(files, [books(lines)])? == wanted
+    assert written_page(files, [books(lines)], "/books/")? == written_page(more, [none], "/books/")?
+}
+
+test "a path or slug cannot leave the folder" {
+    for path in ["../index.md", "/etc/x.md", ".git/x.md", "a/.git/x.md", "a\\\\..\\\\x.md", "a/../x.md", "a//x.md", "./x.md", "a/./x.md", "", "x", "x.html", "x.MD", ".md", "a/.md", "a\\u0000.md", "a\\u001b[2J.md", "a\\u0085.md", "x.md/", "x.md\\n"] {
+        expect(path, about("\"path\": \"$path\""), "error: extension books: answer: line 1")
+    }
+    expect("named", about("\"path\": \"../index.md\""), "line 1, page ../index.md: `path` is \"../index.md\"; expected a path such as")
+    for slug in ["../../about", "..", ".", "a/b", "/", "", "a\\\\b", "a\\u0001b", ".git", ".well-known", "a\\u0000"] { expect(slug, about("\"path\": \"dune.md\", \"slug\": \"$slug\""), "error: extension books: answer: line 1, page dune.md: `slug` is ") }
+    // The page of the folder itself would lie beside it.
+    for name in ["index.md", "_index.md", "INDEX.md", "_Index.markdown"] { expect(name, about("\"path\": \"$name\", \"slug\": \"about\""), "its address would be outside that folder") }
+    assert about("\"path\": \"a/index.md\", \"slug\": \"about\"") == "books/a/index.md"
+    // Whatever a page says, its address begins with that of its folder.
+    let lines = [page("\"path\": \"a/index.md\", \"slug\": \"É ű\""), page("\"path\": \"%2e%2e/x.md\", \"slug\": \"%2F%2e%2e\""), page("\"path\": \"b/_index.md\", \"slug\": \"a.html\""), page("\"path\": \"b/404.md\", \"slug\": \"404.html\""), "{\"done\": true}"]
+    provide { std.sys.MemFs } {
+        let r = reading_of([("index.md", "# H")], [books(lines)])?
+        let .Some(site) = r.site else { std.test.fail_msg(listed(r.messages)); return }
+        assert site.pages.len() == 7
+        for p in site.pages { if !p.extension.is_empty() { assert p.address.starts_with("/books/") && !p.has_file && p.file.starts_with("books/") } }
+    }
+}
+
+test "the fields of a page are checked as strictly as they can be" {
+    for (fields, wanted) in [
+        ("\"path\": \"dune.md\", \"titel\": \"Dune\"", "error: extension books: answer: line 1, page dune.md: unknown field `titel`; the nearest known field is `title`"),
+        ("\"path\": \"dune.md\", \"url\": \"/about/\"", "unknown field `url`"), ("\"path\": \"dune.md\", \"content\": \"<b>\"", "unknown field `content`"), ("\"title\": \"Dune\"", "answer: line 1: `path` is missing"),
+        ("\"path\": \"dune.md\", \"path\": \"emma.md\"", "the field `path` is there twice"), ("\"path\": \"dune.md\", \"params\": {\"a\": {\"b\": 1, \"b\": 2}}", "the field `b` is there twice"),
+        ("\"path\": \"dune.md\", \"title\": null", "`title` is null"), ("\"path\": 1", "`path` is the number `1`; expected text"), ("\"path\": \"dune.md\", \"title\": 5", "`title` is the number `5`; expected text"),
+        ("\"path\": \"dune.md\", \"draft\": \"yes\"", "`draft` is the text \"yes\"; expected `true` or `false`"), ("\"path\": \"dune.md\", \"weight\": 1.5", "`weight` is the number `1.5`; expected a whole number"),
+        ("\"path\": \"dune.md\", \"weight\": 1e300", "expected a whole number"), ("\"path\": \"dune.md\", \"params\": []", "`params` is a list"), ("\"path\": \"dune.md\", \"body\": [\"a\"]", "`body` is a list"),
+        ("\"path\": \"dune.md\", \"date\": \"last summer\"", "`date` is the text \"last summer\"; expected a date"), ("\"path\": \"dune.md\", \"date\": \"2026-02-30\"", "expected a date"), ("\"path\": \"dune.md\", \"updated\": 2026", "`updated` is the number"),
+        ("\"path\": \"dune.md\", \"params\": {\"isbn\": 97801401172379780140117237}", "the number 97801401172379780140117237 is too large to be kept as it is; expected it as text"), ("\"path\": \"dune.md\", \"params\": {\"x\": 1e999}", "is too large"),
+    ] { expect(fields, about(fields), wanted) }
+    assert about("\"path\": \"dune.md\", \"weight\": -3.0, \"date\": \"2026-12-31T18:30:00+01:00\", \"params\": {\"draft\": null}") == "books/dune.md"
+}
+
+test "front matter in the text of a page is an error, because it would be published" {
+    for body in ["---\\ntitle: T\\ndraft: true\\n---\\nsecret", "---\\ntitle: T\\n---\\nText", "draft: true\\n", "# T\\n\\n---\\ndraft: true\\n---\\n", "+++\\ndraft = true\\n+++\\n", "\\ufeff---\\r\\ndraft: true\\r\\n---\\r\\n"] {
+        expect(body, about("\"path\": \"dune.md\", \"body\": \"$body\""), "of `body` looks like front matter, but it would be published as text; expected fields of the page beside `body`")
+    }
+    for body in ["---\\n\\nText", "# T\\n\\n---\\n\\nMore: this\\n\\n---\\n"] { assert about("\"path\": \"dune.md\", \"body\": \"$body\"") == "books/dune.md" }
+    let text = outline([("index.md", "# H")], [books([page("\"path\": \"dune.md\", \"body\": \"# A\\n---\\nslug: a\\n---\\n\\n# B\\n\""), "{\"done\": true}"])])?
+    expect("known key", text, "warning: extension books: page books/dune.md, line 3 of its text: this line looks like front matter")
+}
+
+test "each line is one message, and nothing follows the end" {
+    let done = "{\"done\": true}"
+    let cases: Vec<(Vec<str>, str)> = [
+        ([done.clone(), done.clone()], "answer: line 2 follows `done`, which is in line 1"), ([done.clone(), ""], "answer: line 2 follows `done`"), ([""], "answer: line 1 is no JSON from its byte 1 on: \"\""),
+        (["Loading...", done.clone()], "answer: line 1 is no JSON from its byte 1 on: \"Loading...\"; expected one JSON object on each line, such as `{\"done\": true}`. Other output belongs in the error output"),
+        (["[1]"], "answer: line 1 is no JSON object: \"[1]\""), (["{}"], "answer: line 1 has no message"), (["{\"path\": \"a.md\"}"], "has no message"), (["{\"done\": 1}"], "`done` is a number; expected `true`"),
+        (["{\"done\": true} {\"done\": true}"], "is no JSON from its byte 16 on"), (["{\"warning\": \"a\", \"error\": \"b\"}"], "has two messages, `warning` and `error`"), (["{\"done\": true, \"done\": true}"], "the field `done` is there twice"),
+        (["{\"pages\": []}"], "the unknown field `pages`; the nearest known field is `page`"), (["{\"page\": []}"], "`page` is a list; expected an object"), (["{\"page\": {\"path\": \"a.md\"}, \"path\": \"a.md\"}"], "has `path` beside `page`"),
+        (["{\"warning\": null}"], "`warning` is null; expected text"), (["{\"error\": \" \"}"], "failed: the program reported an error without a text"), (["{\"error\": \"a\\u001b[2J\\nb\"}"], "failed: a\\x1b[2J\\nb"),
+        ([page("\"path\": \"a.md\", \"title\": \"\\ud800\"")], "is no JSON"), ([page("\"path\": \"a.md\""), page("\"path\": \"a.md\""), done.clone()], "answer: line 2, page a.md: line 1 has a page with the same path"),
+        ([page("\"path\": \"a.md\"")], "ended: it ended after 1 pages without the last line `{\"done\": true}`, so the pages may not be all"), ([], "ended: it ended after 0 pages"),
+    ]
+    for (lines, wanted) in cases { expect(std.text.join(lines, " "), said(lines), wanted) }
+    assert said(["{\"warning\": \"no\\u001b cover\", \"path\": \"dune.md\"}", "{\"warning\": \"old\"}", done]) == "\nwarning: extension books: page dune.md: no\\x1b cover\nwarning: extension books: old"
+    let c = Conversation.new(source("books", "books", false))
+    assert c.take(programs.Line { number: 7, bytes: [0x22, 0xFF, 0x22] }, example_secrets()) is .Stop { .. }
+    let output = try { let _ = answers_of(source("books", "books", false), [])?; [] } catch { extension.Failure { output, .. } => output }
+    assert std.text.join(output, "") == "last words"
+}
+
+test "a token in a page stops the build and is not shown" {
+    let token = "tok/é-4f1c9a"
+    for line in [
+        page("\"path\": \"dune.md\", \"body\": \"x tok/é-4f1c9a x\""), page("\"path\": \"dune.md\", \"body\": \"x tok\\/\\u00e9-4f1c9a x\""), page("\"path\": \"dune.md\", \"params\": {\"a\": [{\"b\": \"tok/é-4f1c9a\"}]}"), page("\"path\": \"dune.md\", \"params\": {\"tok/é-4f1c9a\": 1}"),
+        page("\"path\": \"tok/é-4f1c9a.md\""), page("\"path\": \"dune.md\", \"tok/é-4f1c9a\": 1"), page("\"path\": \"dune.md\", \"title\": \"first-line-of-the-key\""), page("\"path\": \"dune.md\", \"params\": {\"n\": 1234567890}"), page("\"path\": \"dune.md\", \"params\": {\"n\": 1.23456789e9}"),
+        "{\"warning\": \"tok/é-4f1c9a\"}", "{\"warning\": \"x\", \"path\": \"tok/é-4f1c9a\"}", "{\"tok/é-4f1c9a\": 1}", "{\"error\": \"a\", \"tok/é-4f1c9a\": 1}",
+    ] {
+        let text = said([line.clone()])
+        if !text.contains("error: extension books: secret: line 1") || text.contains("4f1c9a") || text.contains("first-line") || text.contains("1234567890") || text.contains("1.23456789") { std.test.fail_msg("$line: $text") }
+    }
+    expect("names", said([page("\"path\": \"dune.md\", \"body\": \"$token\"")]), "secret: line 1, page dune.md has the value of the variable BOOKS_TOKEN")
+    // An error says what it can, and a line that is no message shows no part of a value, whichever way it is written and wherever it is cut.
+    assert said(["{\"error\": \"401 for tok\\/\\u00e9-4f1c9a\"}"]) == "error: extension books: failed: 401 for [BOOKS_TOKEN]"
+    expect("plain", said(["GET ?key=$token"]), "\"GET ?key=[BOOKS_TOKEN]\"")
+    for line in ["{\"page\": {\"body\": \"tok\\/\\u00e9-4f1c9a", "tok\\/\\u00E9-4f1c9a"] { let text = said([line.clone()]); expect(line, text, "it is not shown, because it has the value of the variable BOOKS_TOKEN"); assert !text.contains("4f1c") }
+    for n in 480..505 {
+        let before = std.text.repeat("x", n)
+        for line in ["$before$token", "{\"error\": \"$before$token\"}", page("\"path\": \"$before$token\"")] { let text = said([line.clone()]); if text.contains("tok/") || text.contains("xtok") { std.test.fail_msg("$n: $text") } }
+    }
+}
+
+test "the limits of a conversation" {
+    let done = "{\"done\": true}"
+    // The object of the message and that of the page are two levels.
+    for (n, wanted) in [(60u64, "books/a.md"), (61u64, "books/a.md"), (62u64, "limit: line 1 has more than 64 levels"), (50000u64, "limit: line 1 has more than 64 levels")] {
+        expect("$n levels", about("\"path\": \"a.md\", \"params\": {\"a\": ${std.text.repeat("[", n)}${std.text.repeat("]", n)}}"), wanted)
+    }
+    let warnings = ["{\"warning\": \"$i\"}" for i in 0..1000u64]
+    warnings.push(done)
+    assert said(warnings).split("\n").len() == 1001
+    warnings.insert(0, "{\"warning\": \"x\"}")?
+    expect("warnings", said(warnings), "limit: line 1001 is one more than 1000 warnings")
+    let long = std.text.repeat("x", 497)
+    assert about("\"path\": \"${std.text.repeat("x", 200)}.md\"").starts_with("books/x")
+    expect("long part", about("\"path\": \"$long.md\""), "limit: ")
+    expect("long path", about("\"path\": \"${std.text.repeat("a/", 249)}aaa.md\""), "limit: line 1, page a/a/")
+    expect("long slug", about("\"path\": \"a.md\", \"slug\": \"$long\""), "limit: ")
+    assert about("\"path\": \"${std.text.repeat("a/", 99)}a.md\"").starts_with("books/a/")
+    expect("deep path", about("\"path\": \"${std.text.repeat("a/", 100)}a.md\""), "more than 100 folders deep")
+    expect("values", about("\"path\": \"a.md\", \"params\": {\"a\": [${std.text.repeat("0,", 100000)}0]}"), "limit: line 1, page a.md: it has more than 100000 values")
+}
+
+@timeout(ms: 60000)
+test "the limits for all pages together" {
+    let c = Conversation.new(source("books", "books", false))
+    let none = programs.secrets_for([])
+    for i in 0..50000u64 { let l = programs.Line { number: i + 1, bytes: std.bytes.of_str(page("\"path\": \"$i.md\"")) }; if !(c.take(l, none) is .More) { std.test.fail_msg("page $i") } }
+    let .Stop { failure: f } = c.take(programs.Line { number: 50001, bytes: std.bytes.of_str(page("\"path\": \"x.md\"")) }, none) else { assert false; return }
+    assert f.category is .Limit && f.text == "line 50001 has one more than 50000 pages; expected at most so many"
+    // Folders and values.
+    for (fields, wanted) in [("\"path\": \"N${std.text.repeat("/a", 98)}.md\"", "the paths of all pages have more than 50000 folders"), ("\"path\": \"N.md\", \"params\": {\"a\": [${std.text.repeat("0,", 90000)}0]}", "all pages together have more than 5000000 values")] {
+        let d = Conversation.new(source("books", "books", false))
+        let found = ""
+        for i in 0..600u64 { if d.take(programs.Line { number: i + 1, bytes: std.bytes.of_str(page(fields.replace("N", "$i"))) }, none) is .Stop { failure } { found = failure.message().line_of_text(); break } }
+        expect(wanted, found, wanted)
+    }
+}
+
+test "a script in a page of a source is left out" {
+    let line = page("\"path\": \"dune.md\", \"body\": \"# D\\n\\nA <script>alert(1)</script> b\\n\\n<div onclick='x()'>c</div>\\n\\n[l](javascript:x) ![i](data:x)\\n\\nText\\n{onclick=x}\"")
+    let files = [("index.md", "# H\n\n<b id='own'>mine</b>"), ("bloodbinder.toml", "raw_html = true\n")]
+    let html = written_page(files, [books([line.clone(), "{\"done\": true}"])], "/books/dune/")?
+    for word in ["<script>alert", "onclick=", "href=\"javascript:", "src=\"data:"] { if html.contains(word) { std.test.fail_msg("$word in $html") } }
+    expect("warning", html, "warning: extension books: page books/dune.md, line 3 of its text: ")
+    expect("warning", html, "`raw_html = true` below `[extensions.books]` in bloodbinder.toml")
+    // The site keeps what it allows itself, and the table of the extension allows it for its pages.
+    expect("own", written_page(files, [books([line.clone(), "{\"done\": true}"])], "/")?, "<b id='own'>mine</b>")
+    expect("allowed", written_page([("index.md", "# H")], [Given { raw_html: true, ..books([line.clone(), "{\"done\": true}"]) }], "/books/dune/")?, "<script>alert(1)</script>")
+    expect("not allowed", written_page([("index.md", "# H\n\n<b>x</b>")], [Given { raw_html: true, ..books([line, "{\"done\": true}"]) }], "/")?, "index.md:3: warning: ")
+}
+
+test "links between the site and pages of a source" {
+    let line = page("\"path\": \"dune.md\", \"body\": \"# D\\n\\n## Two\\n\\n[home](../index.md) [emma](emma.md#top)\"")
+    let given = books([line, page("\"path\": \"emma.md\""), "{\"done\": true}"])
+    expect("to it", written_page([("index.md", "# H\n\n[Dune](books/dune.md#two) [all](books/)")], [given.clone()], "/")?, "<a href=\"/books/dune/#two\">Dune</a> <a href=\"/books/\">all</a>")
+    expect("from it", written_page([("index.md", "# H")], [given.clone()], "/books/dune/")?, "<a href=\"/\">home</a> <a href=\"/books/emma/#top\">emma</a>")
+    expect("gone", written_page([("index.md", "# H\n\n[Dune](books/dune.md)")], [books(["{\"done\": true}"])], "/")?, "index.md:3: error: the link to \"books/dune.md\" leads nowhere")
+    expect("similar", written_page([("index.md", "# H\n\n[Dune](books/Dune.md)")], [given.clone()], "/")?, "Is it books/dune.md?")
+    expect("heading", written_page([("index.md", "# H\n\n[Dune](books/dune.md#three)")], [given], "/")?, "index.md:3: error: ")
+    let broken = written_page([("index.md", "# H")], [books([page("\"path\": \"dune.md\", \"body\": \"\\n[x](${std.text.repeat("y", 3000)}.md)\""), "{\"done\": true}"])], "/")?
+    assert broken.starts_with("error: extension books: answer: page books/dune.md, line 2 of its text: the link to \"yyy") && broken.contains(" \u{2026} ") && broken.split("\n")[0].len() < 800
+}
+
+test "the page for unknown addresses says nothing about itself, and a page of a source does" {
+    let files = [("index.md", "# H"), ("bloodbinder.toml", "base_url = 'https://x.org/d/'\n")]
+    let given = books([page("\"path\": \"dune.md\", \"title\": \"Dune\", \"description\": \"Sand\""), "{\"done\": true}"])
+    let html = written_page(files, [given.clone()], "/books/dune/")?
+    for part in ["<meta name=\"description\" content=\"Sand\">", "<link rel=\"canonical\" href=\"https://x.org/d/books/dune/\">", "<meta property=\"og:title\" content=\"Dune\">"] { expect("head", html, part) }
+    let unknown = written_page(files, [given], "404")?
+    assert unknown.starts_with("<!doctype html>") && !unknown.contains("og:") && !unknown.contains("canonical") && !unknown.contains("name=\"description\"")
+}
+
+test "a template that is not there is an error of the extension" {
+    let text = written_page([("index.md", "# H")], [books([page("\"path\": \"dune.md\", \"template\": \"wide.html\""), "{\"done\": true}"])], "/")?
+    assert text.starts_with("error: extension books: answer: page books/dune.md: `template` is \"wide.html\", but there is no file templates/wide.html")
+    expect("own", written_page([("index.md", "# H"), ("templates/wide.html", "wide {{ page.title }} [{{ page.file | default(\"\") }}]")], [books([page("\"path\": \"dune.md\", \"title\": \"<D>\", \"template\": \"wide.html\""), "{\"done\": true}"])], "/books/dune/")?, "wide &lt;D&gt; []")
+}
+
+test "the request has the settings of its own extension and nothing else of the site" {
+    let time = std.time.parse_rfc3339("2026-12-31T18:30:00Z")?
+    provide { std.sys.MemFs } {
+        for (path, text) in [("index.md", "# H"), ("extensions/books/extension.toml", "interface = 1\nkind = 'content-source'\nrun = ['x']\n"), ("extensions/other/extension.toml", "interface = 1\nkind = 'content-source'\nrun = ['x']\n"),
+            ("bloodbinder.toml", "title = 'T'\nbase_url = 'https://example.org/docs/'\nlanguage = 'hu'\n[params]\nhidden = 'p'\n[extensions.other]\nrun = true\nsettings = {hidden = 'o'}\n[extensions.books]\nrun = true\n[extensions.books.settings]\nfile = \"a\\n\\\"b\"\nn = [1, 2.5, true]\nday = 2026-01-02\nat = 2026-01-02T03:04:05-01:30\nutc = 2026-01-02T03:04:05Z\nin = {a = {}}\n")] { put("/s/$path", text)? }
+        let r = content.read("/s", content.Options { runs_extensions: true })
+        let (.Some(site), .Some(base)) = (r.site, r.base) else { std.test.fail_msg(listed(r.messages)); return }
+        let line = request(site.extensions[0], site.settings, base.folder(), true, time)?
+        assert line == "{\"interface\":1,\"bloodbinder\":\"${bloodbinder.VERSION}\",\"name\":\"books\",\"settings\":{\"file\":\"a\\n\\\"b\",\"n\":[1,2.5,true],\"day\":\"2026-01-02\",\"at\":\"2026-01-02T03:04:05-01:30\",\"utc\":\"2026-01-02T03:04:05Z\",\"in\":{\"a\":{}}},\"site_folder\":\"/s\",\"language\":\"hu\",\"base_url\":\"https://example.org/docs/\",\"drafts\":true,\"time\":\"2026-12-31T18:30:00Z\"}"
+        let e = site.extensions[0].clone()
+        e.table.settings = [pages.Entry { name: "x", value: .Decimal(std.f64.INFINITY) }]
+        let text = try { request(e, site.settings, "/s", false, time)? } catch { f => f.message().line_of_text() }
+        assert text.starts_with("bloodbinder.toml:11: error: extension books: settings: the setting `x` is a number that JSON does not have")
+    }
+}
+
+test "the request has every field of the schema" {
+    provide { std.sys.Host } {
+        let e = source("books", "books", false)
+        let line = request(e, pages.Settings { }, "/work/site", false, std.time.parse_rfc3339("2026-12-31T18:30:00Z")?)?
+        let wanted = std.json.Value.parse(std.sys.Fs.read_text("schemas/content-source-1/request/valid/smallest-source.json")?)?
+        let (.Object { keys, values }, .Object { keys: names, values: there }) = (std.json.Value.parse(line)?, wanted) else { assert false; return }
+        assert keys.len() == names.len()
+        for i in 0..keys.len() { assert keys[i] == names[i]; if keys[i] != "bloodbinder" { assert std.json.encode(values[i]) == std.json.encode(there[i]) } }
+    }
+}
+
+test "a file that a program left or changed in the site stops the build" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("sources")?
+        defer std.r#test.TempDir.close(move dir)?
+        let site = dir.join("site")?
+        for (path, text) in [("index.md", "# H"), ("guide/a.md", "a"), ("guide/old.txt", "o"), ("cache/response.json", "1"), (".hidden/x", ""), ("bloodbinder.toml", "[extensions.books]\nrun = true\n"), ("extensions/books/extension.toml", "interface = 1\nkind = 'content-source'\nrun = ['x']\n")] { put("$site/$path", text)? }
+        let r = content.read(site, content.Options { runs_extensions: true })
+        let .Some(base) = r.base else { std.test.fail_msg(listed(r.messages)); return }
+        let secrets = example_secrets()
+        assert left_in(base) == ""
+        // None of these is published: a hidden file, the output folder, and the parts of the site.
+        for path in [".hidden/y", "public/index.html", "extensions/books/x.pyc", "templates/x.txt"] { put("$site/$path", "")? }
+        assert left_in(base) == ""
+        put("$site/cache/response.json", "2")?
+        put("$site/new.md", "")?
+        put("$site/new/tok/é-4f1c9a.txt", "")?
+        std.sys.Fs.remove("$site/guide/old.txt")?
+        assert left_in(base) == "cache/response.json: error: extension books: files: this file has changed\nguide/old.txt: error: extension books: files: this file is gone\nnew.md: error: extension books: files: this file is new\nnew/[BOOKS_TOKEN].txt: error: extension books: files: this file is new"
+        let whole = left_files(base, "books", secrets)
+        assert whole[0].text.contains("build again if you changed it yourself") && whole[2].text.contains("it would be published") && whole[2].text.contains("Remove it")
+        // The site that was read has nothing of it.
+        let again = content.with_pages(base, [])
+        let .Some(there) = again.site else { std.test.fail_msg(listed(again.messages)); return }
+        assert there.pages.find_index({ p => p.file == "new.md" }) is .None && there.files.len() == 2
+        // A link out of the site, and one that leads in a circle, are new too.
+        std.sys.Fs.symlink("/etc/hostname", "$site/host")?
+        std.sys.Fs.symlink("..", "$site/guide/up")?
+        expect("links", left_in(base), "host: error: extension books: files: this file is new")
+        expect("links", left_in(base), "guide/up: error: extension books: files: this file is new")
+    }
+}
+
+/// The beginning of the message for each file.
+priv fn left_in(base: content.Base) -> str needs { std.sys.Fs } { std.text.join([f.message().line_of_text().split(" since")[0].clone() for f in left_files(base, "books", example_secrets())], "\n") }
+
+test "a program is asked and its pages are taken" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("sources")?
+        defer std.r#test.TempDir.close(move dir)?
+        let (copy, site) = (dir.join("copy")?, dir.join("site")?)
+        std.sys.Fs.make_dir_all(copy)?
+        std.sys.Fs.make_dir_all(site)?
+        for (script, wanted) in [
+            ("read line; echo '{\"page\": {\"path\": \"b.md\"}}'; echo '{\"page\": {\"path\": \"a.md\"}}'; echo '{\"done\": true}'", "books/a.md books/b.md"), ("echo '{\"done\": true}'", ""), ("echo Loading...", "answer: line 1 is no JSON"),
+            ("echo '{\"page\": {\"path\": \"b.md\"}}'; echo bye >&2", "ended: it ended after 1 pages without the last line `{\"done\": true}`, so the pages may not be all; expected this line at the end, output bye"), ("echo '{\"error\": \"no\"}'; sleep 20", "failed: no"),
+            ("echo '{\"done\": true}'; echo x; sleep 20", "answer: line 2 follows `done`"), ("echo '{\"done\": true}'; exit 3", "ended: it ended with the code 3"),
+        ] {
+            let e = source("books", "books", false)
+            e.description.work = .Source { run: ["sh", "-c", script.clone()], env: [] }
+            let got = try {
+                let r = programs.ready(agreement.agreed(programs.find(e, copy, site)?))?
+                let w = programs.Watch.open()?
+                let text = programs.pages_or_why(e, r, w)
+                (move w).close()?
+                text
+            } catch { extension.Failure { text, .. } => text, programs.NotWatched { why } => why, _ => ? }
+            if wanted.contains(":") { expect(script, got, wanted) } else if got != wanted { std.test.fail_msg("$script: $got") }
+        }
+    }
+}
+
+namespace programs
+
+/// Only for tests: what `ready` makes of the environment.
+fn secrets_for(values: [(str, str)]) -> Secrets { secrets_of(values) }
+
+/// What the program answers: the paths of its pages, or the failure.
+fn pages_or_why(e: extension.Extension, r: Ready, w: Watch) -> str needs { std.sys.Process, std.sys.Signals, std.sys.Fs, std.sys.Clock } {
+    try { std.text.join([p.path.clone() for p in sources.ask(e, r, "{}", Limits { }, w)?.pages], " ") } catch {
+        extension.Failure { category, text, output, .. } => "${category.name()}: $text${if output.is_empty() { "" } else { ", output ${output[0]}" }}",
+        Interrupted { signal } => "signal ${signal.number()}",
+    }
+}

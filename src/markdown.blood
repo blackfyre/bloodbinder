@@ -14,7 +14,7 @@ pub struct Rendered { pub content: pages.Content, pub messages: Vec<bloodbinder.
 
 /// Renders the text of a page by itself: its links stay as they are written, and its code has no colours. `file` and `first_line`, the line of the file at which `body` starts, are for messages.
 pub fn render(body: str, file: str, first_line: u64, options: Options) -> Rendered {
-    let d = draft(body, file, first_line, options)
+    let d = draft(body, file, first_line, options, "")
     let links = std.mem.take(mut d.links)
     fill_links(mut d.content) { kind, k => if kind == 'S' { .Sizes { width: "", height: "" } } else { .Address { url: encoded_address(links[k].address) } } }
     bloodbinder.sort_messages(mut d.messages)
@@ -22,9 +22,11 @@ pub fn render(body: str, file: str, first_line: u64, options: Options) -> Render
     Rendered { content, messages }
 }
 
-priv fn draft(body: str, file: str, first_line: u64, options: Options) -> Draft {
+/// `source` is the content source that gave the page, or empty.
+priv fn draft(body: str, file: str, first_line: u64, options: Options, source: str) -> Draft {
     let p = prepare(body)
     let s = state(p, file, first_line, options)
+    s.source = source.clone()
     md.parse_events(p.text, .Gfm) { batch, mut inlines => write_blocks(mut s, batch, mut inlines) }
     finish(mut s)
 }
@@ -36,12 +38,13 @@ pub struct Texts { pub contents: Vec<pages.Content>, pub messages: Vec<bloodbind
 /// `library` gives code its colours. It is made once for the whole site, see `colours`, and loads the grammars that the code needs.
 pub fn render_site(site: pages.Site, move library: highlight.Library) -> Texts {
     let options = Options { raw_html: site.settings.raw_html, own: template.elements_of(site.parts) }
-    let drafts = [draft(p.body, p.file, p.body_line, options) for p in site.pages]
+    let drafts = [draft(p.body, p.file, p.body_line, Options { raw_html: may_have_html(site, p), ..options }, p.extension) for p in site.pages]
     let (index, left_out) = (index_of(site), index_of_left_out(site))
     let contents: Vec<pages.Content> = []
     let messages: Vec<bloodbinder.Message> = []
     let broken = Set.new<str>()
     for i in 0..drafts.len() {
+        let before = messages.len()
         for m in drafts[i].messages { messages.push(m.clone()) }
         let content = drafts[i].content.clone()
         fill_links(mut content) { kind, k =>
@@ -50,9 +53,18 @@ pub fn render_site(site: pages.Site, move library: highlight.Library) -> Texts {
         }
         colour(mut content, site.pages[i].file, mut library, mut messages)
         contents.push(move content)
+        if site.pages[i].extension.is_empty() { continue }
+        for k in before..messages.len() { if messages[k].file == site.pages[i].file { messages[k] = sources.of_page(site.pages[i].extension, messages[k]) } }
     }
     bloodbinder.sort_messages(mut messages)
     Texts { contents, messages }
+}
+
+/// The text of a content source is not trusted more than a page: what the site allows its own pages does not count for it, only what the table of the extension says.
+priv fn may_have_html(site: pages.Site, p: pages.Page) -> bool {
+    if p.extension.is_empty() { return site.settings.raw_html }
+    for e in site.extensions { if e.name == p.extension { return e.table.raw_html } }
+    false
 }
 
 /// The text of the first level-one heading that is not in a quote or a list, without its markup, attributes and footnotes.
