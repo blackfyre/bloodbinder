@@ -19,6 +19,9 @@ bloodbinder build notes --out site --strict --base-url https://example.org/
 
 Then copy everything in the folder `site` to your host, in the way that your host asks for.
 
+If the site has to go straight into a folder outside the source folder, such as the one that your web server shows, name that folder with `--out`. The setting `output` [cannot do
+that](settings.md#which-folder-a-site-can-choose).
+
 ## Below a folder of a host
 
 When the site is not at the top of its host, the base address has to say so:
