@@ -21,8 +21,8 @@
 <a class="skip" href="#page:text">{{ site.params.words.skip | default("Skip to the text") }}</a>
 <header class="header"><a href="{{ site.home.url }}">{{ site.title }}</a></header>
 <div class="layout">
-{# Without sections, more than 100 pages leave nothing to list here: the home page has them all. #}
-{%- if site.home.sections or (site.home.pages and site.home.pages | length <= 100) %}<nav class="navigation" aria-label="{{ site.params.words.navigation | default("Navigation") }}"><details>
+{# More than 100 pages or sections leave nothing to list here, except on a page in a section: the home page has them all. #}
+{%- if (site.home.sections and (site.home.sections | length <= 100 or page.kind == "section" or page.ancestors | length > 1)) or (site.home.pages and site.home.pages | length <= 100) %}<nav class="navigation" aria-label="{{ site.params.words.navigation | default("Navigation") }}"><details>
 <summary>{{ site.params.words.navigation | default("Navigation") }}</summary>
 {% include "navigation.html" with {section: site.home} %}
 </details></nav>

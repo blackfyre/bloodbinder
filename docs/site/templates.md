@@ -39,7 +39,7 @@ stands for its own page, as in `bloodbinder explain guide`.
 | `404.html` | the page `/404.html`, which most hosts show for an address that does not exist. It is not written when your site has something else at this address. Its `page.title` is the [word](look.md#words) `not_found` |
 | `base.html` | what surrounds every page, with the place of the page above its text. It has the blocks `title`, `meta` and `main` |
 | `head.html` | the end of `<head>`: the link to the style sheet |
-| `navigation.html` | the list of sections and pages. It includes itself for the sections above the page, with the name `section`. Of a section with more than 100 pages it shows only the present page, and it shows at most 40 levels. A site without sections and with more than 100 pages has no navigation: its home page lists them |
+| `navigation.html` | the list of sections and pages. It includes itself for the sections above the page, with the name `section`. Of a section with more than 100 pages it shows only the present page, of more than 100 sections beside each other only the one that holds the page, and it shows at most 40 levels. A page outside of all sections has no navigation if there is nothing else to show, as in a site without sections and with more than 100 pages: the home page lists them |
 | `contents.html` | the table of contents, for pages with at least two headings. It includes itself, with the name `headings` |
 | `footer.html` | the end of every page |
 | `code.html` | each code block |

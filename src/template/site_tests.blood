@@ -154,6 +154,38 @@ test "a site with nothing to list in its navigation has none" {
         let files: Vec<(str, str)> = [("p$i.md", "x") for i in 0..count]
         files.push(("index.md", ""))
         for file in ["index.md", "p7.md"] { assert page_of_site(files, file)?.contains("<nav") == there }
+        assert page_of_site(files, "p7.md")?.contains("<ol class=\"path\"><li><a href=\"/\">")
+    }
+}
+
+test "very many sections are not listed in the navigation of each page" {
+    for (count, others) in [(100u64, 99u64), (101u64, 0u64)] {
+        let files: Vec<(str, str)> = [("s$i/p.md", "x") for i in 0..count]
+        for (name, text) in [("index.md", ""), ("a.md", "x"), ("s7/inner/q.md", "x")] { files.push((name.clone(), text.clone())) }
+        for (file, inside) in [("s7/p.md", ["/s7/", "/s7/p/"]), ("s7/", ["/s7/", "/s7/p/"]), ("s7/inner/q.md", ["/s7/inner/", "/s7/inner/q/"])] {
+            let page = page_of_site(files, file)?
+            let navigation = page[page.find("<nav")?..page.find("</nav>")?].clone()
+            for url in inside { assert navigation.contains("<a href=\"$url\"") }
+            assert navigation.contains("aria-current=\"page\"") && !navigation.contains("<ul>\n</ul>")
+            assert [i for i in 0..count if navigation.contains("<a href=\"/s$i/\"")].len() == others + 1
+        }
+        // Outside of all sections only the pages beside them are left, if there are any.
+        for file in ["index.md", "a.md"] {
+            let page = page_of_site(files, file)?
+            let navigation = page[page.find("<nav")?..page.find("</nav>")?].clone()
+            assert navigation.contains("<a href=\"/a/\"") && navigation.count("<li>") == (if others > 0 { count + 1 } else { 1 })
+        }
+        assert page_of_site([f.clone() for f in files if f.0 != "a.md"], "index.md")?.contains("<nav") == (others > 0)
+        let home = page_of_site(files, "index.md")?
+        assert [i for i in 0..count if home.contains("<a href=\"/s$i/\"")].len() == count
+        // The same one level down.
+        let deep = [(if name == "index.md" { "top/_index.md" } else { "top/$name" }, text.clone()) for (name, text) in files]
+        for file in ["top/a.md", "top/_index.md", "top/s7/p.md"] {
+            let page = page_of_site(deep, file)?
+            let navigation = page[page.find("<nav")?..page.find("</nav>")?].clone()
+            assert !navigation.contains("<ul>\n</ul>") && navigation.contains("aria-current=\"page\"")
+            assert [i for i in 0..count if navigation.contains("<a href=\"/top/s$i/\"")].len() == (if others > 0 { count } else if file == "top/s7/p.md" { 1 } else { 0 })
+        }
     }
 }
 

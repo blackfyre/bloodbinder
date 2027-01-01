@@ -67,8 +67,9 @@ A first build takes longer than its work for the processor: it writes each file 
 
 Twice as many pages should take about twice the time. For the first build this is so up to 2,000 pages in folders of 50. This grows faster:
 
-- **Many folders.** The navigation on each page names all folders at the top, so the site itself grows faster: 13 MB for 1,000 pages in 20 folders, 61 MB for 4,000 pages in 80
-  folders. A build with nothing to do took 0.70 s and 3.55 s of the processor. Without the navigation it took 0.62 s and 2.22 s. This follows from what the pages show.
+- **Many folders.** The navigation on each page names up to 100 folders at the top, so the site itself grows faster: 13 MB for 1,000 pages in 20 folders, 61 MB for 4,000 pages in 80
+  folders. A build with nothing to do took 0.70 s and 3.55 s of the processor. Without the navigation it took 0.62 s and 2.22 s. This follows from what the pages show. Of more than 100 folders
+  beside each other, the navigation names only the one that holds the page. The template still looks at each folder on each page, so the time keeps growing faster than the site.
 - **A template of a site that keeps or goes through a long list on each page**, such as `{% set all = site.pages %}` or a loop over `site.pages`. The list is copied once each time.
 
 A question about a list, such as `site.home.pages | length`, was a third case and is repaired. On each page, the built-in template `base.html` asks how many pages the home page has, and
@@ -82,6 +83,14 @@ the program copied the whole list to answer. A build with nothing to do, with pa
 | 8,000 | 7.15 s | 0.49 s |
 
 The load was 7 at the beginning and 23 at the end. The last row is from other runs shortly before, three of each program, at a falling load that was 7 at the end.
+
+The limit of 100 folders was measured like the odd pages below, with folders of one short page each, and the middle of three builds with nothing to do:
+
+| Folders at the top | Size of the site before | Size after | Processor before | Processor after |
+|---|---|---|---|---|
+| 500 | 18.2 MB | 0.9 MB | 0.81 s | 0.23 s |
+| 1,000 | 71.4 MB | 1.8 MB | 2.79 s | 0.80 s |
+| 2,000 | 290.8 MB | 3.7 MB | 11.12 s | 2.98 s |
 
 ## Odd pages
 
