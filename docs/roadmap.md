@@ -36,8 +36,8 @@ and all 25 minimum languages have a grammar and pass their test files, see
 
 ```mermaid
 flowchart LR
-  p1[1 First release, done]:::done --> p2[2 Extensions, in progress]:::focus
-  p1 --> p3[3 Blog]
+  p1[1 First release, done]:::done --> p2[2 Extensions, done]:::done
+  p1 --> p3[3 Blog, current focus]:::focus
   p2 --> p3
   p2 --> p4[4 Assets and images]
   p3 --> p5[5 Languages]
