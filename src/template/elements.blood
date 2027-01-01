@@ -7,14 +7,13 @@ priv const ELEMENT_FOLDER: str = "markdown/"
 /// For which elements a site has a template.
 @derive(Copy) pub struct Elements { pub image: bool = false, pub link: bool = false, pub heading: bool = false, pub quote: bool = false, pub table: bool = false }
 
-// Keep the unused-file diagnostics unchanged until the renderer supports tables.
 priv const TABLE_TEMPLATE: str = "markdown/table.html"
-priv const ELEMENT_TEMPLATES: [str; 4] = ["markdown/image.html", "markdown/link.html", "markdown/heading.html", "markdown/quote.html"]
+priv const ELEMENT_TEMPLATES: [str; 5] = ["markdown/image.html", "markdown/link.html", "markdown/heading.html", "markdown/quote.html", TABLE_TEMPLATE]
 
 /// `parts` are those of a site.
 pub fn elements_of(parts: [str]) -> Elements {
     let there = [contains_name(parts, "$FOLDER$name") for name in ELEMENT_TEMPLATES]
-    Elements { image: there[0], link: there[1], heading: there[2], quote: there[3], table: contains_name(parts, "$FOLDER$TABLE_TEMPLATE") }
+    Elements { image: there[0], link: there[1], heading: there[2], quote: there[3], table: there[4] }
 }
 
 priv fn element_template(shape: pages.Shape) -> str {
@@ -32,16 +31,18 @@ priv fn element_source(s: Source) -> Source {
     Source { text: s.text[0..end].clone(), ..s.clone() }
 }
 
-/// An element written by its template. `content` is what stands inside it.
-priv fn element_html(t: Templates, mut data: Data, i: u64, file: str, e: pages.Element, content: str, mut found: Findings) -> str {
+/// An element written by its template after its children.
+priv fn element_html(t: Templates, mut data: Data, i: u64, p: pages.Page, e: pages.Element, move value: Value, mut found: Findings) -> str {
     let name = element_template(e.shape)
     let what = match e.shape { .Image { .. } => "image", .Link { .. } => "link", .Heading { .. } => "heading", .Quote { .. } => "quote", .Table { .. } => "table" }
-    let place = "$what at ${bloodbinder.shown(file)}:${e.line}"
-    data.names = [entry("element", element_data(e, content)), entry("page", page_at(i)), entry("site", .Shared(0))]
+    let owner = if found.work.shared { p.extension.clone() } else { "" }
+    let place = if owner.is_empty() { "$what at ${bloodbinder.shown(p.file)}:${e.line}" } else { block_place(what, p, e.line) }
+    if e.shape is .Table { .. } { note_body_template(mut found, name, BodyPlace { page: i, description: place.clone(), owner: owner.clone() }) }
+    data.names = [entry("element", move value), entry("page", page_at(i)), entry("site", .Shared(0))]
     let failed = std.mem.replace(mut found.failed, false)
-    let out = rendered(t, name, data, i, place, mut found)
+    let out = rendered(t, name, data, i, place, mut found, owner)
     if e.shape is .Heading { .. } && !found.failed && !e.id.is_empty() && !contains_name(markdown.identifiers_in(out), e.id) {
-        note(bloodbinder.Message { level: .Warning, file: "$FOLDER$name", line: 0, text: "this template does not write the identifier of a heading, where the table of contents and links lead to; expected `id=\"{{ element.id }}\"` in a tag" }, i, place, mut found)
+        note(bloodbinder.Message { level: .Warning, file: "$FOLDER$name", line: 0, text: "this template does not write the identifier of a heading, where the table of contents and links lead to; expected `id=\"{{ element.id }}\"` in a tag" }, i, place, mut found, owner)
     }
     found.failed = found.failed || failed
     // The next block starts on a line of its own.
@@ -50,13 +51,15 @@ priv fn element_html(t: Templates, mut data: Data, i: u64, file: str, e: pages.E
 }
 
 /// Files for elements that nothing uses, because there is no such element. `used` are the templates that something uses.
-priv fn unknown_elements(part: str, used: [str]) -> Option<bloodbinder.Message> {
+priv fn unknown_elements(part: str, used: [str], has_table: bool) -> Option<bloodbinder.Message> {
     let name = part[FOLDER.len()..].clone()
     if contains_name(ELEMENT_TEMPLATES, name) || contains_name(used, name) { return .None }
-    let like = close_name(name, ELEMENT_TEMPLATES)
+    // Keep the existing diagnostic on sites without a table template.
+    let expected = ELEMENT_TEMPLATES[..if has_table { ELEMENT_TEMPLATES.len() } else { ELEMENT_TEMPLATES.len() - 1 }]
+    let like = close_name(name, expected)
     let is_there = name.starts_with(ELEMENT_FOLDER) && name.ends_with(".html") && !name[ELEMENT_FOLDER.len()..].contains("/")
     if like is .None && !is_there { return .None }
     let hint = if like is .Some(l) { ". Is it `${l[ELEMENT_FOLDER.len()..]}`?" } else { "" }
-    let names = std.text.join(["`${n[ELEMENT_FOLDER.len()..]}`" for n in ELEMENT_TEMPLATES], ", ")
+    let names = std.text.join(["`${n[ELEMENT_FOLDER.len()..]}`" for n in expected], ", ")
     .Some(bloodbinder.Message { level: .Warning, file: part.clone(), line: 0, text: "nothing uses this file; expected one of $names in the folder `$FOLDER$ELEMENT_FOLDER`, which are the elements that can have a template$hint" })
 }

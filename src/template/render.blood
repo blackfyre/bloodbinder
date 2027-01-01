@@ -70,7 +70,8 @@ pub fn Templates.render(t: Templates, name: str, data: Data, move work: Work = W
     let done = try { run_template(t, data, mut run, first, 0)?; true } catch {
         Fault { line, text } => { run.messages.push(error(t.list[run.file].file, line, text)); false },
     }
-    if run.work.steps > 0 { run.work.steps = run.steps }
+    if run.work.shared { run.work.output += run.page.out.len() }
+    if run.work.shared || run.work.called_function { run.work.steps = run.steps }
     let Run { page, messages, chosen, work: done_work, .. } = move run
     let Page { out, .. } = move page
     Rendering { html: if done { .Some(out) } else { .None }, messages, chosen, work: move done_work }
@@ -87,6 +88,9 @@ priv fn run_template(t: Templates, data: Data, mut run: Run, which: u64, line: u
     // Names that a template sets beside its blocks come first, so that its base template and all blocks see them. The base template can
     // change them; `{% set a = a | default(1) %}` keeps what is there.
     let last = run.chain.len() - 1
+    for k in run.chain {
+        if t.list[k].fault is .Some(fault) { run.file = k; fail fault.clone() }
+    }
     for i in 0..last {
         let k = run.chain[i]
         run.file = k
@@ -230,16 +234,21 @@ priv fn run_node(t: Templates, data: Data, mut run: Run, node: Node) fails { Fau
             run_block(t, data, mut run, name, level, line)?
         },
     }
+    if run.work.shared && run.work.output + run.page.out.len() > MAX_OUTPUT { fail Fault { line, text: too_much_output() } }
 }
 
 priv fn step(mut run: Run, line: u64) fails { Fault } {
     run.steps += 1
     check_steps(run, line)?
-    if run.page.out.len() > MAX_OUTPUT { fail Fault { line, text: "this page is larger than $MAX_OUTPUT bytes; expected a smaller one" } }
+    if run.work.output + run.page.out.len() > MAX_OUTPUT { fail Fault { line, text: too_much_output() } }
 }
 
 priv fn check_steps(run: Run, line: u64) fails { Fault } {
-    if run.steps > MAX_STEPS { fail Fault { line, text: "this page takes more than $MAX_STEPS steps; expected fewer loops inside loops, fewer includes${if run.work.steps > 0 { ", fewer calls of functions" } else { "" }} or smaller values" } }
+    if run.steps > MAX_STEPS { fail too_many_steps(line, run.work.called_function) }
+}
+
+priv fn too_many_steps(line: u64, called_function: bool) -> Fault {
+    Fault { line, text: "this page takes more than $MAX_STEPS steps; expected fewer loops inside loops, fewer includes${if called_function { ", fewer calls of functions" } else { "" }} or smaller values" }
 }
 
 priv fn warn(t: Templates, mut run: Run, line: u64, warning: str) {
@@ -593,7 +602,7 @@ priv fn applied(t: Templates, data: Data, mut run: Run, name: str, move held: He
 /// What a function of an extension makes of the values. The result is plain data.
 priv fn called(f: functions.Functions, mut run: Run, name: str, values: [pages.Value], line: u64) -> Value fails { Fault } {
     // Counted before, so that calls which fail count too.
-    run.work.steps += functions.PAGE_STEPS
+    run.work.called_function = true
     run.steps += functions.PAGE_STEPS
     check_steps(run, line)?
     let state = std.mem.take(mut run.work.state) ?? f.state()
@@ -613,9 +622,9 @@ priv fn called(f: functions.Functions, mut run: Run, name: str, values: [pages.V
     value
 }
 
-/// The steps that the search for a name in a map counts as. Only on a page that called a function: from there a map with very many names costs its site nothing.
+/// Search steps count on pages with a shared budget or once a function can have supplied a large map.
 priv fn steps_to_search(run: Run, v: Value, index: Value) -> u64 {
-    if run.work.steps == 0 { return 0 }
+    if !run.work.called_function && !run.work.shared { return 0 }
     if v is .Map(entries) && words_of(index) is .Some(name) { return entries.len() * (1 + name.len() / 50) / NAMES_PER_STEP }
     0
 }

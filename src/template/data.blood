@@ -117,14 +117,18 @@ priv fn tag_attributes(list: [pages.Attribute]) -> Value {
     .Marked { text: out, form: .Raw }
 }
 
-/// An image, a link, a heading or a quote. `content` is what stands inside it, as finished HTML.
-priv fn element_data(e: pages.Element, content: str) -> Value {
-    let out: Vec<Entry> = [
+priv fn element_fields(e: pages.Element) -> Vec<Entry> {
+    [
         entry("id", text(e.id)),
         entry("classes", .List([text(c) for c in e.classes])),
         entry("attributes", attributes_as(e.attributes)),
         entry("html_attributes", tag_attributes(e.html_attributes)),
     ]
+}
+
+/// An image, a link, a heading or a quote. `content` is what stands inside it, as finished HTML.
+priv fn element_data(e: pages.Element, content: str) -> Value {
+    let out = element_fields(e)
     match e.shape {
         .Image { url, text: words, title, width, height, alone } => {
             out.push(entry("url", .Marked { text: url.clone(), form: .Checked { image: true } }))
@@ -149,4 +153,8 @@ priv fn element_data(e: pages.Element, content: str) -> Value {
     }
     out.push(entry("content", .Marked { text: content.clone(), form: .Html }))
     .Map(out)
+}
+
+priv fn cell_data(align: str, move content: str) -> Value {
+    .Map([entry("align", text(align)), entry("content", .Marked { text: move content, form: .Html })])
 }

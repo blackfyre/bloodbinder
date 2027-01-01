@@ -1,0 +1,242 @@
+/// Render the shared parts directly so these tests do not depend on the Markdown parser.
+namespace template
+
+priv fn block_test_site(own: [Source]) -> pages.Site {
+    let page = pages.Page {
+        kind: .Home, file: "index.md", has_file: true, address: "/", url: "/", title: "Home", title_in_body: false, description: "", date: .None, updated: .None, weight: .None,
+        template: "", template_line: 0, params: [], body: pages.SHORTCODE_BODY.clone(), body_line: 1, files: [], parent: .None, pages: [], sections: [],
+    }
+    pages.Site { settings: pages.Settings { }, base_path: "/", pages: [move page], files: [], parts: [s.file.clone() for s in own], drafts_left_out: 0 }
+}
+
+priv fn shared_block_templates() -> Vec<Source> {
+    let link = "<a href=\"{{ element.url }}\">{{ element.content }}</a>\n"
+    let table = "<table id=\"{{ element.id }}\" class=\"{{ element.classes | join(' ') }}\"{{ element.html_attributes }}><thead>{% for c in element.head %}[{{ c.align }}:{{ c.content }}]{% endfor %}</thead>{% for row in element.rows %}<tr>{% for c in row %}[{{ c.align }}:{{ c.content }}]{% endfor %}</tr>{% endfor %}</table>\n"
+    let badge = "<b>{{ shortcode.args.label }}{{ shortcode.content }}</b>\n"
+    let note = "<aside data-name=\"{{ shortcode.name }}\" title=\"{{ shortcode.args.title }}\">{{ page.title }}/{{ site.title }}:{% for k, v in shortcode.args %}({{ k }}={{ v }}){% endfor %}{{ shortcode.content }}</aside>\n"
+    let own: Vec<Source> = [own_template("home.html", "{{ page.content }}")]
+    let sources = [link, table, "Feed {{ shortcode.args.label }}\n", badge, note]
+    for i in 0..pages.SHORTCODE_FILES.len() { own.push(own_template(pages.SHORTCODE_FILES[i]["templates/".len()..].clone(), sources[i])) }
+    own
+}
+
+priv const SHARED_TABLE_HTML: str = "<table id=\"prices\" class=\"wide\"><thead>[left:Tool][right:Cost]</thead><tr>[left:<em>One</em> <a href=\"https://example.org/\">saw</a>][right:]</tr></table>\n"
+
+priv fn shared_block_html(badge: str) -> str {
+    "<aside data-name=\"note\" title=\"A &amp; B\">Home/Home:(key=1)(title=A &amp; B)$badge$SHARED_TABLE_HTML</aside>\n"
+}
+
+priv fn block_body(t: Templates, site: pages.Site, content: pages.Content, output: pages.Output, mut found: Findings) -> str {
+    let data = Data { names: [], shared: shared_data(site, [content.clone()], "/style.css") }
+    content_html(t, mut data, 0, site.pages[0], content.parts, shortcodes_of(site.parts), output, mut found)
+}
+
+test "shortcodes and tables render the shared parts with finished children and select a feed variant at every depth" {
+    let own = shared_block_templates()
+    let site = block_test_site(own)
+    let content = pages.shortcode_content()
+    let w = write_site(site, [content.clone()], own, "/style.css")
+    let .Some(html) = w.pages else { expect(false, listed(w.messages)); return }
+    expect(w.messages.is_empty() && html[0] == shared_block_html("<b>Metric</b>\n"), "${listed(w.messages)}${html[0]}")
+    let .Some(t) = load_own(own).templates else { assert false; return }
+    let found = Findings { work: Work { shared: true } }
+    let feed = block_body(t, site, content, .Feed, mut found)
+    expect(reported(move found).is_empty() && feed == shared_block_html("Feed Metric\n"), feed)
+}
+
+test "a shortcode is a block whose output is kept as written" {
+    let own = shared_block_templates()
+    for (text, wanted) in [(":::note\n\n{{ '{{ shortcode.name }}' }}", ":::note\n\n{{ shortcode.name }}"), ("<b>\n</b>\n\n", "<b>\n</b>\n\n")] {
+        own[4].text = text.clone()
+        let w = write_site(block_test_site(own), [pages.shortcode_content()], own, "/style.css")
+        expect(w.pages is .Some(html) && html[0] == shared_block_html(wanted), listed(w.messages))
+    }
+}
+
+test "only a selected shortcode template is checked" {
+    let own = shared_block_templates()
+    own[3].text = "\n{% unfinished %}"
+    own.push(own_template("shortcodes/unused.html", "{% include 'does-not-exist.html' %}"))
+    own.push(own_template("shortcodes/broken.html", "{{"))
+    let content = pages.shortcode_content()
+    let site = block_test_site(own)
+    let w = write_site(site, [content.clone()], own, "/style.css")
+    expect(w.pages is .Some(html) && html[0] == shared_block_html("<b>Metric</b>\n") && w.messages.is_empty(), listed(w.messages))
+    let .Some(t) = load_own(own).templates else { assert false; return }
+    let found = Findings { work: Work { shared: true } }
+    let _ = block_body(t, site, content, .Feed, mut found)
+    let messages = listed(reported(move found))
+    expect(messages.starts_with("templates/shortcodes/badge.feed.html:2: error:") && messages.contains("(in the shortcode `badge` at index.md:3)"), messages)
+    let without_badge = [s.clone() for s in own if s.name != "shortcodes/badge.html"]
+    let missing = write_site(block_test_site(without_badge), [content.clone()], without_badge, "/style.css")
+    expect(missing.pages is .None && listed(missing.messages).contains("index.md:3: error: unknown shortcode `badge`; expected `templates/shortcodes/badge.html`"), listed(missing.messages))
+}
+
+test "shortcode and table errors name the template line and the original call" {
+    let content = pages.shortcode_content()
+    for (i, text, file, wrong, place) in [
+        (5u64, "\n{{ shortcode.args.other }}", "shortcodes/note.html", "other", "shortcode `note` at index.md:1"),
+        (5u64, "\n{{ page.content }}", "shortcodes/note.html", "content", "shortcode `note` at index.md:1"),
+        (2u64, "\n{{ page.content }}", "markdown/table.html", "content", "table at index.md:5"),
+        (2u64, "\n{% if false %}{% for row in element.rows %}{% for cell in row %}{{ cell.contnt }}{% endfor %}{% endfor %}{% endif %}", "markdown/table.html", "contnt", "table at index.md:5"),
+    ] {
+        let own = shared_block_templates()
+        own[0].text = "{{ page.content }}."
+        own[i].text = text.clone()
+        let w = write_site(block_test_site(own), [content.clone()], own, "/style.css")
+        let got = listed(w.messages)
+        expect(w.pages is .None && got.starts_with("templates/$file:2: error: unknown name `$wrong`") && got.ends_with("(in the $place)\n"), "$text gave: $got")
+    }
+    let own = shared_block_templates()
+    own[5].text = "{{ shortcode.args.other | default('fallback') }}{{ shortcode.content }}"
+    let w = write_site(block_test_site(own), [content.clone()], own, "/style.css")
+    expect(w.messages.is_empty() && w.pages is .Some(html) && html[0].starts_with("fallback<b>Metric</b>"), if w.pages is .Some(html) { html[0].clone() } else { listed(w.messages) })
+}
+
+test "a table owns the whole block and gets checked attributes and all column alignments even without body rows" {
+    let own = [
+        own_template("home.html", "{{ page.content }}"),
+        own_template("markdown/quote.html", "<blockquote>{{ element.content }}</blockquote>"),
+        own_template("markdown/table.html", "<div><table id=\"{{ element.id }}\" class=\"{{ element.classes | join(' ') }}\"{{ element.html_attributes }}><caption>{{ element.attributes.title }}</caption><thead>{% for c in element.head %}[{{ c.align }}={{ c.content }}]{% endfor %}</thead>{{ element.rows | length }}</table></div>"),
+    ]
+    let title = pages.Attribute { name: "title", value: "\" & <" }
+    let table = pages.Element {
+        shape: .Table { align: ["left", "center", "right", ""], head: [pages.Cell { start: i, end: i + 1 } for i in 0..4], rows: [] },
+        parts: [.Html("A"), .Html("B"), .Html("C"), .Html("<em>D</em>")],
+        id: "p", classes: ["wide"], attributes: [title.clone()], html_attributes: [title.clone()], line: 3,
+    }
+    let quote = pages.Element { shape: .Quote { kind: "" }, parts: [.Element(table)], id: "", classes: [], attributes: [], html_attributes: [], line: 1 }
+    let w = write_site(block_test_site(own), [pages.Content { parts: [.Element(quote)], headings: [] }], own, "/style.css")
+    let wanted = "<blockquote><div><table id=\"p\" class=\"wide\" title=\"&#34; &amp; &lt;\"><caption>&#34; &amp; &lt;</caption><thead>[left=A][center=B][right=C][=<em>D</em>]</thead>0</table></div>\n</blockquote>\n"
+    expect(w.pages is .Some(html) && w.messages.is_empty() && html[0] == wanted, if w.pages is .Some(html) { html[0].clone() } else { listed(w.messages) })
+}
+
+priv fn block_test_functions() -> Option<functions.Functions> {
+    let work: extension.Work = .Functions { file: "block.lua", functions: ["count_block", "markup"] }
+    let script = functions.Script {
+        extension: extension.Extension { name: "block", description: extension.Description { work, lines: [] }, table: extension.Table { } },
+        text: std.bytes.of_str("n = 0\nfunction count_block() n = n + 1 return n end\nfunction markup() return '<b>text</b>' end"),
+    }
+    let loading = functions.load([move script], filter_names())
+    std.mem.take(mut loading.functions)
+}
+
+test "shortcode arguments are ordinary text in attributes, addresses and filters" {
+    let own = [
+        own_template("home.html", "{{ page.content }}"),
+        own_template("shortcodes/note.html", r#"<aside title="{{ shortcode.args.title }}"><a href="{{ shortcode.args.url }}">{{ shortcode.args.title }}{{ shortcode.args.title | markup }}</a>{{ shortcode.content }}</aside>"#),
+    ]
+    let call = pages.Shortcode {
+        name: "note", args: [pages.Attribute { name: "title", value: "<script>\"&</script>" }, pages.Attribute { name: "url", value: "javascript:alert(1)" }],
+        line: 7, parts: [.Html("<em>Body &amp; text</em>")],
+    }
+    let w = write_site(block_test_site(own), [pages.Content { parts: [.Shortcode(call)], headings: [] }], own, "/style.css", block_test_functions())
+    let escaped = "&lt;script&gt;&#34;&amp;&lt;/script&gt;"
+    let wanted = "<aside title=\"$escaped\"><a href=\"#\">$escaped&lt;b&gt;text&lt;/b&gt;</a><em>Body &amp; text</em></aside>"
+    let messages = listed(w.messages)
+    expect(w.pages is .Some(html) && html[0] == wanted && messages.contains("was replaced by `#`"), if w.pages is .Some(html) { "$messages${html[0]}" } else { messages.clone() })
+}
+
+test "shortcodes share Lua order with code and table cells and start afresh per page and output" {
+    let own = shared_block_templates()
+    own[0].text = "{{ page.content }}|{{ 0 | count_block }}"
+    own[1].text = "L{{ 0 | count_block }}"
+    own[2].text = "T{{ 0 | count_block }}:{% for c in element.rows[0] %}{{ c.content }}{% endfor %}"
+    own[3].text = "F{{ 0 | count_block }}"
+    own[4].text = "B{{ 0 | count_block }}"
+    own[5].text = "{{ shortcode.content }}N{{ 0 | count_block }}"
+    own.push(own_template("code.html", "C{{ 0 | count_block }}"))
+    let content = pages.shortcode_content()
+    let code = pages.CodeBlock { language: "", id: "", classes: [], attributes: [], html_attributes: [], source: "", lines: [], line: 12 }
+    content.parts.push(.Code(code))
+    let site = block_test_site(own)
+    site.pages.push(pages.Page { file: "again.md", address: "/again/", ..site.pages[0].clone() })
+    for _ in 0..2 {
+        let w = write_site(site, [content.clone(), content.clone()], own, "/style.css", block_test_functions())
+        expect(w.pages is .Some(html) && html == ["B1T3:<em>One</em> L2\nN4C5|1", "B1T3:<em>One</em> L2\nN4C5|1"] && w.messages.is_empty(), listed(w.messages))
+    }
+    // Render a feed with a fresh body budget and the same templates.
+    let .Some(t) = load_own(own, block_test_functions()).templates else { assert false; return }
+    let found = Findings { work: Work { shared: true } }
+    let html = block_body(t, block_test_site(own), content, .Feed, mut found)
+    expect(reported(move found).is_empty() && html == "F1T3:<em>One</em> L2\nN4C5", html)
+}
+
+test "small shortcode templates together use the page step and output budgets" {
+    let own = [own_template("shortcodes/badge.html", "{#\n#}!")]
+    let site = block_test_site(own)
+    let .Some(t) = load_own(own).templates else { assert false; return }
+    let call = pages.Shortcode { name: "badge", args: [], parts: [], line: 1 }
+    let content = pages.Content { parts: [.Shortcode(call.clone()), .Shortcode(pages.Shortcode { line: 3, ..call.clone() })], headings: [] }
+    for (work, reason) in [
+        (Work { shared: true, steps: MAX_STEPS - 1 }, "this page takes more than 10000000 steps"),
+        (Work { shared: true, output: MAX_OUTPUT - 1 }, "this page is larger than 100000000 bytes"),
+    ] {
+        let found = Findings { work: work.clone() }
+        let html = block_body(t, site, content, .Page, mut found)
+        let got = listed(reported(move found))
+        expect(html == "!" && got.starts_with("templates/shortcodes/badge.html:2: error:") && got.contains(reason) && got.contains("at index.md:3)"), got)
+    }
+}
+
+test "padded table cells count towards the value size even when the template skips the rows" {
+    let own = [own_template("home.html", "{{ page.content }}."), own_template(TABLE_TEMPLATE, "Table")]
+    let row = [pages.Cell { start: 0, end: 0 } for _ in 0..300u64]
+    let table = pages.Element {
+        shape: .Table { align: ["" for _ in row], head: row.clone(), rows: [row.clone() for _ in 0..1000u64] },
+        id: "", classes: [], attributes: [], html_attributes: [], parts: [], line: 5,
+    }
+    let content = pages.Content { parts: [.Element(table)], headings: [] }
+    let w = write_site(block_test_site(own), [move content], own, "/style.css")
+    let got = listed(w.messages)
+    expect(w.pages is .None && got.contains("templates/markdown/table.html: error: this value is larger than about 32000000 bytes") && got.contains("(in the table at index.md:5)"), got)
+}
+
+test "a static error in a shortcode helper has its template line and first call" {
+    let own = shared_block_templates()
+    own[0].text = "{{ page.content }}."
+    own[5].text = "{% include 'part.html' %}"
+    own.push(own_template("part.html", "\n{% if false %}{{ page.content }}{% endif %}"))
+    let w = write_site(block_test_site(own), [pages.shortcode_content()], own, "/style.css")
+    let got = listed(w.messages)
+    expect(w.pages is .None && got.starts_with("templates/part.html:2: error: unknown name `content`") && got.ends_with("(in the shortcode `note` at index.md:1)\n"), got)
+}
+
+test "a shortcode template can use page content when a whole page selects the same file" {
+    let own = [
+        own_template("page.html", "{{ page.content }}"),
+        own_template("shortcodes/note.html", "X{% if page.kind == 'home' %}{{ page.content }}{% endif %}"),
+    ]
+    let site = block_test_site(own)
+    site.pages[0].template = "shortcodes/note.html"
+    site.pages.push(pages.Page { template: "", kind: .Page, file: "guide.md", address: "/guide/", url: "/guide/", ..site.pages[0].clone() })
+    let call = pages.Shortcode { name: "note", args: [], parts: [], line: 9 }
+    let contents = [
+        pages.Content { parts: [.Html("<p>Home</p>\n")], headings: [] },
+        pages.Content { parts: [.Shortcode(call)], headings: [] },
+    ]
+    let w = write_site(site, contents, own, "/style.css")
+    expect(w.pages is .Some(html) && html == ["X<p>Home</p>\n", "X"] && w.messages.is_empty(), listed(w.messages))
+}
+
+test "shortcode diagnostics from a content source identify its page and respect the page message limit" {
+    let own = [
+        own_template("home.html", "{{ page.content }}."),
+        own_template("shortcodes/badge.html", "<a href=\"{{ shortcode.args.url }}\">{{ shortcode.args[shortcode.args.key] }}</a>"),
+    ]
+    let site = block_test_site(own)
+    site.pages[0].extension = "catalogue"
+    site.pages[0].file = "catalogue/dune.md"
+    let parts: Vec<pages.Part> = []
+    for i in 1..13u64 {
+        parts.push(.Shortcode(pages.Shortcode { name: "badge", line: i, args: [
+            pages.Attribute { name: "key", value: "field$i" }, pages.Attribute { name: "url", value: "scheme$i:target" },
+        ], parts: [] }))
+    }
+    let w = write_site(site, [pages.Content { parts, headings: [] }], own, "/style.css")
+    let got = listed(w.messages)
+    for (kind, first) in [("errors", "unknown name `field1`"), ("warnings", "scheme1:target")] {
+        expect(got.contains(first) && got.count("this page has more $kind, which are not shown") == 1, got)
+    }
+    expect(w.pages is .None && w.messages.len() == 22 && got.contains("extension catalogue, page catalogue/dune.md, line 1 of its text") && !got.contains("field12") && !got.contains("scheme12"), got)
+}

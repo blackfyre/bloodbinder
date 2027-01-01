@@ -10,6 +10,8 @@ priv struct Template {
     priv blocks: Vec<Block>,
     /// The templates that it names in quotation marks.
     priv uses: Vec<Use>,
+    /// An error in a template that is checked only when it is used.
+    priv fault: Option<Fault> = .None,
 }
 
 priv struct Use { priv name: str, priv line: u64 }
