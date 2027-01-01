@@ -40,11 +40,20 @@ Headings, paragraphs, lists, tables, block quotes, images and code blocks SHALL 
 - **THEN** a template finds it among the attributes of the block, it is not written to the page, and a warning says so
 
 ### Requirement: Heading identifiers
-Every heading SHALL have an identifier that is unique in its page, made from its text in the style of GitHub unless the author sets one.
+Every heading SHALL have an identifier that is unique in its page, made from its text in the style of GitHub unless the author sets one. Identifiers in raw HTML, those of footnotes and `page:text`, the place
+of the text in the built-in templates, SHALL count as used. Identifiers that a site's own templates write are not known.
 
 #### Scenario: Same heading twice
 - **WHEN** a page has two headings "Example"
 - **THEN** their identifiers are `example` and `example-1`
+
+#### Scenario: Identifier that raw HTML has already
+- **WHEN** raw HTML is allowed and a page contains `<a id="setup"></a>` and a heading "Setup"
+- **THEN** the raw HTML stays as it is, and the identifier of the heading is `setup-1`
+
+#### Scenario: Identifier of the author that is taken
+- **WHEN** an author gives an element the identifier `page:text`, or one that another element of the page has
+- **THEN** the build gives a warning with file and line, and the identifier is left out, or stays when it is in raw HTML
 
 ### Requirement: Image that stands alone
 An image that is the only content of its paragraph SHALL be written without the paragraph around it.

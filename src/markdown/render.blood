@@ -66,8 +66,11 @@ priv struct State {
     /// The image of the last text when that text holds nothing else.
     priv alone: Option<u64>,
     priv links: Vec<Link>,
-    /// Identifiers in raw HTML.
+    /// What can be an identifier in raw HTML, for links, and what is one, with its line.
     priv raw_ids: Vec<str>,
+    priv own_ids: Vec<OwnId>,
+    /// `script` or another element of `TEXT_ONLY` in a paragraph, until its end tag comes.
+    priv text_only: str,
     /// The next paragraph starts with the line that made its quote an alert.
     priv after_alert: bool,
     /// The text `[ ]` or `[x]` at the start of a footnote, until its paragraph comes.
@@ -90,7 +93,7 @@ priv fn state(p: Prepared, file: str, first_line: u64, options: Options) -> Stat
         p: p.clone(), file: file.clone(), raw_html: options.raw_html, heading_ids: options.heading_ids, starts, first_line,
         out: [std.bytes.Bytes.new()], open: [], last: [.None], slots: [], headings: [], codes: [], code_slots: [], references: [], notes: [],
         note_of: Map.new<str, u64>(), note_at: Map.new<u64, u64>(), cursor: Cursor { text: "", at: 0, line: 0, last_break: 0 }, targets: [], in_link: 0, in_image: 0,
-        waiting: [], image: .None, box: "", task: "", alone: .None, links: [], raw_ids: [], after_alert: false, plain: "", skipping: "", html_line: 0, messages: [],
+        waiting: [], image: .None, box: "", task: "", alone: .None, links: [], raw_ids: [], own_ids: [], text_only: "", after_alert: false, plain: "", skipping: "", html_line: 0, messages: [],
     }
     for i in 0..p.notes.len() {
         let n = p.notes[i]
@@ -369,7 +372,7 @@ priv fn write_raw(mut s: State, text: [u8], line: u64, mut inlines: md.Inlines) 
     set_last(mut s, .None)
     new_line(mut s)
     if s.raw_html {
-        remember_ids(mut s, text)
+        remember_ids(mut s, text, line)
         put(mut s, restored(s.p, text).replace("\u{0}", "\u{FFFD}"))
         new_line(mut s)
         return

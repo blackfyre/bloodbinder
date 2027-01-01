@@ -81,6 +81,9 @@ Each heading has an identifier, made from its text as GitHub does it. A second h
 <h2 id="cut-the-board-1">Cut the board</h2>
 ```
 
+The same holds when raw HTML on the page has the identifier already. An identifier of your own that is used twice gives a warning, and so does `page:text`, which
+the built-in templates use. Identifiers in your own templates are not compared with those of a page.
+
 ## Attributes
 
 Braces give an element an identifier with `#`, classes with `.`, and attributes with `name=value` or `name="some words"`. They stand:

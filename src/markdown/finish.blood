@@ -143,13 +143,23 @@ priv fn finished_code(mut s: State, number: u64) -> pages.CodeBlock {
     block
 }
 
-/// Makes every identifier of the page different. What an author wrote comes before what is made from headings.
+/// The place of the page's text in the built-in templates, which the first link of each page leads to.
+priv const TEXT_ID: str = "page:text"
+
+/// Makes every identifier of the page different. What an author wrote comes before what is made from headings. Raw HTML stays as it is, so what has its identifier too gives way.
 priv fn give_identifiers(mut s: State, n: Numbers) -> Vec<pages.Heading> {
     let taken: Map<str, bool> = Map.new<str, bool>()
     let next: Map<str, u64> = Map.new<str, u64>()
     for k in 1..=n.order.len() {
         taken.insert("fn:$k", true)
         for u in 1..=(n.count.lookup(n.order[k - 1]) ?? 0) { taken.insert(reference_id(k, u), true) }
+    }
+    taken.insert(TEXT_ID.clone(), true)
+    for own in std.mem.take(mut s.own_ids) {
+        // A footnote that nothing refers to is not on the page.
+        if own.note is .Some(k) && n.of_note.lookup(k) is .None { continue }
+        let (id, line) = (own.id.clone(), own.line)
+        if taken.lookup(id) is .Some(_) { warn(mut s, line, "the identifier `$id` is already used on this page; expected another one. It stays, because raw HTML is not changed") } else { taken.insert(id.clone(), true) }
     }
     for i in 0..s.slots.len() {
         let id = s.slots[i].id.clone()

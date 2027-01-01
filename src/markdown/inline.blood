@@ -6,6 +6,7 @@ priv fn write_inline(mut s: State, text: [u8], line: u64, cell: bool, mut inline
     s.cursor = Cursor { text: ready.clone(), at: 0, line, last_break: std.text.rfind(ready, "\n") ?? 0 }
     s.image = .None
     s.skipping = ""
+    s.text_only = ""
     s.html_line = 0
     let bytes: [u8] = ready
     let can_skip = s.raw_html || skips_end(ready, cell, mut inlines)
@@ -408,8 +409,14 @@ priv fn write_tag(mut s: State, tag: [u8], can_skip: bool) {
     pass_text(mut s, tag, false)
     // Attributes in a place where they end no block.
     if is_ours || s.in_image > 0 { write_plain(mut s, text); return }
-    if s.raw_html { remember_ids(mut s, tag); put(mut s, text.replace("\u{0}", "\u{FFFD}")); return }
     let name = tag_name(tag)
+    if s.raw_html {
+        if name == "/${s.text_only}" { s.text_only = "" }
+        remember_ids(mut s, tag, line)
+        if s.text_only.is_empty() && TEXT_ONLY.find_index({ only => only == name }) is .Some(_) { s.text_only = name }
+        put(mut s, text.replace("\u{0}", "\u{FFFD}"))
+        return
+    }
     if can_skip && is_hidden(name) { s.skipping = name.clone(); s.html_line = 0 }
     // Words on both sides of a line break must not become one.
     if name == "br" { s.plain.push(" "); put(mut s, "\n") }
