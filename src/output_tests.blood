@@ -266,7 +266,7 @@ test "without a list nothing is ours, and a list that cannot be trusted stops th
         for bad in ["", "{", "[]", good[0..good.len() / 2].clone(), good.replace("\"a/index.html\"", "\"../thesis.txt\""), good.replace("\"a/index.html\"", "\"/s/thesis.txt\""),
             good.replace("\"a/index.html\"", "\"a/../../thesis.txt\""), good.replace("\"a/index.html\"", "\"\""), good.replace("\"stage\":\"\"", "\"stage\":\"a\""),
             good.replace("\"stage\":\"\"", "\"stage\":\".bloodbinder-1/../a\""), good.replace("\"format\":1", "\"format\":2"), good.replace("\"output\":\"public\"", "\"output\":\"www\""),
-            good.replace("\"hashes\":[\"", "\"hashes\":[\"X")] {
+            good.replace("\"hashes\":[\"", "\"hashes\":[\"X"), good.replace("\"a/index.html\"", "\".bloodbinder-1/n0\"")] {
             assert bad != good
             put_file(LIST, bad)?
             let q = build([("/", "home 2")])?
@@ -386,6 +386,39 @@ test "no address leads into a repository at any depth, however a disk spells its
         for name in UNLIKE_GIT { assert bloodbinder.repository_in("/a/$name/x") is .None }
         let r = build([("/", "home"), ("/a/.github/x", "x"), ("/a.git/", "x")])?
         assert told(r) == "" && r.written == 3
+    }
+}
+
+test "a list that names a file in a repository stops the build, however the name is spelt" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        let _ = build([("/", "home"), ("/a/", "a"), ("/.well-known/x", "x"), ("/b/.own/", "b")])?
+        let good = std.sys.Fs.read_text(LIST)?
+        // The file has the content that the list says, as one that Git makes in every repository can have.
+        for name in LIKE_GIT { if !name.contains("\\") { put_file("/s/public/$name/HEAD", "a")? } }
+        let before = tree("/s/public")
+        for name in LIKE_GIT {
+            for path in ["$name/HEAD", "b/$name/HEAD", name.clone()] {
+                put_file(LIST, good.replace("\"a/index.html\"", std.json.encode<str>(path)))?
+                let r = build([("/", "home 2")])?
+                assert r.messages.len() == 1 && r.messages[0].level is .Error && r.messages[0].file == LIST[3..].clone() && r.messages[0].text.contains("where no build writes a file") && !r.is_begun
+                assert tree("/s/public") == before
+            }
+        }
+        // Every address that a page can have is also one that a list can name.
+        put_file(LIST, good)?
+        let r = build([("/", "home")])?
+        assert !bloodbinder.has_errors(r.messages) && r.removed == 3
+    }
+}
+
+test "a link that came into the way to the accepted output folder stops the build" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        std.sys.Fs.make_dir_all("/s")?
+        std.sys.Fs.make_dir_all("/away")?
+        std.sys.Fs.symlink("/away", "/s/sites")?
+        let r = write("/s", "/s/sites/new", site([("/", "home")]), false, true)
+        assert r.messages.len() == 1 && r.messages[0].text.contains("became a link to /away/new while the build was running") && !r.is_begun
+        assert tree("/away") == "" && tree("/s") == "sites -> /away\n"
     }
 }
 

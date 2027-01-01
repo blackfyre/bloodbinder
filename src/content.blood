@@ -2,8 +2,8 @@
 namespace content
 
 /// What the command line says. Empty means that it says nothing; `output` is relative to the working folder. `other_folder` is how the command is written with
-/// another source folder, for messages that can mean that this one is the wrong one.
-pub struct Options { pub drafts: bool = false, pub output: str = "", pub base_url: str = "", pub other_folder: str = "" }
+/// another source folder, for messages that can mean that this one is the wrong one. `writes` is false for a command that writes no site, to which a place that is refused does no harm.
+pub struct Options { pub drafts: bool = false, pub output: str = "", pub base_url: str = "", pub other_folder: str = "", pub writes: bool = true }
 
 /// `site` is there unless a message is an error. `base` is there when the site also has content sources: then the site is not complete, and `with_pages` makes the whole one.
 pub struct Reading { pub site: Option<pages.Site>, pub messages: Vec<bloodbinder.Message>, pub base: Option<Base> = .None }
@@ -203,9 +203,13 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
     let extensions = read_extensions(source, c.extensions, mut work.messages)
     for t in c.extensions { source.extensions.push("${extension.FOLDER}/${t.name}") }
     work.base_path = base_path_of(c.settings.base_url)
-    if !options.output.is_empty() { c.settings.output = options.output.clone() } else {
-        c.settings.output = std.path.join(folder, if c.settings.output.is_empty() { "public" } else { c.settings.output.clone() })
-    }
+    let is_typed = !options.output.is_empty()
+    // Without a setting, a link with the name `public` is what chose the place.
+    let (chooser, chooser_line) = if is_typed { ("", 0u64) } else if c.settings.output.is_empty() { ("public", 0u64) } else { (SETTINGS_FILE, c.output_line) }
+    let chosen = if c.settings.output.is_empty() { "public" } else { c.settings.output.clone() }
+    // How the folder of the site was named is not the site's choice.
+    let of_site = std.path.join(source.real, chosen)
+    c.settings.output = if is_typed { options.output.clone() } else { std.path.join(folder, chosen) }
     // An output folder that does not exist yet has nothing in it that could be read as content.
     // The path is followed as it is written: `link/../public` is beside the target of the link.
     let written = c.settings.output.clone()
@@ -213,6 +217,8 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
     if bloodbinder.repository_holding(output_real, written) is .Some(what) {
         let (file, line) = if options.output.is_empty() { (SETTINGS_FILE, c.output_line) } else { ("", 0u64) }
         work.messages.push(error(file, line, "the output folder ${bloodbinder.shown(written)} is in $what; expected a folder for the site alone"))
+    } else if options.writes && output_real != source.real && output.refusal(source.real, if is_typed { written.clone() } else { of_site.clone() }, is_typed) is .Some(why) {
+        work.messages.push(error(chooser, chooser_line, why))
     }
     if !output_real.is_empty() { c.settings.output = output_real.clone() }
     let is_there = try { std.sys.Fs.stat(output_real)?.kind is .Dir } catch { std.sys.IoError { .. } => false }
@@ -223,6 +229,7 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
     // A path that ends with `..` names no place of its own.
     let last = std.path.file_name(written) ?? ""
     if !last.is_empty() && last != ".." { source.output_entry = std.path.join(std.sys.Fs.resolve(holder) ?? "", last) }
+    source.refused_ways = output.refused_ways(source.real, of_site)
     if output_real == source.real {
         let (file, line) = if options.output.is_empty() { (SETTINGS_FILE, c.output_line) } else { ("", 0u64) }
         work.messages.push(error(file, line, "the output folder is the source folder itself; expected another folder"))

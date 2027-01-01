@@ -68,6 +68,8 @@ test "no program starts when anything before it is wrong" {
         ([("templates/page.html", "{{ page.title | shuot }}")], [], "templates/page.html:1"),
         ([("grammars/x.xml", "<lexer>")], [], "grammars/x.xml"),
         ([("bloodbinder.toml", "theme = 'none.toml'\n$TABLE")], [], "bloodbinder.toml:1"),
+        ([("bloodbinder.toml", "output = '../elsewhere'\n$TABLE")], [], "bloodbinder.toml:1: error: the output folder"),
+        ([("bloodbinder.toml", "output = '.github/workflows'\n$TABLE")], [], "bloodbinder.toml:1: error: the output folder"),
         ([("bloodbinder.toml", "$TABLE[extensions.shout]\n"), (broken_script, lua), ("extensions/shout/shout.lua", "return {")], [], "extensions/shout/shout.lua:1"),
         ([("bloodbinder.toml", "$TABLE[extensions.films]\nrun = true\n"), ("extensions/films/extension.toml", "interface = 1\nkind = 'content-source'\nrun = ['sh', 'films.sh']\n"), ("extensions/films/films.sh", "")], [], "extension films: not-allowed"),
         ([("bloodbinder.toml", "$TABLE[extensions.films]\nrun = true\n"), ("extensions/films/extension.toml", "interface = 1\nkind = 'content-source'\nrun = ['none', 'films.sh']\n")], ["--allow-run=films"], "extension films: "),
