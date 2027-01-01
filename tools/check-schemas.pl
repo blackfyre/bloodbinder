@@ -1,7 +1,8 @@
 #!/usr/bin/env perl
 # Checks the messages of extensions: tools/check-schemas.pl FOLDER, with the folder of the project.
 #   1. Each example in schemas/ is allowed or not allowed by its schema, as the name of its folder says (schemas/README.md).
-#   2. Each schema still keeps what the last release promised. That release is the highest tag vX.Y.Z of the repository in FOLDER.
+#   2. Each schema still keeps what the last release promised. That release is the highest tag vX.Y.Z of the repository in FOLDER. Where that tag is the
+#      present commit, the one before counts too.
 # The rules are in openspec/changes/extensions/design.md, decision 4. They differ by direction: an extension relies on everything that it gets,
 # so there only new fields and fields that are always there now may differ. What an extension gives may become wider. For that this tool looks for a
 # proof that each message which was valid still is. Where it finds none it fails, also when a person can see that the change is harmless. A wider
@@ -120,9 +121,13 @@ my $draft = 'https://json-schema.org/draft/2020-12/schema';
 my %words = map { $_ => 1 } qw($schema $defs title description);
 # Where each $ref leads, by the address of the schema that holds it. Schemas that were read stay in memory, so no address is used again.
 my (%leads_to, @kept, %patterns);
+my $direction = '';
 
+# PATH is that below schemas/, which says whether an extension gets or gives the message.
+sub direction_of { my ($path) = @_; return $path =~ m{^(.+)-[0-9]+/([^/]+)\.json$} ? ($messages{$1} // {})->{$2} // '' : 'gives' }
 sub read_schema {
-  my ($bytes) = @_;
+  my ($bytes, $path) = @_;
+  $direction = direction_of($path);
   my $s = read_json($bytes);
   push @kept, $s;
   die "expected a schema with \$schema $draft\n" unless ref $s eq 'HASH' && ($s->{'$schema'} // '') eq $draft;
@@ -167,6 +172,8 @@ sub vet {
       $stop->("$key: expected a list of schemas") unless $kind eq 'array' && @$v;
       $inner->($v->[$_], "$key/$_") for 0 .. $#$v;
       next if $key eq 'prefixItems';
+      # With oneOf, a form that allows less can let a message through that fitted two forms before.
+      $stop->('oneOf: this tool cannot compare it in what an extension gets; expected anyOf') if $key eq 'oneOf' && $direction eq 'gets';
       for (keys %$s) { $stop->("$key: this tool does not know it beside $_") unless $_ eq $key || $words{$_} || $_ eq 'type' || $_ eq 'required' }
     }
     elsif ($key eq 'additionalProperties' || $key eq 'items' || $key eq 'not') { $inner->($v, $key) }
@@ -421,7 +428,7 @@ sub differs {
   if (delete $keys{type}) { push @why, field($at) . ' changed its type' if join(' ', sort(types_of($a))) ne join(' ', sort(types_of($b))) }
   for my $word (sort keys %keys) {
     if (!exists $a->{$word} || !exists $b->{$word}) { push @why, field($at) . " changed '$word'" }
-    elsif ($word =~ /^(?:oneOf|anyOf|prefixItems)$/ && @{ $a->{$word} } == @{ $b->{$word} }) { push @why, map { differs($a->{$word}[$_], $b->{$word}[$_], $word eq 'prefixItems' ? at($at, "[$_]") : $at) } 0 .. $#{ $a->{$word} } }
+    elsif ($word =~ /^(?:anyOf|prefixItems)$/ && @{ $a->{$word} } == @{ $b->{$word} }) { push @why, map { differs($a->{$word}[$_], $b->{$word}[$_], $word eq 'prefixItems' ? at($at, "[$_]") : $at) } 0 .. $#{ $a->{$word} } }
     elsif (canonical($a->{$word}) ne canonical($b->{$word})) { push @why, field($at) . " changed '$word'" }
   }
   return @why;
@@ -460,7 +467,7 @@ for my $path (sort keys %files) {
   my $known = $schema eq 'extension.json' || $schema =~ m{^(.+)-[1-9][0-9]*/([^/]+)\.json$} && $messages{$1} && $messages{$1}{$2};
   complain("schemas/$path: this tool does not know what it is"), next unless $known;
   if ($folder) { push @{ $examples{$schema}{$folder} }, $path; next }
-  my $read = eval { read_schema(slurp("$root/schemas/$path")) };
+  my $read = eval { read_schema(slurp("$root/schemas/$path"), $path) };
   if ($read) { $now{$path} = $read } else { complain("schemas/$path: $@" =~ s/\n\z//r) }
 }
 my %versions;
@@ -493,6 +500,7 @@ for my $path (sort keys %now) {
       my $text = eval { slurp("$root/schemas/$example") };
       complain("schemas/$example: cannot read it: $@" =~ s/\n\z//r), next unless defined $text;
       my $lines = $example =~ /\.jsonl$/;
+      if ($text eq '' && $folder ne 'refused') { complain("schemas/$example: expected at least one line"); next }
       my ($number, @whys) = (0);
       for my $line ($lines ? split(/\n/, $text =~ s/\n\z//r, -1) : $text) {
         $number++;
@@ -509,46 +517,55 @@ for my $path (sort keys %now) {
 }
 
 # --- The last release.
+# In a hook, Git names its repository in the environment, and would read that one in place of the one in FOLDER.
+delete @ENV{ split /\n/, `git rev-parse --local-env-vars` // '' };
 sub git {
-  open my $out, '-|', 'git', '-C', $root, @_ or stop("cannot start git: $!");
+  open my $out, '-|', 'git', '--no-replace-objects', '-C', $root, @_ or stop("cannot start git: $!");
   binmode $out;
   my $text = do { local $/; <$out> } // '';
   return close $out ? $text : undef;
 }
-# Without this, a copy of the project inside another repository would be compared with the tags of that one.
-stop("$root: expected the top of a Git repository, where the tags of the releases are") if (git('rev-parse', '--show-prefix') // '-') ne "\n";
-my $tags = git('tag', '--list') // stop("cannot read the tags of the repository");
-my ($tag) = map { "v$_->[3]" } sort { $b->[0] <=> $a->[0] || $b->[1] <=> $a->[1] || $b->[2] <=> $a->[2] } map { /^v(([0-9]+)\.([0-9]+)\.([0-9]+))$/ ? [$2, $3, $4, $1] : () } split /\n/, $tags;
-stop("found no tag vX.Y.Z of a release, so there is nothing to compare the schemas with; `git fetch --tags` brings the tags") unless $tag;
-my $commit = git('rev-parse', '--verify', "refs/tags/$tag^{commit}") // stop("cannot read the tag $tag, so the schemas cannot be compared with that release");
-chomp $commit;
-my $listed = git('ls-tree', '-r', '-z', $commit, '--', 'schemas') // stop("cannot read the files of $tag, so the schemas cannot be compared with that release");
-my $compared = "$tag has no schemas, so there is nothing to compare them with";
-if ($listed ne '') {
+# The entries of schemas/ in a release: none when it has no such folder.
+sub schemas_of {
+  my ($tag) = @_;
+  my $commit = git('rev-parse', '--verify', "refs/tags/$tag^{commit}") // stop("cannot read the tag $tag, so the schemas cannot be compared with that release");
+  chomp $commit;
+  my $listed = git('ls-tree', '-r', '-z', $commit, '--', 'schemas') // stop("cannot read the files of $tag, so the schemas cannot be compared with that release");
+  return ($commit, split /\0/, $listed);
+}
+# Names each promise of the release that is broken now, and returns the number of schemas that were compared.
+sub compare {
+  my ($tag, @entries) = @_;
   my %then;
-  for (split /\0/, $listed) {
+  for (@entries) {
     my ($hash, $path) = m{^[0-9]+ [a-z]+ ([0-9a-f]+)\tschemas/((?:[^/]+/)?[^/]+\.json)$}s or next;
     next if $path =~ m{/environment\.json$};
     my $text = git('cat-file', 'blob', $hash) // stop("$tag: cannot read schemas/$path, so it cannot be compared");
-    $then{$path} = eval { read_schema($text) } // stop("$tag: schemas/$path: $@");
+    $then{$path} = eval { read_schema($text, $path) } // stop("$tag: schemas/$path: $@");
   }
   my $forms = eval { forms($then{'extension.json'} // die "expected this file\n") } // stop("$tag: schemas/extension.json: $@");
 
   # A version that is gone is right when a higher one of its kind took its place. While it is there, it keeps its promises.
-  my (%gone, %before);
-  $before{$_} = 1 for map { m{^([^/]+)/} } keys %then;
-  for my $version (sort keys %{ { %before, %$forms } }) {
-    next if $versions{$version};
+  my (%gone, %before, %highest);
+  $before{$_} = 1 for keys %$forms, map { m{^([^/]+)/} } keys %then;
+  for my $version (sort keys %before) {
     my ($kind, $number) = $version =~ /^(.+)-([0-9]+)$/ or stop("$tag: schemas/$version: this tool does not know what it is");
+    $highest{$kind} = $number if $number > ($highest{$kind} // 0);
+    next if $versions{$version};
     my ($higher) = grep { /^\Q$kind\E-([0-9]+)$/ && $1 > $number } sort keys %versions;
     if ($higher) { print "schemas/$version is gone since $tag, and schemas/$higher is there\n"; $gone{$version} = 1 }
     else { complain("schemas/$version: was removed since $tag, and there is no higher version") }
   }
+  # A lower number was an interface once, and extensions for it can still be around.
+  for my $version (grep { !$before{$_} } sort keys %versions) {
+    my ($kind, $number) = $version =~ /^(.+)-([0-9]+)$/;
+    complain("schemas/$version: expected a higher number than $highest{$kind}, the highest of this kind in $tag") if $highest{$kind} && $number < $highest{$kind};
+  }
   my $count = 0;
   for my $path (sort keys %then) {
-    my ($version, $message) = $path =~ m{^(.+)/([^/]+)\.json$};
+    my ($version) = $path =~ m{^(.+)/};
     next if $version && !$versions{$version};
-    if (!$files{$path}) { complain("schemas/$path: was removed since $tag; the version of the interface has to be a new one"); next }
+    if (!$files{$path}) { complain("schemas/$path: was removed since $tag; that needs a new version of the interface"); next }
     my $new = $now{$path} or next; # its error was named above
     my $old = $then{$path};
     # Forms of a version that is gone leave with it.
@@ -558,16 +575,33 @@ if ($listed ne '') {
       $old = { %$old, oneOf => \@left };
       push @kept, $old;
     }
-    my $direction = $version ? $messages{ $version =~ s/-[0-9]+$//r }{$message} : 'gives';
     $count++;
-    next if canonical($old) eq canonical($new);
-    complain("schemas/$path: $_, compared with $tag; that needs a new version of the interface") for $direction eq 'gets' ? differs($old, $new, '') : unmet([$old], $new, '');
+    next if canonical($then{$path}) eq canonical($new);
+    complain("schemas/$path: $_, compared with $tag; that needs a new version of the interface") for direction_of($path) eq 'gets' ? differs($old, $new, '') : unmet([$old], $new, '');
   }
   for my $path (sort keys %now) {
     my ($version) = $path =~ m{^(.+)/} or next;
     complain("schemas/$path: is a new message since $tag; that needs a new version of the interface") if $before{$version} && !$then{$path};
   }
-  $compared = "$count of them compared with $tag";
+  return $count;
 }
-print scalar(keys %now), " schemas and $examples examples; $compared\n" unless $bad;
+
+# Without this, a copy of the project inside another repository would be compared with the tags of that one.
+stop("$root: expected the top of a Git repository, where the tags of the releases are") if (git('rev-parse', '--show-prefix') // '-') ne "\n";
+my $names = git('for-each-ref', '--format=%(refname:strip=2)', 'refs/tags') // stop('cannot read the tags of the repository');
+my @tags = map { "v$_->[3]" } sort { $b->[0] <=> $a->[0] || $b->[1] <=> $a->[1] || $b->[2] <=> $a->[2] } map { /^v(([0-9]+)\.([0-9]+)\.([0-9]+))$/ ? [$2, $3, $4, $1] : () } split /\n/, $names;
+stop('found no tag vX.Y.Z of a release, so there is nothing to compare the schemas with; `git fetch --tags` brings the tags') unless @tags;
+my $head = git('rev-parse', '--verify', 'HEAD') // stop('cannot read the present commit');
+chomp $head;
+my ($last, $bare, @compared) = ($tags[0]);
+for my $tag (@tags) {
+  my ($commit, @entries) = schemas_of($tag);
+  if (!@entries) { $bare //= $tag; next }
+  # Only the first release with an interface has nothing to be compared with.
+  stop("$bare has no schemas, and $tag before it has some") if $bare;
+  push @compared, compare($tag, @entries) . " of them compared with $tag";
+  last if $commit ne $head;
+}
+@compared = ("$last has no schemas, so there is nothing to compare them with") unless @compared;
+print scalar(keys %now), " schemas and $examples examples; ", join(', ', @compared), "\n" unless $bad;
 exit $bad;

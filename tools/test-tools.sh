@@ -5,7 +5,7 @@
 # shellcheck disable=SC2059,SC2329 # the text to print holds the line breaks; functions are called by name
 set -eu
 # Each group with the number of its cases, written down so that a case that never ran is noticed.
-groups='sources:71 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 docs:10 trial:36 versions:5'
+groups='sources:80 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 docs:10 trial:36 versions:5'
 names=$(for group in $groups; do printf '%s ' "${group%:*}"; done)
 [ "${1:-}" != --list ] || { echo "$names"; exit 0; }
 # shellcheck disable=SC2086 # one word per group
@@ -87,7 +87,9 @@ END
 schemas() {
   copy=$(mktemp -d "$work/schemas.XXXXXX"); cp -r "$root/schemas" "$copy"
   prepared=0
-  (cd "$copy" && perl -I "$work" -MEdit -MFile::Copy -e "${5:-1}" && git init -q . && git add . &&
+  # In a hook, Git names its repository in the environment, and the release would be made there.
+  # shellcheck disable=SC2046 # one word per name
+  (unset $(git rev-parse --local-env-vars); cd "$copy" && perl -I "$work" -MEdit -MFile::Copy -e "${5:-1}" && git init -q . && git add . &&
     git -c user.name=test -c user.email=test@example.org -c commit.gpgsign=false commit -q -m test && git tag --no-sign v9.0.0 &&
     perl -I "$work" -MEdit -MFile::Copy -MFile::Path=remove_tree -e "$4") > "$copy.log" 2>&1 || prepared=$?
   if [ "$prepared" = 0 ]; then expect "schemas: $1" "$2" "$3" perl "$root/tools/check-schemas.pl" "$copy"; else bad "schemas: $1 (not prepared)" "$copy.log"; fi
@@ -126,6 +128,7 @@ runs sources && {
   request=schemas/content-source-1/request.json answer=schemas/content-source-1/answer.json same='5 schemas and 59 examples; 5 of them compared with v9.0.0'
   # shellcheck disable=SC2016 # the changes are Perl
   {
+    git init -q --bare "$work/elsewhere.git"
     page='$_->{q($defs)}{page}' theme='edit { $_->{properties}{theme} = { type => "string" } } "'$request'"; edit { $_->{theme} = "dark" } "schemas/content-source-1/request/valid/*";'
     schemas 'nothing changed' 0 "$same" '1' &
     schemas 'a field added to the request' 0 "$same" "$theme" &
@@ -136,6 +139,7 @@ runs sources && {
     schemas 'a limit in the request that is gone' 1 "request.json: \`site_folder\` changed 'pattern'" 'edit { delete $_->{properties}{site_folder}{pattern} } "'$request'"' &
     schemas 'a field of the request that is always there now' 0 "$same" 'edit { push @{ $_->{required} }, "theme" } "'$request'"; edit { $_->{theme} = "dark" } "schemas/content-source-1/request/valid/*"' "$theme" &
     schemas 'a field of the request that can be missing now' 1 'request.json: `time` was always there and no longer is' 'edit { pop @{ $_->{required} } } "'$request'"' &
+    schemas 'forms that exclude each other in the request' 1 'oneOf: this tool cannot compare it in what an extension gets' 'edit { $_->{properties}{look} = { oneOf => [{ type => "string" }, { type => "null" }] } } "'$request'"' &
     schemas 'a new type for what a function gets' 1 'arguments.json: `[]` changed its type' 'edit { push @{ $_->{q($defs)}{value}{anyOf}[0]{type} }, "null" } "schemas/functions-1/arguments.json"' &
     schemas 'a field added to the answer' 0 "$same" 'edit { '"$page"'{properties}{author} = { type => "string" } } "'$answer'"' &
     schemas 'a field added to the answer that is needed' 1 'answer.json: `page.author` is needed now' 'edit { '"$page"'{properties}{author} = { type => "string" }; push @{ '"$page"'{required} }, "author" } "'$answer'"' &
@@ -163,6 +167,8 @@ runs sources && {
     schemas 'a new version in place of the old one' 0 'schemas/content-source-1 is gone since v9.0.0, and schemas/content-source-2 is there' "$second"'remove_tree("schemas/content-source-1"); edit { splice @{ $_->{oneOf} }, 1, 1 } "schemas/extension.json"; edit { $_->{interface} = 2 if $_->{kind} eq "content-source" } "schemas/extension/valid/*", "schemas/extension/refused/*"' &
     schemas 'a new folder whose messages name the old version' 1 'content-source-2/request.json: `interface`: expected const 2' "$second"'edit { $_->{properties}{interface}{const} = 1 } "schemas/content-source-2/request.json"' &
     schemas 'a version that is gone' 1 'schemas/functions-1: was removed since v9.0.0, and there is no higher version' 'remove_tree("schemas/functions-1")' &
+    schemas 'a version number that was given before' 1 'schemas/functions-1: expected a higher number than 2' 'system("cp", "-r", "schemas/functions-2", "schemas/functions-1") and die' \
+      'rename "schemas/functions-1", "schemas/functions-2" or die; edit { $_->{oneOf}[0]{properties}{interface}{const} = 2 } "schemas/extension.json"' &
     schemas 'a schema that is gone' 1 'answer.json: was removed since v9.0.0' 'unlink "'$answer'"' &
 
     # What cannot be read or understood is no success.
@@ -172,6 +178,15 @@ runs sources && {
     schemas 'a tag without its files' 1 'cannot read the files of v9.0.0' 'chomp(my $o = `git rev-parse HEAD^{tree}`); $o =~ s{^..}{.git/objects/$&/}; unlink $o or die' &
     schemas 'a tag without one of the schemas' 1 'v9.0.0: cannot read schemas/extension.json' 'chomp(my $o = `git rev-parse HEAD:schemas/extension.json`); $o =~ s{^..}{.git/objects/$&/}; unlink $o or die' &
     schemas 'a release whose schema is no JSON' 1 'v9.0.0: schemas/content-source-1/answer.json: expected' 'copy("kept", "'$answer'") or die' 'copy("'$answer'", "kept") or die; write_file("'$answer'", "{")' &
+    # What was released later, and what could show another release than the last one.
+    commit='system("git add -A . && git -c user.name=test -c user.email=test\@example.org -c commit.gpgsign=false commit -q -m later && git tag --no-sign v9.0.1") and die;'
+    cut='edit { delete $_->{properties}{language} } "'$request'";'
+    schemas 'a break in the commit of the newest tag' 1 '`language` was removed, compared with v9.0.0' "$cut$commit" &
+    schemas 'a break after the commit of the newest tag' 1 '`language` was removed, compared with v9.0.1' "write_file('later', '');$commit$cut" &
+    schemas 'a release that lost the schemas' 1 'v9.0.1 has no schemas, and v9.0.0 before it has some' 'rename "schemas", "kept" or die;'"$commit"'rename "kept", "schemas" or die' &
+    schemas 'tags that Git would show in columns' 1 '`language` was removed, compared with v10.0.0' "$cut"'system "git config column.ui always,row; git tag --no-sign v8.0.0; git tag --no-sign v10.0.0; git -c user.name=test -c user.email=test\@example.org -c commit.gpgsign=false commit -q --allow-empty -m later"' &
+    schemas 'a release that was replaced in this clone' 1 '`language` was removed, compared with v9.0.0' "$cut"'system(q(git replace $(git rev-parse HEAD:'$request') $(git hash-object -w '$request'))) and die' &
+    (export GIT_DIR="$work/elsewhere.git"; schemas 'the repository of a hook' 1 '`language` was removed, compared with v9.0.0' "$cut") &
     schemas 'a word that the tool does not know' 1 "this tool does not know 'format' of JSON Schema" 'edit { '"$page"'{properties}{title}{format} = "date" } "'$answer'"' &
     schemas 'a name that is there twice' 1 "the name 'type' is there twice" 'write_file("'$answer'", q({"type": "object", "type": "string"}))' &
     schemas 'a file that nobody knows' 1 'schemas/theme.json: this tool does not know what it is' 'write_file("schemas/theme.json", "{}")' &
@@ -179,6 +194,7 @@ runs sources && {
 
     # The examples say the same as the schemas.
     schemas 'a good example that its schema does not allow' 1 'smallest-source.jsonl: expected that schemas/content-source-1/answer.json allows it: line 1' 'write_file("schemas/content-source-1/answer/valid/smallest-source.jsonl", qq({"page": {}}\n))' &
+    schemas 'a good example without a line' 1 'smallest-source.jsonl: expected at least one line' 'write_file("schemas/content-source-1/answer/valid/smallest-source.jsonl", "")' &
     schemas 'a line break at the end of a date' 1 '`page.date` does not fit the pattern' 'write_file("schemas/content-source-1/answer/valid/smallest-source.jsonl", q({"page": {"path": "a.md", "date": "2026-12-31\n"}}))' &
     schemas 'a bad example that its schema allows' 1 'unknown-field.answer.jsonl: expected that schemas/content-source-1/answer.json does not allow it' 'write_file("schemas/content-source-1/answer/invalid/unknown-field.answer.jsonl", qq({"done": true}\n))' &
     wait
