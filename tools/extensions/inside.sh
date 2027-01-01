@@ -64,7 +64,7 @@ terminal type 'yes\n' wait "$asks" quiet type 'no\n' -- bloodbinder allow books 
 terminal type 'yes\n' wait "$asks" quiet close -- bloodbinder allow books --source mine; starts_nothing 'the end of the input is no answer' 1 'Nothing was kept'
 terminal wait "$asks" quiet type '\cC' -- bloodbinder allow books --source mine; starts_nothing 'Ctrl+C at the question' 130 "$asks"
 run build mine; starts_nothing 'none of these answers allows a build' 1 'extension books: not-allowed: '
-terminal wait "$asks" type 'yes\n' -- bloodbinder allow books --source mine; starts_nothing 'an agreement starts nothing by itself' 0 'You have agreed.'
+terminal wait "$asks" quiet type 'yes\n' -- bloodbinder allow books --source mine; starts_nothing 'an agreement starts nothing by itself' 0 'You have agreed.'
 fingerprint=$(grep -xE '[0-9a-f]{64}' log || echo none)
 builds 'a build after the agreement' mine/public/books/dune/index.html '<p>A <em>desert</em>.</p>' mine
 
