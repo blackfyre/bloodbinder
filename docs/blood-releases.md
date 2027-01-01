@@ -7,12 +7,14 @@ tried on a copy of the project, and the pin moves only by a reviewed commit.
 
 ```sh
 tools/try-blood.sh          # the newest release, if it is newer than the pin
-tools/try-blood.sh 0.0.29   # a given one, not older than the pin
+tools/try-blood.sh 0.0.30   # a given one, not older than the pin
 ```
 
 It needs what `tools/check.sh` needs, and the network. It copies the working tree, builds the container with that release, migrates the
 copy with `blood pkg update` and `blood rewrite --to`, and runs each part of `tools/check.sh` until one fails. It leaves out the part
 `schemas`, which does not depend on Blood, and says so. When all pass, it builds the documentation site with both versions from the same pages and compares all files, byte by byte. Your working tree stays as it is.
+
+The migration sets `BLOOD_TOOLCHAIN=local` so the trial compiler can run before the checkout pin changes.
 
 | Exit code | Meaning |
 |---|---|
@@ -32,7 +34,7 @@ The workflow `blood-newest` runs the trial once a day for a release that has no 
 
 ```sh
 gh workflow run blood-newest.yml                      # the newest release
-gh workflow run blood-newest.yml -f version=0.0.29    # a given one, also if it was tried before
+gh workflow run blood-newest.yml -f version=0.0.30    # a given one, also if it was tried before
 ```
 
 Each version has one issue with the label `blood-release`. A repeated trial updates it, and opens it again if it was closed. Do not remove the label: the workflow finds the
