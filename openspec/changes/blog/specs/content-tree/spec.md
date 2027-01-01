@@ -16,12 +16,49 @@ Unless publication excludes it or an explicit address or blog pattern overrides 
 - **THEN** its official address is `/new/`
 
 ### Requirement: Order
-Except for the separate blog lists, lists SHALL order pages by `weight` when it is set, then by date with the newest first, then by title.
+Except for the selected blog section and term lists, lists SHALL order pages by `weight` when it is set, then by date with the newest first, then by title.
 
 #### Scenario: Mixed pages
-- **WHEN** a section has one page with a weight and two dated pages
+- **WHEN** an ordinary section has one page with a weight and two dated pages
 - **THEN** the weighted page comes first, followed by the newer and the older page
 
 #### Scenario: Post order
-- **WHEN** an older post has a weight and a newer post has none
-- **THEN** the section lists the older one first and the blog archive lists the newer one first
+- **WHEN** the selected section has an older weighted post and a newer unweighted post
+- **THEN** the newer post comes first
+
+### Requirement: Sections
+Every other folder that contains pages SHALL become a section with a page that lists its pages and sections. The chosen blog section instead lists posts across all depths in pages, with direct subsections on page one. `_index.md` supplies its title and text.
+
+#### Scenario: Section without its own file
+- **WHEN** `guide/` holds two pages and no `_index.md`
+- **THEN** `/guide/` exists, takes its title from the folder name and lists both pages
+
+### Requirement: Front matter
+A page SHALL accept YAML front matter between `---` lines or TOML front matter between `+++` lines, with `title`, `description`, `date`, `updated`, `draft`, `weight`, `slug`, `url`, `template` and `params`.
+Only on posts accept `summary`, `expires`, `tags` and configured taxonomy names, plus `id` only with RSS on.
+Accept `aliases` and `markdown` on local pages only with their respective site switches.
+Only active names count as known keys. Read them at the top level only.
+
+#### Scenario: Unknown key
+- **WHEN** the front matter has a key outside the active names
+- **THEN** the build gives a warning with file and line that suggests `params`, and the page can read the value as a parameter
+
+#### Scenario: Broken front matter
+- **WHEN** the front matter cannot be parsed
+- **THEN** the build fails with the file and the line inside that file
+
+#### Scenario: Text that needs quotation marks
+- **WHEN** the front matter has the line `title: Saws: a guide` in YAML, or `title = Saws` in TOML
+- **THEN** the message also says that the text needs quotation marks, and shows the line with them
+
+#### Scenario: Mistake that quotation marks do not solve
+- **WHEN** a line cannot be read, and it still cannot with its value in quotation marks, or the value is a list, a map or already in quotation marks, or the key takes no text
+- **THEN** the message says nothing about quotation marks
+
+#### Scenario: Field outside its scope
+- **WHEN** a page outside the selected section has `tags: [oak]`
+- **THEN** it keeps the warning and `page.params.tags` value, and strict mode fails
+
+#### Scenario: Field on a post
+- **WHEN** a post has `tags: [oak, tools]` and an unrelated parameter under `params`
+- **THEN** both tags apply without a warning and the parameter stays available as before

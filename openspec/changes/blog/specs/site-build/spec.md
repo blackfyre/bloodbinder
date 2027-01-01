@@ -21,7 +21,7 @@ The configuration SHALL accept `title`, `description`, `language`, `base_url`, `
 
 #### Scenario: Site settings without a blog
 - **WHEN** a site sets `data = true` and a menu without a blog
-- **THEN** its templates receive both and the build adds no archive, tags or feed
+- **THEN** its templates receive both and the build adds no post list, tags or feed
 
 #### Scenario: Repeated setting under the blog
 - **WHEN** a site puts `sitemap = true` under `[blog]`

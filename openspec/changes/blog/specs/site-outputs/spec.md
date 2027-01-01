@@ -31,7 +31,7 @@ Identify both origins on collision. Use existing ownership, warning, link and fa
 - **THEN** the build fails without creating a path or changing the old site
 
 #### Scenario: Existing file
-- **WHEN** a copied file claims `archive/page/2/index.html` and the archive needs a second page
+- **WHEN** a copied file claims `news/page/2/index.html` and the blog section needs a second page
 - **THEN** the error names the copy and the generated page before writing
 
 ### Requirement: Limits on files
@@ -60,7 +60,7 @@ Refuse more than 50,000 entries or 50 MiB of XML. Apply the feed XML safety rule
 - **THEN** only its absolute official URL appears for that post, without a modification date
 
 ### Requirement: Old addresses
-With `aliases = true`, accept a list of directory paths in each local page’s `params.blog.aliases`.
+With `aliases = true`, accept a list of directory paths in each local page’s `aliases`.
 Each SHALL give a noindex HTML page with a canonical link, immediate refresh and visible link directly to the official page.
 Content sources SHALL keep their existing address restrictions and cannot supply aliases.
 
@@ -73,7 +73,7 @@ Content sources SHALL keep their existing address restrictions and cannot supply
 - **THEN** the alias and source links lead to `/2030/02/oak/` and no chain forms
 
 ### Requirement: Markdown copies
-With `markdown = true` the build SHALL publish only visible local pages with `params.blog.markdown = true` at `index.md` under their directory address.
+With `markdown = true` the build SHALL publish only visible local pages with `markdown = true` at `index.md` under their directory address.
 Require directory addresses. Copy body bytes after front matter without expansion. Reject requests from content sources.
 
 #### Scenario: Copy

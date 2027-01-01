@@ -7,14 +7,14 @@ Let readers subscribe to complete posts without receiving them again after an ad
 ## ADDED Requirements
 
 ### Requirement: One optional RSS feed
-Only `feed = true` under `[blog]` SHALL enable RSS 2.0. Require a public base as for the sitemap.
+Only `feed = true` under `[blog]` SHALL enable RSS 2.0. Skip a hidden section. Require a public base as for the sitemap.
 Use `feed_path` (default `/feed.xml`) with the shared path checks and an XML filename ending in `.xml`.
-Use the site title or home title, and the site description or that title. Write UTF-8 XML with channel title, description, absolute archive link and
-an Atom self link to the feed. Advertise the feed on the built-in archive and posts as `application/rss+xml`.
+Use the site title or home title, and the site description or that title. Write UTF-8 XML with channel title, description, absolute section link and
+an Atom self link to the feed. Advertise the feed on the built-in blog section and posts as `application/rss+xml`.
 
 #### Scenario: Default address
 - **WHEN** a site with a public base sets only `section` and `feed = true` under `[blog]` and its posts have identifiers
-- **THEN** the archive advertises `/feed.xml` below the base path
+- **THEN** the section advertises `/feed.xml` below the base path
 
 #### Scenario: Only one switch
 - **WHEN** a site sets only `feed_path` and `feed_limit` beside `section`
@@ -29,7 +29,7 @@ an Atom self link to the feed. Advertise the feed on the built-in archive and po
 - **THEN** the build fails with the missing setting
 
 ### Requirement: RSS entries
-The feed SHALL take the first `feed_limit` posts in archive order across all slices (default 25, range 1 to 100), always excluding drafts and their descendants.
+The feed SHALL take the first `feed_limit` posts in post list order across all slices (default 25, range 1 to 100), always excluding drafts and their descendants.
 Allow an empty channel. Give each item its title, absolute official link, guid, pubDate and full body HTML in description.
 
 #### Scenario: One item
@@ -42,7 +42,7 @@ Allow an empty channel. Give each item its title, absolute official link, guid, 
 
 #### Scenario: Preview
 - **WHEN** all posts are drafts and the user builds with `--drafts`
-- **THEN** the archive shows drafts and the channel has no items
+- **THEN** the section shows drafts and the channel has no items
 
 ### Requirement: Publication time
 The date SHALL use English weekday and month abbreviations, two-digit day, four-digit year, seconds and numeric UTC offset for pubDate.
@@ -54,10 +54,10 @@ Never add build time.
 - **THEN** pubDate is `Sat, 14 Feb 2026 00:00:00 +0000`
 
 ### Requirement: Permanent identifiers
-With a feed enabled each non-draft post, even outside the limit or publication interval, SHALL supply `params.blog.id`.
+With a feed enabled each non-draft post, even outside the limit or publication interval, SHALL supply `id`.
 Require non-empty text of at most 512 UTF-8 bytes with no whitespace or XML-invalid characters.
 Reject duplicates across those posts with both origins. Write the exact value as XML text in `guid` with `isPermaLink="false"`.
-Never derive it from a location or generate a new value at build time.
+Never derive it from a location. Use only a supplied value in the feed.
 
 #### Scenario: Imported identifier
 - **WHEN** a post keeps its old URL as its identifier and changes file, slug, title, date and base address
@@ -66,6 +66,19 @@ Never derive it from a location or generate a new value at build time.
 #### Scenario: Outside the window
 - **WHEN** an expired post and the newest post have the same identifier
 - **THEN** the build fails even with a limit of 1
+
+### Requirement: Missing identifiers
+A build SHALL report all missing identifiers together in source path order within existing message limits.
+Name the file and opening line (line 1 without front matter), or extension and page path. Give one sentence with a pasteable top-level field and a fresh UUID URN for each new post.
+Use the input syntax. Tell authors moving a site to substitute the previous identifier. Never edit inputs, publish a suggestion or write output on failure.
+
+#### Scenario: Several omissions
+- **WHEN** two local posts including a future post have no identifier
+- **THEN** one failed build names both, suggests distinct lines in their respective formats and leaves both files untouched
+
+#### Scenario: Many source pages
+- **WHEN** a source returns 1,001 otherwise valid posts missing identifiers
+- **THEN** the build reports 1,000 errors and one overflow message for that source
 
 ### Requirement: Full body
 The feed SHALL render the complete page body in feed form with existing permissions, nested shortcode selection, checks and budgets.
