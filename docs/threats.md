@@ -149,6 +149,7 @@ simulated in these tests.
 | What happens, and who could cause it | What prevents it | Test or check | State |
 |---|---|---|---|
 | A name or a text of a page has control characters, or characters that change the direction of text. They change what the terminal shows, or one message looks like two | All output goes through `src/terminal.blood`, which shows them as codes. `tools/check-imports.pl` refuses the known other ways to the terminal in the program, but not a file such as `/dev/stderr` that is opened by name | `src/main_tests.blood`: "no sign that could change the terminal is written to it"; `tools/test-tools.sh`: "imports notices" with `Stdio.eprintln` | Covered |
+| A line of the output is a command to GitHub Actions, because the name of a file in a site begins with `::` or holds `##[`. It could switch off later messages or hide text in the log of a job | `src/terminal.blood` shows the first sign of both as a code | `src/terminal_tests.blood`: "no line is a command to a service that runs builds" | Covered for these two forms. Other services can have others |
 | An error is lost, or names the wrong place | Messages are sorted and have file and line | `src/markdown/render_tests.blood`: "messages name the line, whatever stands before it"; `src/template/language_tests.blood`: "the error is in the file and line that has it"; `src/content_tests.blood`: "unknown key in front matter, and broken front matter" | Covered |
 
 ## The build container

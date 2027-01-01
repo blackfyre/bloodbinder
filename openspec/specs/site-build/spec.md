@@ -202,6 +202,7 @@ Every error and warning about a source file SHALL name the file, the line where 
 
 ### Requirement: Messages do not change the terminal
 In everything that the command writes to the terminal, a control character, also one from U+0080 to U+009F, a line or paragraph separator and a character that changes the direction of text SHALL be shown as a code. Each message SHALL stay one line.
+So SHALL what GitHub Actions would take for a command in the output of a job: `::` at the beginning of a line, also after white space, and `##[` anywhere.
 
 #### Scenario: Name with an escape character
 - **WHEN** a file's name holds U+001B and a message or `explain` names the file
@@ -210,6 +211,10 @@ In everything that the command writes to the terminal, a control character, also
 #### Scenario: Text that turns around
 - **WHEN** a page holds U+202E in the language of a code block that has no grammar
 - **THEN** the warning shows `\u{202e}` in its place
+
+#### Scenario: Name that looks like a command to a service
+- **WHEN** a file is called `::stop-commands::x.md` and a message begins with its name
+- **THEN** the line begins with `\x3a:stop-commands::x.md`
 
 ### Requirement: Strict mode
 With `--strict` every warning SHALL count as an error.
