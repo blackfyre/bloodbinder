@@ -39,7 +39,7 @@ pub struct Templates { priv list: Vec<Template>, priv names: Map<str, u64> }
 pub struct Loading { pub templates: Option<Templates>, pub messages: Vec<bloodbinder.Message> }
 
 /// `html` is there unless a message is an error.
-pub struct Rendering { pub html: Option<str>, pub messages: Vec<bloodbinder.Message> }
+pub struct Rendering { pub html: Option<str>, pub messages: Vec<bloodbinder.Message>, priv chosen: Vec<str> = [] }
 
 /// Something wrong in a template. What finds it knows the line; the file is added where it is reported.
 priv struct Fault { priv line: u64, priv text: str }

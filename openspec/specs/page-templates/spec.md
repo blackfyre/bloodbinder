@@ -91,6 +91,10 @@ a heading, a code block or a loop. Names that belong to the author, names that a
 - **WHEN** a branch that is not taken has `{{ page.params.author }}`, or a template asks `{% if page.subtitle is defined %}` and uses `page.subtitle` behind it
 - **THEN** no message is given
 
+#### Scenario: Template chosen by a value
+- **WHEN** `page.html` has `{% include page.params.part %}`, each page names `card.html` there, and `later.html` is unfinished
+- **THEN** misspelt names in `card.html` fail the build, and those in `later.html` give no message
+
 ### Requirement: Data of templates
 Every template SHALL get the site with the address of its style sheet and the page, with everything that navigation, the place of the page in the site and a table of contents need: the pages above and below a page, headings, addresses, language, dates and the site's and the page's own parameters. A page SHALL lead to other pages with all of their data, however large the site is.
 

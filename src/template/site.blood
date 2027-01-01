@@ -9,7 +9,8 @@ pub struct Written { pub pages: Option<Vec<str>>, pub not_found: str = "", pub m
 priv struct Finding { priv message: bloodbinder.Message, priv place: str, priv pages: Set<u64> }
 
 /// One mistake in a template comes up on every page that uses it, and is reported once.
-priv struct Findings { priv list: Vec<Finding>, priv known: Map<str, u64>, priv failed: bool }
+/// `chosen` are the templates that the pages included by a name that a value gave.
+priv struct Findings { priv list: Vec<Finding>, priv known: Map<str, u64>, priv failed: bool, priv chosen: Vec<str> }
 
 /// Most servers and hosts look here for the page that answers an unknown address.
 pub const NOT_FOUND: str = "/404.html"
@@ -28,7 +29,7 @@ pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source], st
     let .Some(t) = templates else { return stopped(messages) }
     if bloodbinder.has_errors(messages) { return stopped(messages) }
 
-    let found = Findings { list: [], known: Map.new<str, u64>(), failed: false }
+    let found = Findings { list: [], known: Map.new<str, u64>(), failed: false, chosen: [] }
     let data = Data { names: [], shared: shared_data(site, contents, style) }
     let texts: Vec<str> = []
     for i in 0..contents.len() { texts.push(content_html(t, mut data, i, site.pages[i].file, contents[i], mut found)) }
@@ -49,12 +50,14 @@ pub fn write_site(site: pages.Site, contents: [pages.Content], own: [Source], st
         not_found = rendered_page(t, choose(p, names).name, data, site.pages.len(), "page for unknown addresses", names, mut found)
     }
     let failed = found.failed
+    let chosen = found.chosen.clone()
     messages = reported(move found)
     let used = [c.name.clone() for c in choices]
     // Only what these pages use, and not what a draft would use.
     let run = used.clone()
     if !has_own { run.push(NOT_FOUND[1..].clone()) }
     if contents.find_index({ c => c.parts.find_index({ part => part is .Code { .. } }) is .Some(_) }) is .Some(_) { run.push("code.html") }
+    for name in chosen { run.push(name.clone()) }
     for m in unknown_names(t, run, messages) { messages.push(m.clone()); failed = true }
     for name in [NOT_FOUND[1..].clone(), "code.html"] { used.push(name.clone()) }
     for l in site.left_out { if !l.template.is_empty() { used.push(l.template.clone()) } }
@@ -181,8 +184,9 @@ priv fn without_controls(html: str) -> str {
 
 /// `i` is the page, and `place` says for messages what the template is used for.
 priv fn rendered(t: Templates, name: str, data: Data, i: u64, place: str, mut found: Findings) -> str {
-    let Rendering { html: out, messages } = t.render(name, data)
+    let Rendering { html: out, messages, chosen } = t.render(name, data)
     for m in messages { note(m, i, place, mut found) }
+    for c in chosen { if !contains_name(found.chosen, c) { found.chosen.push(c.clone()) } }
     out ?? ""
 }
 

@@ -198,7 +198,7 @@ priv fn front_below(text: str, skipped: [(u64, u64)]) -> Option<Below> {
             if !quotes.is_empty() { if inner.contains(quotes) { quotes = "" }; continue }
             for signs in ["\"\"\"", "'''"] { if quotes.is_empty() && inner.count(signs) % 2 == 1 { quotes = signs.clone() } }
         }
-        let is_draft = !is_skipped && makes_draft(inner)
+        let is_draft = !is_skipped && makes_draft(inner, true)
         if is_draft && draft == 0 {
             draft = line
             if !has_gap && !is_underline { return .Some(Below { line, is_draft: true }) }
@@ -260,7 +260,7 @@ priv fn misplaced(text: str) -> Option<Fault> {
         if !has_key && !has_opening && !has_brace && (inner.starts_with("\\") || !(inner.starts_with("#") || begins_like_key(inner))) { break }
         if !inner.starts_with("#") { has_key = true }
         let is_code = row.starts_with("    ") || row.starts_with("\t")
-        if (has_opening || has_brace || !is_code) && makes_draft(inner) { return .Some(no_front_matter(b, from, "draft")) }
+        if (has_opening || has_brace || !is_code) && makes_draft(inner, false) { return .Some(no_front_matter(b, from, "draft")) }
         let name = key_in(row)
         if name.is_empty() {
             if !(has_begun && (is_indented || row.starts_with("- "))) && !row.starts_with("#") { is_data = false }
@@ -313,19 +313,22 @@ priv fn begins_like_key(line: str) -> bool {
 priv fn ends_key(line: str, sign: u64) -> bool { line.byte(sign) == '=' || sign + 1 == line.len() || std.text.is_ascii_space(line.byte(sign + 1)) }
 
 /// Whether the line says `draft: true` in any form: with `=`, quotation marks or another yes, also beside other keys in braces. "Draft: yes, it is one" does not.
+/// With `is_strict`, what stands beside it has to look like data too: "Final, draft: yes" and "Draft: yes, but note: it is short" are words.
 /// Nothing is copied that grows with the line, because a line can hold the word very often.
-priv fn makes_draft(line: str) -> bool {
+priv fn makes_draft(line: str, is_strict: bool) -> bool {
     let small = std.text.ascii_lower_str(line)
     let from: u64 = 0
     // The last place of a sign that more data can hold, which decides about a comma behind the value.
     let last_sign: u64 = 0
     for i in 0..small.len() { let c = small.byte(i); if c == ':' || c == '=' || c == '}' { last_sign = i } }
+    let first_sign = std.text.find_byte_from(small, 0) { c => c == ':' || c == '=' || c == '{' || c == '}' || c == '[' || c == ']' } ?? small.len()
     loop {
         let at = small.find_from("draft", from) ?? return false
         from = at + 5
         let before = end_of_words(small, at)
         if before > 0 && is_quote(small, before - 1) { before = end_of_words(small, before - 1) }
         if before > 0 && small.byte(before - 1) != '{' && small.byte(before - 1) != ',' { continue }
+        if is_strict && before > 1 && first_sign >= before { continue }
         let i = after_space(small, if is_quote(small, from) { from + 1 } else { from })
         if i == small.len() || (small.byte(i) != ':' && small.byte(i) != '=') { continue }
         i = after_space(small, i + 1)
@@ -335,9 +338,18 @@ priv fn makes_draft(line: str) -> bool {
             let last = i + word.len()
             last = after_space(small, if is_quote(small, last) { last + 1 } else { last })
             if last == small.len() || small.byte(last) == '}' || small.byte(last) == '#' { return true }
-            if small.byte(last) == ',' && (last_sign > last || after_space(small, last + 1) == small.len()) { return true }
+            if small.byte(last) == ',' && ((last_sign > last && (!is_strict || is_data_behind(small, last + 1))) || after_space(small, last + 1) == small.len()) { return true }
         }
     }
+}
+
+/// Whether a key without a space, or one in quotation marks, comes next, or a brace ends the data.
+priv fn is_data_behind(line: str, from: u64) -> bool {
+    let start = after_space(line, from)
+    let sign = std.text.find_byte_from(line, start) { c => c == ':' || c == '=' || c == '}' } ?? return false
+    if line.byte(sign) == '}' || is_quote(line, start) { return true }
+    for i in start..end_of_words(line, sign) { if std.text.is_ascii_space(line.byte(i)) { return false } }
+    ends_key(line, sign)
 }
 
 priv fn is_quote(text: str, at: u64) -> bool { at < text.len() && (text.byte(at) == '"' || text.byte(at) == '\'') }

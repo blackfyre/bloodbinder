@@ -4,7 +4,7 @@ weight: 10
 ---
 # What works and what does not yet
 
-This is the state of version 0.1.0, the first release.
+This is the state of version 0.1.1. It corrects faults of version 0.1.0, the first release.
 
 > [!WARNING]
 > Bloodbinder is written in [Blood](https://github.com/anomalyco/blood), a language in early pre-alpha. Blood promises no compatibility before its
@@ -20,6 +20,24 @@ This is the state of version 0.1.0, the first release.
   [templates](templates.md).
 - **Builds that keep the old site** when there is an error, and that touch only their own files: [the output folder](settings.md#the-output-folder).
 - **Messages** that name the file, the line where there is one, and what was expected: [messages](settings.md#messages).
+
+## Changed since version 0.1.0
+
+Two things that version 0.1.0 accepted are an error now, and the site is not written until they are corrected:
+
+| Error | Write instead |
+|---|---|
+| `draft: true` or `Draft: yes` behind a heading or other text, directly below a line `---` or between two of them. Version 0.1.0 published such a page | Move the front matter to the start of the file. If the line is text, write `***` in place of `---`, or put an example into a code block |
+| A misspelt name in a part of a template that no page runs, such as `page.titel` in an `{% if %}` that is never true | Correct the name. For one that can be missing, ask with `is defined` or give a `default` |
+
+These are new warnings, so they stop a build with `--strict`:
+
+- Other keys of front matter, such as `title:`, between two lines `---` behind a heading or other text. Write the same as for a draft.
+- `draft` below `params` in YAML. It does not make the page a draft: put it beside `params`.
+- An identifier of yours that raw HTML on the page has too, or that is `page:text`. Write another one.
+
+The pages can differ in two places. Of more than 100 sections beside each other, the navigation shows only the one that holds the page; if you have a copy of the built-in `base.html` and so many
+sections, copy it again. A heading gives way when raw HTML on the page has its identifier, so a link to it can need the end `-1`.
 
 ## What does not work yet
 

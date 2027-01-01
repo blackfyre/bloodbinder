@@ -342,9 +342,13 @@ test "a name that can be right somewhere is left alone" {
     // The page for unknown addresses and the blocks of code use their templates only when there are any.
     assert told_of([("code.html", "{% if code.language == \"x\" %}{{ code.marks }}{% endif %}")])? == "" && told_of([("../b.md", "```\nx\n```"), ("code.html", "x{% if code.language == \"x\" %}{{ code.marks }}{% endif %}")])?.starts_with("templates/code.html:1: error: unknown name `marks`")
     assert told_of([("../404.html", "Mine"), ("404.html", "x{% if false %}{{ page.titel }}{% endif %}")])? == "" && told_of([("404.html", "x{% if false %}{{ page.titel }}{% endif %}")])?.starts_with("templates/404.html:1: error: unknown name `titel`")
-    // A template that no page uses can be unfinished, unless another includes one by a name that is not known here.
+    // A template that no page uses can be unfinished, also when another includes one by a name that is not known here.
     assert told_of([("page.html", "x"), ("later.html", "{{ page.titel }}")])? == ""
-    assert told_of([("page.html", "{% if false %}{% include page.params.part %}{% endif %}"), ("later.html", "{{ page.titel }}")])?.starts_with("templates/later.html:1: error: unknown name `titel`")
+    assert told_of([("page.html", "{% set part = \"a\" %}{% include part ~ \".html\" %}"), ("a.html", "x"), ("later.html", "{{ page.titel }}{{ label }}")])? == ""
+    // The one that a page chose is looked at, and so is what it includes.
+    for name in ["a.html", "b.html"] {
+        assert told_of([("page.html", "{% set part = \"a\" %}{% include part ~ \".html\" %}"), ("a.html", "x{% if false %}{% include \"b.html\" %}{% endif %}"), ("b.html", "x"), (name.clone(), "x{% if false %}{% include \"b.html\" %}{{ page.titel }}{% endif %}")])?.starts_with("templates/$name:1: error: unknown name `titel`")
+    }
     let replaced = told_of([("page.html", "{% extends \"b.html\" %}{% block x %}{% endblock %}"), ("b.html", "x{% block x %}{{ page.titel }}{% endblock %}")])?
     expect(replaced.starts_with("templates/b.html:1: error: unknown name `titel`"), "gave $replaced")
 }

@@ -118,6 +118,10 @@ SHALL be able to begin with a horizontal line, written as `***`, and with any ot
 - **WHEN** a code block, a quote or a comment holds `draft: true` between two lines `---`
 - **THEN** it is text, and no message is given
 
+#### Scenario: Sentence about a draft below a line
+- **WHEN** a page begins with `# Plan`, and a line such as `Draft: yes, but note: the last part is short` or `Final, draft: yes` stands below a line `---`
+- **THEN** it is text, and no message is given
+
 #### Scenario: Line about a draft in the text
 - **WHEN** a line `draft: true` stands in the text behind a heading, without a line such as `---` around it
 - **THEN** it is text, and no message is given
