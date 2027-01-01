@@ -81,7 +81,7 @@ the first command adds it. The others set names that the steps use:
 ```sh
 gh auth refresh -h github.com -s workflow
 export GH_REPO=blackfyre/bloodbinder
-version=0.1.0
+version=0.1.1
 ```
 
 ### Only before the first release: done
@@ -154,7 +154,7 @@ The maintainer has set all of this. It was read with the commands of step 3 on 1
    gh release edit "v$version" --notes-file NOTES.md
    ```
 
-7. Publish. This sets the tag `v0.1.0` on the commit that was checked, and starts the workflow `pages`:
+7. Publish. This sets the tag `v0.1.1` on the commit that was checked, and starts the workflow `pages`:
 
    ```sh
    gh release edit "v$version" --draft=false --latest
