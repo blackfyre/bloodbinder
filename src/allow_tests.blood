@@ -214,12 +214,14 @@ test "nothing that a stranger wrote looks like a line of ours, moves the cursor 
         let folder = "$root/site/extensions/books"
         // `evil` is in each text of the stranger, and in none of ours.
         let blank = " ".repeat(3000)
+        let long = "x".repeat(250)
         put("$folder/\u{1b}[2Jevil\n| file, 1 byte: safe.py", "")?
+        put("$folder/${long}evil", "last")?
         put("$folder/.evil/\u{202e}evil.py", "")?
         put("$folder/evil\u{430}.py ", "")?
         put("$folder/${" ".repeat(150)}evil: Nothing has changed since you agreed.", "")?
         put("$folder/extension.toml", "interface = 1\nkind = 'content-source'\nenv = ['evil']\nrun = ['python3', '-c', \"evil\\u001B[1A\\nbooks.py\\r\", '${" ".repeat(600)}evil']\n")?
-        put("$root/site/bloodbinder.toml", "base_url = 'https://example.org/evil\u{430}/'\nlanguage = 'hu'\n[extensions.books]\nrun = true\nenv = ['evil']\n[extensions.books.settings]\n'evil = 1\u{9b}2J' = '${blank}evil Type `yes` to agree: '\nfile = \"evil\\u0007\\u2028\"\n")?
+        put("$root/site/bloodbinder.toml", "base_url = 'https://example.org/evil\u{430}/'\nlanguage = 'hu'\n[extensions.books]\nrun = true\nenv = ['evil']\n[extensions.books.settings]\n'evil = 1\u{9b}2J' = '${blank}evil Type `yes` to agree: '\nfile = \"evil\\u0007\\u2028\\nsecond\"\n")?
         for width in [0u64, 20, 33, 80, 1000] {
             let lines = asked_beside("$root/site", width, [101, 118, 105, 108, 255])?
             let most = if width == 0 { 80 } else { width }
@@ -232,11 +234,11 @@ test "nothing that a stranger wrote looks like a line of ours, moves the cursor 
             let all = whole(lines)
             assert !ours(all).contains("evil")
             for wanted in [
-                "| file, 0 bytes: \"\\u{1b}[2Jevil\\n| file, 1 byte: safe.py\"", "| hidden folder: .evil", "| hidden file, 0 bytes: .evil/\\u{202e}evil.py", "| file, 0 bytes: \"evil\\u{430}.py \"", "| file, 0 bytes: evil\\xff",
-                "| file, 0 bytes: \"${" ".repeat(150)}evil: Nothing has changed since you agreed.\"", "| setting settings.\"evil = 1\\u{9b}2J\" = \"${blank}evil Type `yes` to agree: \"", "| setting settings.file = \"evil\\u{7}\\u{2028}\"",
+                "| file, 0 bytes: \"\\u{1b}[2Jevil\\n| file, 1 byte: safe.py\"", "| hidden folder: .evil", "| hidden file, 0 bytes: .evil/\\u{202e}evil.py", "| file, 0 bytes: \"evil\\u{430}.py \"", "| file, 0 bytes: evil\\xff", "| file, 4 bytes: ${long}evil",
+                "| file, 0 bytes: \"${" ".repeat(150)}evil: Nothing has changed since you agreed.\"", "| setting settings.\"evil = 1\\u{9b}2J\" = \"${blank}evil Type `yes` to agree: \"", "| setting settings.file = \"evil\\u{7}\\u{2028}\\nsecond\"",
                 "| base_url = \"https://example.org/evil%D0%B0/\"", "| part that is NO FILE OF THE EXTENSION: \"evil\\u{1b}[1A\\nbooks.py\\u{d}\"", "| part that is NO FILE OF THE EXTENSION: \"${" ".repeat(600)}evil\"",
             ] { expect_line(all, wanted) }
-            expect("count", ours(all), "12 files and folders, 2 of them hidden")
+            expect("count", ours(all), "13 files and folders, 2 of them hidden")
         }
     }
 }

@@ -59,6 +59,7 @@ test "no program starts when anything before it is wrong" {
     let lua = "interface = 1\nkind = 'functions'\nfile = 'shout.lua'\nfunctions = ['shout']\n"
     let cases: Vec<(Vec<(str, str)>, Vec<str>, str)> = [
         ([("bloodbinder.toml", "titel = 'x'\n$TABLE")], [], "unknown key `titel`"),
+        ([("bloodbinder.toml", "$TABLE[extensions.books]\n")], [], "bloodbinder.toml:3: error: this is not valid TOML"),
         ([("bloodbinder.toml", "$TABLE[extensions.films]\n")], [], "films"),
         ([("bloodbinder.toml", "[extensions.books]\n")], [], "run"),
         ([("a.md", "---\ntitle: [\n---\n")], [], "a.md:"),
@@ -284,5 +285,321 @@ test "a site whose pages all come from a program" {
         expect(e.code == 1 && e.errors.contains("a.md is no page of the folder"), e.errors)
         let r = ran(["build", "$root/site", "--allow-run", "books"])?
         expect(r.code == 0 && is_there("$root/site/public/books/dune/index.html"), r.errors)
+    }
+}
+
+test "nearby names cannot name books" {
+    let names = ["Books", "bóoks", "bo\u{301}oks", "books.a", "books/a"]
+    provide { Disk } {
+        for name in names {
+            let dir = std.r#test.TempDir.with_prefix("commands")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            make_site(root, DONE, [("bloodbinder.toml", "$TABLE[extensions.\"$name\"]\nrun = true\n")])?
+            let r = ran(["build", "$root/site", "--allow-run=books"])?
+            expect_text(name, r.errors, "expected 1 to 64 small letters from a to z, digits and hyphens")
+            assert r.code == 1 && r.errors.contains("bloodbinder.toml:3:") && !has_run(root)
+        }
+    }
+}
+
+test "only the whole fingerprint as shown allows a run" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("commands")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root, DONE, [])?
+        let setup = content.read_setup("$root/site")
+        let .Some(settings) = setup.settings else { assert false; return }
+        let c = agreement.copy("$root/site", settings, setup.extensions[0])?
+        let print = agreement.fingerprint(agreement.terms(c))
+        assert agreement.remove(move c) is .None
+        for wrong in ["0".repeat(64), print[0..63].clone(), "${print}0", std.text.ascii_upper_str(print)] {
+            let r = ran(["build", "$root/site", "--allow-run=books=$wrong"])?
+            expect_text(wrong, r.errors, "not-allowed: the fingerprint")
+            assert r.code == 1 && !has_run(root) && copies(root).is_empty()
+        }
+        let r = ran(["build", "$root/site", "--allow-run=books=$print"])?
+        expect(r.code == 0 && has_run(root) && copies(root).is_empty(), r.errors)
+        assert !is_there("$root/home/.local/state/bloodbinder/allowed")
+    }
+}
+
+test "a page of a program has a path of its own inside its folder" {
+    for path in ["../x.md", "/x.md", "a//b.md", "a\\b.md", ".git/config.md", ".bloodbinder/x.md", "dune.md", "Dune.md"] {
+        provide { Disk } {
+            let dir = std.r#test.TempDir.with_prefix("commands")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            put([("$root/site/books/dune.md", "# Own")])?
+            let why = if path == "dune.md" { "same path" } else if path == "Dune.md" { "same address /books/dune/" } else { "`path` is" }
+            fails_with(root, "printf '%s\\n' '{\"page\":{\"path\":${std.json.encode(path)}}}'\n$DONE", ["extension books: answer:", why])?
+        }
+    }
+}
+
+test "links and pictures in a page of a program need published files" {
+    for own in [false, true] {
+        provide { Disk } {
+            let dir = std.r#test.TempDir.with_prefix("commands")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            for name in ["outside", "site/.hidden"] { put([("$root/$name.md", "Private"), ("$root/$name.png", "Private")])? }
+            if own { for name in ["link", "image"] { put([("$root/site/templates/markdown/$name.html", "custom")])? } }
+            let body = "[a](../../outside.md) ![b](../../outside.png) [c](../.hidden.md) ![d](../.hidden.png)"
+            fails_with(root, "echo '{\"page\":{\"path\":\"a.md\",\"body\":\"$body\"}}'\n$DONE", [
+                "extension books: answer: page books/a.md", "the link to \"../../outside.md\" leads nowhere", "the image to \"../../outside.png\" leads nowhere",
+                "the site publishes nothing from .hidden.md", "the site publishes nothing from .hidden.png",
+            ])?
+        }
+    }
+}
+
+test "the built-in templates escape the fields of a page from a program" { provide { Disk } { escaped_fields(false)? } }
+
+test "templates for elements escape the fields of a page from a program" { provide { Disk } { escaped_fields(true)? } }
+
+priv fn escaped_fields(own: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, std.tasks.Tasks, std.sys.Env.TestControl, std.test.Asserts } fails { std.sys.IoError, std.Malformed } {
+    let value = "<mark>\"javascript:test"
+    let quoted = std.json.encode(value)
+    let body = "# Heading\n\n<mark>Body</mark>\n\n[Link](javascript:test) ![Picture](javascript:test)\n\n[See](../index.md '$value') ![Alt](../photo.svg '$value')\n\n> Quoted"
+    let page = "{\"page\":{\"path\":${std.json.encode("name$value.md")},\"slug\":${std.json.encode("abc$value")},\"title\":$quoted,\"description\":$quoted,\"params\":{\"label\":$quoted},\"body\":${std.json.encode(body)}}}"
+    let escaped = "&lt;mark&gt;&#34;javascript:test"
+    let dir = std.r#test.TempDir.with_prefix("commands")?
+    defer std.r#test.TempDir.close(move dir)?
+    let root = dir.path().clone()
+    let site = "$root/site"
+    make_site(root, "cat answers\n$DONE", [("index.md", "Home"), ("photo.svg", "<svg width=\"20\" height=\"20\"></svg>"), ("extensions/books/answers", "$page\n")])?
+    if own {
+        let folder = "$site/templates/markdown"
+        put([("$folder/link.html", "Link [{{ element.url }}] {{ element.title }}"), ("$folder/image.html", "Image [{{ element.url }}] {{ element.title }}"),
+            ("$folder/heading.html", "<h1 id=\"{{ element.id }}\">{{ element.content }} {{ page.params.label }}</h1>"), ("$folder/quote.html", "<aside>{{ element.content }}</aside>")])?
+    }
+    let r = ran(["build", site.clone(), "--allow-run=books"])?
+    expect(r.code == 0 && has_run(root), r.errors)
+    expect_text("HTML", r.errors, "raw HTML is off")
+    expect_text("address", r.errors, "the address \"javascript:test\" is left out")
+    let html = std.sys.Fs.read_text("$site/public/books/abc$value/index.html")?
+    for wanted in ["<h1>$escaped</h1>", "name=\"description\" content=\"$escaped\"", "/books/abc%3Cmark%3E%22javascript%3Atest/", "Body", "Link Picture"] { expect_text("page", html, wanted) }
+    for bad in ["<mark>", "href=\"javascript:", "src=\"javascript:"] { expect(!html.contains(bad), bad) }
+    if own {
+        for wanted in ["Link [/] $escaped", "Image [/photo.svg] $escaped", "Heading $escaped", "<aside>"] { expect_text("element", html, wanted) }
+    } else { assert html.split("title=\"&lt;mark&gt;&quot;javascript:test\"").len() == 3 }
+}
+
+test "a page cannot use markup as a date, number, flag or template" {
+    for key in ["date", "updated", "weight", "draft", "template"] {
+        provide { Disk } {
+            let dir = std.r#test.TempDir.with_prefix("commands")?
+            defer std.r#test.TempDir.close(move dir)?
+            fails_with(dir.path(), "printf '%s\\n' '{\"page\":{\"path\":\"a.md\",\"$key\":\"<mark>\\\"javascript:test\"}}'\n$DONE", ["extension books: answer:", "`$key`"])?
+        }
+    }
+}
+
+test "the value of a granted variable stays out of pages and messages" {
+    let grant = "env = ['BOOKS_TOKEN']\n"
+    let token = "first&<part>/é\"\nsecond?part#two"
+    for (answer, category) in [
+        ("{\"page\":{\"path\":\"a.md\",\"body\":\"first&<part>\\/\\u00e9\\\"\"}}", "secret:"),
+        ("{\"page\":{\"path\":\"a.md\",\"description\":\"second?part#two\"}}", "secret:"),
+        ("{\"page\":{\"path\":\"a.md\",\"body\":\"[See](https://example.org/second?part#two)\"}}", "secret:"),
+        ("{\"page\":{\"path\":\"a.md\",\"body\":\"---\\ntitle: second?part#two\\n---\"}}", "secret:"),
+        ("{\"warning\":\"first&<part>\\/\\u00e9\\\"\"}\n{\"warning\":\"second?part#two\"}", "secret:"),
+        ("{\"page\":{\"path\":\"a.md\"}}\n{\"warning\":\"second?part#two\"}", "secret: line 2"),
+        ("{\"error\":\"first&<part>\\/\\u00e9\\\"\\nsecond?part#two\"}", "failed: [BOOKS_TOKEN]"),
+    ] {
+        provide { Disk } {
+            let dir = std.r#test.TempDir.with_prefix("commands")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            std.sys.Env.TestControl.set("BOOKS_TOKEN", token)
+            make_site(root, "cat answers\n$DONE", [
+                ("bloodbinder.toml", "$TABLE$grant"), ("extensions/books/extension.toml", "interface = 1\nkind = 'content-source'\nrun = ['sh', 'books.sh']\n$grant"),
+                ("extensions/books/answers", "$answer\n"), ("public/index.html", "old"),
+            ])?
+            let r = ran(["build", "$root/site", "--allow-run=books"])?
+            expect_text("failure", r.errors, "extension books: $category")
+            assert r.code == 1 && has_run(root) && copies(root).is_empty() && r.errors.contains("BOOKS_TOKEN")
+            for part in ["first&", "second?"] { assert !r.out.contains(part) && !r.errors.contains(part) }
+            assert all_of("$root/site/public")? == "index.html\nold"
+        }
+    }
+}
+
+test "what a program writes in the copy or outside the content is not taken for a page" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("commands")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        let site = "$root/site"
+        make_site(root, "echo private > copy.md\necho own > ROOT/site/extensions/books/own.md\necho state > ROOT/site/.bloodbinder/state.md\necho foreign > ROOT/site/public/foreign.md\n$DONE", [
+            (".bloodbinder/.gitignore", "*\n"), ("public/before.txt", "before"),
+        ])?
+        let r = ran(["build", site.clone(), "--allow-run=books"])?
+        expect(r.code == 0 && has_run(root) && copies(root).is_empty(), r.errors)
+        assert !is_there("$site/extensions/books/copy.md") && std.sys.Fs.read_text("$site/extensions/books/own.md")? == "own\n"
+        assert std.sys.Fs.read_text("$site/.bloodbinder/state.md")? == "state\n" && std.sys.Fs.read_text("$site/public/foreign.md")? == "foreign\n"
+        assert std.sys.Fs.read_text("$site/public/before.txt")? == "before"
+        for name in paths("$site/public") { assert !name.contains("copy") && !name.contains("own") && !name.contains("state") && !name.contains("foreign/") }
+    }
+}
+
+test "a build while allow waits gets no agreement and leaves the question's copy alone" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("commands")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root, DONE, [])?
+        let setup = content.read_setup("$root/site")
+        let .Some(settings) = setup.settings else { assert false; return }
+        let c = agreement.copy("$root/site", settings, setup.extensions[0])?
+        defer { let _ = agreement.remove(move c) }
+        let q = allow.ask(c, 80)?
+        let before = copies(root)
+        let r = ran(["build", "$root/site"])?
+        assert r.code == 1 && r.errors.contains("nobody has agreed") && !has_run(root)
+        assert before.len() == 1 && copies(root) == before && !is_there("$root/site/public")
+        assert allow.answer(c, q, "yes")?.is_kept
+        let again = ran(["build", "$root/site"])?
+        expect(again.code == 0 && has_run(root) && copies(root) == before, again.errors)
+    }
+}
+
+test "two builds of the same site run in separate copies" {
+    let started: Vec<str> = []
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        if std.sys.Env.var("AGAIN") is .Some(command) { run_again(command)?; return }
+        started = itself()
+    }
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("commands")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        // Each waits until the other has started. Neither sees the other's file beside the script.
+        let both = "set -e\nmkdir mine\npwd > ROOT/home/here-$$$$\nfor i in $$(seq 1 500); do set -- ROOT/home/here-*; [ $$# -eq 2 ] && break; sleep 0.02; done\n[ $$# -eq 2 ]\n"
+        make_site(root, "$both$ONE_PAGE$DONE", [])?
+        let cmd = std.sys.command("env")
+        let build = "build\n$root/site\n--allow-run=books\n--out"
+        cmd.args = ["HOME=$root/home", "XDG_STATE_HOME=", "XDG_CACHE_HOME=", "PATH=/usr/bin:/bin", "sh", "-c",
+            "AGAIN='$build\n$root/one' \"$$@\" > '$root/first' 2>&1 & first=$$!\nAGAIN='$build\n$root/two' \"$$@\" > '$root/second' 2>&1\nwait $$first", "builds"]
+        for a in started { cmd.args.push(a.clone()) }
+        let _ = std.sys.Process.run(cmd)?
+        // A build that meets the other writing must leave its output alone.
+        let written: u64 = 0
+        for (name, folder) in [("first", "one"), ("second", "two")] {
+            let text = std.sys.Fs.read_text("$root/$name")?
+            if text.contains("ends with 0") {
+                assert is_there("$root/$folder/books/dune/index.html")
+                written += 1
+            } else {
+                expect_text(name, text, "nothing was written: 1 error")
+                assert text.contains("ends with 1") && !is_there("$root/$folder")
+            }
+        }
+        assert written > 0
+        if written == 2 { assert all_of("$root/one")? == all_of("$root/two")? }
+        let paths = [std.sys.Fs.read_text("$root/home/${e.name}")? for e in std.sys.Fs.list("$root/home")? if e.name.starts_with("here-")]
+        assert paths.len() == 2 && paths[0] != paths[1] && copies(root).is_empty()
+    }
+}
+
+/// Send a signal when the copy is written or removed, without a race against the speed of the disk.
+priv layer SignalAtCopy(number: i32, after: bool): std.sys.Fs needs { std.sys.Fs, std.sys.Process } {
+    fn write_all(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } {
+        std.sys.Fs.write_all(fd, bytes)?
+        if !after && std.text.from_utf8_lossy(bytes) == "signal here" { let _ = try std.sys.Process.kill(std.sys.Process.pid().to_u64(), number) }
+    }
+    fn remove_tree(path: str) fails { std.sys.IoError } {
+        std.sys.Fs.remove_tree(path)?
+        if after { let _ = try std.sys.Process.kill(std.sys.Process.pid().to_u64(), number) }
+    }
+    ..
+}
+
+test "a signal before or during the first copy or after the last program stops the build" {
+    provide { Disk, std.sys.Stdio.Capture } {
+        let dir = std.r#test.TempDir.with_prefix("commands")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root, DONE, [("extensions/books/signal", "signal here"), ("public/index.html", "old")])?
+        let reading = content.read("$root/site", content.Options { })
+        let .Some(site) = reading.site else { assert false; return }
+        let .Some(base) = reading.base else { assert false; return }
+        let p = Plan { folder: "$root/site", settings: site.settings.clone(), sources: sources_of(site.extensions), base: base.clone(), allowed: [Allowed { name: "books" }], drafts: false, time: std.sys.Clock.wall() }
+        for number in [2i32, 3, 15, 1] {
+            let w = programs.Watch.open()?
+            let held = Vec.new_linear<agreement.Copy>()
+            let ready: Vec<programs.Ready> = []
+            let out = Gathered { answers: [], warnings: [], failures: [] }
+            let _ = try std.sys.Process.kill(std.sys.Process.pid().to_u64(), number)
+            try { run_all(p, w, mut held, mut ready, mut out)? } catch { std.sys.IoError { kind, .. } => std.test.fail_msg(kind.message()), other => out.interrupted = .Some(other) }
+            let count = held.len()
+            Vec.drain_with(move held) { move c => if agreement.remove(move c) is .Some(m) { out.warnings.push(m.clone()) } }
+            let _ = try (move w).close()
+            assert out.interrupted is .Some(_) && count == 0 && ready.is_empty() && !has_run(root) && !is_there("$root/home/.cache")
+        }
+        for after in [false, true] {
+            for number in [2i32, 3, 15, 1] {
+                provide { SignalAtCopy(number, after) } {
+                    let result = gather(p)?
+                    assert result.interrupted is .Some(_) && result.failures.is_empty() && result.warnings.is_empty()
+                    assert result.answers.is_empty() == !after
+                }
+                assert copies(root).is_empty() && has_run(root) == after && all_of("$root/site/public")? == "index.html\nold"
+                if after { std.sys.Fs.remove("$root/home/ran")? }
+            }
+        }
+    }
+}
+
+test "the program gets only its variables and its three streams" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("commands")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        let grant = "env = ['BOOKS_TOKEN']\n"
+        std.sys.Env.TestControl.set("BOOKS_TOKEN", "a sample value")
+        std.sys.Env.TestControl.set("OTHER_KEY", "a different value")
+        // Reading the list itself opens one more file. Ignore only that one.
+        let script = "
+die 'environment' unless join(' ', sort keys %ENV) eq 'BOOKS_TOKEN PATH' and $$ENV{BOOKS_TOKEN} eq 'a sample value';
+opendir my $$list, '/proc/self/fd' or die;
+my @files = sort grep { /^[0-9]+$$/ and $$_ != fileno($$list) } readdir $$list;
+die \"open files: @files\" unless \"@files\" eq '0 1 2';
+print qq({\"done\":true}\\n);
+"
+        make_site(root, "", [("bloodbinder.toml", "$TABLE$grant"), ("extensions/books/extension.toml", "interface = 1\nkind = 'content-source'\nrun = ['perl', 'books.pl']\n$grant"), ("extensions/books/books.pl", script)])?
+        let r = ran(["build", "$root/site", "--allow-run=books"])?
+        expect(r.code == 0 && copies(root).is_empty() && is_there("$root/site/public/index.html"), r.errors)
+    }
+}
+
+test "the administrator gets no question and can agree only for one build" {
+    // The test stays an ordinary account outside the new user namespace.
+    let started: Vec<str> = ["unshare", "--user", "--map-root-user"]
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        if std.sys.Env.var("AGAIN") is .Some(command) {
+            assert std.os.current_euid() == .Some(0)
+            run_again(command)?
+            return
+        }
+        for a in itself() { started.push(a.clone()) }
+    }
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("commands")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root, DONE, [])?
+        let shown = at_terminal(root, ["allow", "books", "--source", "$root/site"], [], started)?
+        expect_text("allow", shown, "agreements are not kept for the administrator")
+        assert shown.contains("ends with 1") && !shown.contains("Type `yes`") && !has_run(root) && copies(root).is_empty()
+        let once = at_terminal(root, ["build", "$root/site", "--allow-run=books"], [], started)?
+        expect_text("allowed", once, "ends with 0")
+        assert has_run(root) && copies(root).is_empty() && paths("$root/home/.local/state").is_empty()
+        std.sys.Fs.remove("$root/home/ran")?
+        let again = at_terminal(root, ["build", "$root/site"], [], started)?
+        expect_text("next build", again, "ends with 1")
+        assert !has_run(root) && copies(root).is_empty()
     }
 }
