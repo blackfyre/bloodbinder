@@ -1,0 +1,293 @@
+/// Functions of extensions in templates, on whole sites: the scenarios of `template-functions` and "Diagrams from code blocks".
+namespace template
+
+/// The functions of a site, read as its settings name them.
+priv fn functions_of(folder: str, site: pages.Site) -> functions.Loading needs { std.sys.Fs } fails { std.sys.IoError } {
+    let scripts: Vec<functions.Script> = []
+    for e in site.extensions {
+        if e.description.work is .Functions { file, .. } { scripts.push(functions.Script { extension: e.clone(), text: std.sys.Fs.read("$folder/${e.folder()}/$file")? }) }
+    }
+    functions.load(scripts, filter_names())
+}
+
+/// All pages of a site after all messages, each as `a.md: ` and its text. The extension `e` has the functions that `script` defines in the form `function NAME(`.
+priv fn site_with(script: str, files: [(str, str)]) -> str fails { std.sys.IoError } {
+    let names: Vec<str> = []
+    for part in script.split("\nfunction ")[1..] { names.push("'${part.split("(")[0]}'") }
+    let all: Vec<(str, str)> = [("bloodbinder.toml", "[extensions.e]\n"), ("extensions/e/e.lua", script.clone()),
+        ("extensions/e/extension.toml", "interface = 1\nkind = 'functions'\nfile = 'e.lua'\nfunctions = [${std.text.join(names, ", ")}]\n"), ("templates/home.html", "-")]
+    for f in files { all.push(f.clone()) }
+    written_site(all)?
+}
+
+priv fn written_site(files: [(str, str)]) -> str fails { std.sys.IoError } {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s")?
+        std.sys.Fs.write("/s/index.md", std.bytes.of_str("# Home"))?
+        for (name, text) in files {
+            std.sys.Fs.make_dir_all(std.path.parent("/s/$name") ?? "/")?
+            std.sys.Fs.write("/s/$name", std.bytes.of_str(text))?
+        }
+        let r = content.read("/s", content.Options { runs_extensions: true })
+        let .Some(site) = r.site else { return listed(r.messages) }
+        let loading = functions_of("/s", site)?
+        if !loading.failures.is_empty() { return listed([f.message() for f in loading.failures]) }
+        let texts = markdown.render_site(site, highlight.Library.load([]))
+        let w = write_site(site, texts.contents, bloodbinder.own_templates("/s", site).sources, "/style.css", move loading.functions)
+        let out = "${listed(r.messages)}${listed(texts.messages)}${listed(w.messages)}"
+        if w.pages is .Some(all) { for i in 1..all.len() { out.push("${site.pages[i].file}: ${all[i]}\n") } }
+        out
+    }
+}
+
+/// What `page.html` with this text makes of the page `a.md`, or the messages.
+priv fn page_with(script: str, template: str) -> str fails { std.sys.IoError } {
+    let got = site_with(script, [("a.md", "---\ntitle: T & t\nparams: {list: [b, a], empty: null, day: '2026-12-31', map: {z: 1, a: two}}\n---\none *two* three\n"), ("templates/page.html", template.clone())])?
+    if got.starts_with("a.md: ") { got[6..got.len() - 1].clone() } else { got }
+}
+
+priv fn expect_page(script: str, template: str, expected: str) needs { std.test.Asserts } fails { std.sys.IoError } {
+    let got = page_with(script, template)?
+    let fits = if expected.ends_with("*") { got.starts_with(expected[..expected.len() - 1]) } else { got == expected }
+    expect(fits, "$template\n     gave $got\n expected $expected")
+}
+
+/// Gives back what it gets, and other small ones.
+priv const SMALL_ONES: str = "
+function same(v) return v end
+function shout(v, sign) return tostring(v):upper() .. (sign or '') end
+function kind(v) return type(v) end
+function pair(a, b) return { first = a, second = b } end
+function bold() return '<b>x</b>' end
+function count(v, ...) return select('#', ...) end
+"
+
+test "the smallest function, as the design writes it" {
+    let got = written_site([
+        ("extensions/reading/extension.toml", "interface = 1\nkind = \"functions\"\nfile = \"reading.lua\"\nfunctions = [\"reading_minutes\"]\n"),
+        ("extensions/reading/reading.lua", "function reading_minutes(text)\n  local words = select(2, string.gsub(text, \"%S+\", \"\"))\n  return math.max(1, math.ceil(words / 200))\nend\n"),
+        ("bloodbinder.toml", "[extensions.reading]\n"), ("templates/page.html", "<p>{{ page.content | reading_minutes }} min</p>"), ("a.md", std.text.repeat("word ", 401)), ("b.md", "word"), ("templates/home.html", "-"),
+    ])?
+    expect(got == "a.md: <p>3 min</p>\nb.md: <p>1 min</p>\n", got)
+}
+
+test "a function stands wherever a filter can" {
+    for (template, expected) in [
+        ("{{ page.title | shout }}", "T &amp; T"), ("{{ page.title | shout(\"!\") }}", "T &amp; T!"), ("{{ page.title | lower | shout(page.params.list[0]) | trim }}", "T &amp; Tb"),
+        ("{% if page.title | same == \"T & t\" %}yes{% endif %}", "yes"), ("{% for x in page.params.list | same %}{{ x }},{% endfor %}", "b,a,"), ("{% set p = 1 | pair(2) %}{{ p.first }}{{ p[\"second\"] }}", "12"),
+        ("{% for k, v in page.params.map | same %}{{ k }}={{ v }} {% endfor %}", "a=two z=1 "), ("{{ page.params.list | same | join(\"+\") }}", "b+a"), ("{{ [1, 2.5, true] | same | json | raw }}", "[1,2.5,true]"),
+        ("{{ page.params.no | default(\"d\") | shout }}", "D"), ("{{ page.params.day | kind }}", "string"), ("{{ 1 | kind }} {{ true | kind }} {{ [] | kind }} {{ {a: 1} | kind }}", "number boolean table table"),
+        ("{{ 1 | count }}{{ 1 | count(1, 2, 3, 4) }}", "04"), ("{{ page.title | shout ~ \"?\" }}", "T &amp; T?"), ("<h{{ 2 | same }}>", "<h2>"), ("{{ (1 | pair(2)).second }}", "2"), ("{% if (page.title | shout) is defined %}y{% endif %}", "y"),
+    ] { expect_page(SMALL_ONES, template, expected)? }
+}
+
+test "a call is no form of a function, and the message shows the right one" {
+    for (written, name) in [("{{ shout(page.title) }}", "shout"), ("{% if false %}{{ page.title | same(shout(1)) }}{% endif %}", "shout"), ("{% set x = same() %}", "same")] {
+        expect_page(SMALL_ONES, "\n\n$written", "templates/page.html:3: error: the function `$name` is written as a filter; expected `value | $name`, or `value | $name(more)` when it takes more than one value\n")?
+    }
+    expect_page(SMALL_ONES, "{{ shuot(1) }}", "templates/page.html:1: error: there is no function `shuot`; *")?
+    expect_page(SMALL_ONES, "{{ 1 | shuot }}", "templates/page.html:1: error: there is no filter `shuot`; the nearest known name is `shout`\n")?
+}
+
+test "a name of each filter is refused" {
+    for name in filter_names() {
+        let got = site_with("\nfunction $name() return 1 end", [])?
+        expect(got == "extensions/e/extension.toml:4: error: extension e: settings: the function `$name` cannot be used, because Bloodbinder has a filter of this name; expected another name\n", got)
+    }
+    assert filter_names().len() == 16
+}
+
+test "a result is escaped" {
+    for (template, expected) in [
+        ("{{ page.title | bold }}", "&lt;b&gt;x&lt;/b&gt;"), ("<p title=\"{{ 1 | bold }}\">", "<p title=\"&lt;b&gt;x&lt;/b&gt;\">"), ("{{ [1 | bold] | first }}", "&lt;b&gt;x&lt;/b&gt;"), ("{{ (1 | pair(page.title)).second }}", "T &amp; t"),
+        // What went in as finished HTML, or was marked by a filter, comes out as text, also from inside a list or a map.
+        ("{{ page.content | same }}", "&lt;p&gt;one &lt;em&gt;two&lt;/em&gt; three&lt;/p&gt;\n"), ("{{ page.title | raw | same }}", "T &amp; t"), ("{{ (page.content | pair([\"<i>\" | raw])).second[0] }}", "&lt;i&gt;"),
+        ("{{ [\"<i>\" | raw] | same | first }}", "&lt;i&gt;"), ("{{ {a: \"<i>\" | raw} | same | json | raw }}", "{\"a\":\"\\u003ci\\u003e\"}"),
+        ("<script>let a = {{ 1 | json | same }}</script>", "templates/page.html:1: error: this value is inside `<script>`, where escaping for HTML does not protect; *"),
+        ("<b onclick=\"f({{ 1 | json | same }})\">", "templates/page.html:1: error: this value is in the attribute `onclick`, which is a script; *"),
+        ("<iframe srcdoc=\"{{ page.content | same }}\">", "templates/page.html:1: error: this value is in the attribute `srcdoc`, *"),
+        ("<a style=\"b: url({{ \"/a(b)\" | url | same }})\">", "templates/page.html:1: error: this value is in the attribute `style` *"),
+        ("<a href=\"{{ \"javascript:alert(1)\" | same }}\">", "templates/page.html:1: warning: *"),
+        // Only the template can say `raw`.
+        ("{{ 1 | bold | raw }}", "<b>x</b>"),
+    ] { expect_page(SMALL_ONES, template, expected)? }
+}
+
+test "the checked address of an element is not checked any more after a function" {
+    // The Markdown part lets a picture in `data:` through. As the result of a function it is an address like any other.
+    for (value, expected) in [("element.url", "a.md: <p><img src=\"data:image/png;base64,AA==\"></p>\n\n"), ("element.url | same", "templates/markdown/image.html:1: warning: ")] {
+        let got = site_with(SMALL_ONES, [("a.md", "x ![a](data:image/png;base64,AA==)"), ("templates/page.html", "{{ page.content }}"), ("templates/markdown/image.html", "<img src=\"{{ $value }}\">")])?
+        expect(got.starts_with(expected) || (value == "element.url" && got.contains("<img src=\"data:image/png;base64,AA==\">") && !got.contains("warning")), got)
+        assert value == "element.url" || !got.contains("<img src=\"data:")
+    }
+}
+
+test "the site, a page and an empty value are no arguments" {
+    let shared = "expected one of its entries, such as"
+    for (value, expected) in [
+        ("page | shout", "the function `shout` got a page; $shared `page.title`"), ("site | shout", "the function `shout` got the site; $shared `site.title`"), ("page.title | shout(page)", "the function `shout` got a page; $shared `page.title`"),
+        ("site.pages | same", "the function `same` got a page; $shared `page.title`"), ("{a: [page]} | same", "the function `same` got a page; $shared `page.title`"), ("[site] | same", "the function `same` got the site; $shared `site.title`"),
+        ("page.params.empty | shout", "a function cannot get an empty value; expected a value, or `default` before the function"), ("none | shout", "a function cannot get an empty value; *"), ("page.params | same", "a function cannot get an empty value; *"),
+        ("1 | shout(none)", "a function cannot get an empty value; *"), ("9007199254740993 | same", "a function cannot get the number 9007199254740993, *"), ("page.params.no | shout", "unknown name `no`; *"),
+    ] {
+        let end = if expected.ends_with("*") { "" } else { " (in the page a.md)\n" }
+        expect_page(SMALL_ONES, "\n{{ $value }}", "templates/page.html:2: error: $expected$end")?
+    }
+}
+
+test "what goes wrong in a function has the line of the template, the extension and the category" {
+    let bad = "
+function shout() error('no text') end
+function endless() while true do pcall(endless) end end
+function nothing() end
+function broken() return '\\255' end
+function infinite() return { 1 / 0 } end
+function large() local s = string.rep('x', 7000000) return { s, s, s, s, s } end
+function deep() local t = {} for i = 1, 100 do t = { t } end return t end
+"
+    for (name, expected) in [
+        ("shout", "extension e: failed: the function `shout` failed: no text (in the page a.md)\n"), ("endless", "extension e: limit: the function `endless` was ended: *"), ("nothing", "extension e: answer: the function `nothing` returned nothing; *"),
+        ("broken", "extension e: answer: the function `broken` returned text that is not UTF-8; *"), ("infinite", "extension e: answer: the function `infinite` returned an infinite number at `[1]`; *"),
+        ("large", "this value is larger than about 32000000 bytes; *"),
+    ] { expect_page(bad, "a\nb\nc\n{{ 1 | $name }}", "templates/page.html:4: error: $expected")? }
+    // In another template and a block, the place is where the function is called.
+    let got = site_with(bad, [("a.md", "x"), ("templates/page.html", "{% include \"b.html\" %}"), ("templates/b.html", "\n{{ 1 | shout }}")])?
+    expect(got == "templates/b.html:2: error: extension e: failed: the function `shout` failed: no text (in the page a.md)\n", got)
+    // A result may be as deep as any value, and a list around it is then too much.
+    expect_page(bad, "{{ 1 | deep | length }}", "1")?
+    expect_page(bad, "{{ [1 | deep] | length }}", "templates/page.html:1: error: this value is nested more than 100 deep; *")?
+    // Nobody invents a line for a mistake that no page runs into.
+    expect_page(bad, "{% if false %}{{ 1 | shout }}{% endif %}.", ".")?
+}
+
+test "a script that counts gives 1 on each page" {
+    let script = "
+n = 0
+function next_number(v) n = n + 1 string.kept = (string.kept or '') .. tostring(v) return n .. string.kept end
+"
+    let page = "{{ page.content }}|{{ page.title | next_number }}"
+    let got = site_with(script, [("a.md", "# A"), ("b.md", "# B"), ("templates/page.html", "{{ page.title | next_number }}")])?
+    expect(got == "a.md: 1A\nb.md: 1B\n", got)
+    // The blocks of one page share what the script keeps. Its template and the next page start anew.
+    got = site_with(script, [("a.md", "# A\n\n```\nx\n```\n\n```\ny\n```\n"), ("b.md", "# B\n\n```\nz\n```\n"), ("templates/code.html", "[{{ code.source | trim | next_number }}]"), ("templates/page.html", page), ("404.md", "# N")])?
+    got = got.replace("\n", "")
+    expect(got.contains("[1x][2xy]|1A") && got.contains("[1z]|1B"), got)
+    // So does the page for unknown addresses.
+    provide { std.sys.MemFs } {
+        for (name, text) in [("index.md", "# H"), ("bloodbinder.toml", "[extensions.e]"), ("extensions/e/extension.toml", "interface = 1\nkind = 'functions'\nfile = 'e.lua'\nfunctions = ['next_number']"), ("extensions/e/e.lua", script.clone())] {
+            std.sys.Fs.make_dir_all(std.path.parent("/s/$name") ?? "/")?
+            std.sys.Fs.write("/s/$name", std.bytes.of_str(text))?
+        }
+        let .Some(site) = content.read("/s", content.Options { runs_extensions: true }).site else { assert false; return }
+        let own = [own_template("base.html", "{{ 1 | next_number }}{% block main %}{% endblock %}")]
+        let loading = functions_of("/s", site)?
+        let w = write_site(site, markdown.render_site(site, highlight.Library.load([])).contents, own, "/style.css", move loading.functions)
+        let .Some(all) = w.pages else { expect(false, listed(w.messages)); return }
+        expect(all[0].starts_with("11") && w.not_found.starts_with("11"), "${all[0]} and ${w.not_found}")
+    }
+}
+
+test "a function that failed in one block is there again for the next, and each mistake is told" {
+    let script = "
+kept = {}
+function fill(s) if s == 'x\\n' then while true do kept[#kept + 1] = string.rep('x', 1000) .. #kept end end if #kept > 0 then error('not new') end if s == 'z\\n' then error('last') end return s end
+"
+    let got = site_with(script, [("a.md", "```\nx\n```\n\n```\ny\n```\n\n```\nz\n```\n"), ("templates/code.html", "{{ code.source | fill }}"), ("templates/page.html", "-")])?
+    let lines = got.trim().split("\n")
+    expect(lines.len() == 2 && !got.contains("not new") && got.contains("error: extension e: limit: the function `fill` was ended: ") && got.contains("(in the code block at a.md:1)") && got.contains("failed: last (in the code block at a.md:9)"), got)
+}
+
+/// Calls of a function that does nothing, `n * 100` of them.
+priv fn many(n: u64) -> str {
+    let hundred = "[${std.text.join(["1" for _ in 0..100], ",")}]"
+    "{% for a in [${std.text.join(["1" for _ in 0..n], ",")}] %}{% for b in $hundred %}{% if b | same %}{% endif %}{% endfor %}{% endfor %}"
+}
+
+test "calls count as steps of their page, in all of its parts together" {
+    let limit = "error: this page takes more than 10000000 steps; expected fewer loops inside loops, fewer includes, fewer calls of functions or smaller values"
+    expect_page(SMALL_ONES, "${many(90)}.", ".")?
+    expect_page(SMALL_ONES, "\n${many(101)}", "templates/page.html:2: $limit*")?
+    // Three blocks with 4,000 calls each, and two with a template that makes 4,000.
+    let block = "```\nx\n```\n\n"
+    for (text, page, expected) in [
+        (std.text.repeat(block, 3), "-", "templates/code.html:1: $limit (in the code block at a.md:9)"), (std.text.repeat(block, 2), many(40), "templates/page.html:1: $limit (in the page a.md)"), (block.clone(), many(40), "a.md: "), (std.text.repeat(block, 2), "-", "a.md: -."),
+    ] {
+        let got = site_with(SMALL_ONES, [("a.md", text.clone()), ("b.md", "x"), ("c.md", block.clone()), ("templates/code.html", many(40)), ("templates/page.html", "$page.")])?
+        expect(got.starts_with(expected), "gave $got\n expected $expected")
+    }
+}
+
+test "branches that no page runs" {
+    for (branch, expected) in [
+        // What a function gives is known only to its author.
+        ("{{ (page | pair(1)).first.anything }}{% for x in page.title | same %}{{ x.y }}{% endfor %}{% set z = page | same %}{{ z.no_entry }}", "."),
+        ("{{ page.titel | shout }}", "templates/page.html:1: error: unknown name `titel`; the nearest known name is `title`\n"), ("{{ 1 | shout(page.titel) }}", "templates/page.html:1: error: unknown name `titel`; *"),
+        ("{{ 1 | shuot }}", "templates/page.html:1: error: there is no filter `shuot`; *"),
+    ] { expect_page(SMALL_ONES, "{% if false %}$branch{% endif %}.", expected)? }
+}
+
+/// Bars with their labels, as a function whose result gets `raw` has to write them.
+priv const BARS: str = "
+local signs = { ['&'] = '&amp;', ['<'] = '&lt;', ['>'] = '&gt;', ['\"'] = '&#34;', [\"'\"] = '&#39;' }
+function bars(source)
+  local out, y = { '<svg>' }, 0
+  for label, size in source:gmatch('([^\\n]-) (%d+)\\n') do
+    out[#out + 1] = string.format('<rect y=\"%d\" width=\"%d\"/><text y=\"%d\">%s</text>', y, size, y, (label:gsub('[&<>\"\\']', signs)))
+    y = y + 20
+  end
+  return table.concat(out) .. '</svg>'
+end
+"
+
+test "a code block becomes a picture, and a label with a script is text" {
+    let code = "{% if code.language == \"bars\" %}{{ code.source | bars | raw }}{% else %}<pre>{{ code.source }}</pre>{% endif %}"
+    let body = "```bars\noak 12\n</text><script>alert(1)</script> 7\n```\n\n```sh\na < b\n```\n"
+    let got = site_with(BARS, [("a.md", body), ("templates/code.html", code), ("templates/page.html", "{{ page.content }}")])?
+    expect(got.contains("<svg><rect y=\"0\" width=\"12\"/><text y=\"0\">oak</text><rect y=\"20\" width=\"7\"/><text y=\"20\">&lt;/text&gt;&lt;script&gt;alert(1)&lt;/script&gt;</text></svg>") && got.contains("<pre>a &lt; b\n</pre>") && !got.contains("<script"), got)
+}
+
+test "results of functions take no more room than they need" {
+    let small: Vec<pages.Value> = [.Map([pages.Entry { name: "a", value: .Whole(1) }]) for _ in 0..1000]
+    let list: pages.Value = .List(small)
+    let before = std.perf.heap_bytes()
+    let value = from_page_value(list)
+    let bytes = std.perf.heap_bytes() - before
+    assert value is .List(items) && items.len() == 1000
+    // A list that grows asks for several times as much, and a page can keep millions of them.
+    expect(bytes <= 250_000, "$bytes bytes for 1000 maps with one entry each")
+}
+
+/// Inputs that got past a limit in a review.
+priv const HUGE: str = "
+function one(...) return 1 end
+function text(v, n) return string.rep(string.rep('x', 1000), n) end
+function names(n) local m, k = {}, {} for i = 1, n do k[i] = 'n' .. i m[k[i]] = 1 end return { m = m, k = k } end
+function long(n) local m = {} for i = 1, n do m[string.rep('a', 890) .. i] = 1 end return { m = m, k = string.rep('b', 900) } end
+"
+
+test "all arguments of a call together are as large as one value at most" {
+    expect_page(HUGE, "{% set s = 1 | text(7000) %}{{ 1 | one(s, s, s, s) }}", "1")?
+    expect_page(HUGE, "{% set s = 1 | text(7000) %}\n{{ 1 | one(s, s, s, s, s) }}", "templates/page.html:2: error: this value is larger than about 32000000 bytes; *")?
+    expect_page(HUGE, "{% set s = 1 | text(7000) %}\n{{ [s, s] | one([s, s], s) }}", "templates/page.html:2: error: this value is larger than about 32000000 bytes; *")?
+}
+
+test "the results for a page have a limit for all of its parts together" {
+    let block = "```\nx\n```\n\n"
+    for (blocks, page, expected) in [(4u64, "-", "a.md: -"), (5u64, "-", "templates/code.html:1: error: functions gave more than about 100000000 bytes to this page; "), (4u64, "{% if 1 | text(21000) %}{% endif %}-", "templates/page.html:1: error: functions gave more than ")] {
+        let got = site_with(HUGE, [("a.md", std.text.repeat(block, blocks)), ("templates/code.html", "{% if code.source | text(21000) %}x{% endif %}"), ("templates/page.html", page.clone())])?
+        expect(got.starts_with(expected), "$blocks blocks gave ${extension.shortened(got)}")
+    }
+}
+
+test "the search in a map of a function counts as work, for all parts of a page together" {
+    let search = "{% set r = 20000 | names %}{% for a in r.k %}{% if r.m[a] %}{% endif %}{% if a in r.m %}{% endif %}{% endfor %}-"
+    let got = site_with(HUGE, [("a.md", std.text.repeat("```\nx\n```\n\n", 12)), ("templates/code.html", search.clone()), ("templates/page.html", "-")])?
+    expect(got.starts_with("templates/code.html:1: error: this page takes more than 10000000 steps; "), extension.shortened(got))
+    expect_page(HUGE, search, "-")?
+}
+
+@timeout(ms: 5000)
+test "a missing name among very many long ones gives no hint, and stays short" {
+    let got = page_with(HUGE, "{% set r = 9000 | long %}{{ r.m[r.k] }}")?
+    expect(got.starts_with("templates/page.html:1: error: unknown name `bbb") && got.len() < 700 && !got.contains("nearest"), extension.shortened(got))
+}
