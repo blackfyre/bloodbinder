@@ -3,7 +3,7 @@
 ## Context
 
 The [roadmap](../../../docs/roadmap.md) puts this work between the first extensions and Blog.
-The [extensions design](../extensions/design.md) already gives us site templates, checked Markdown elements, page parts and Lua filters.
+The [extensions design](../archive/2027-01-01-extensions/design.md) already gives us site templates, checked Markdown elements, page parts and Lua filters.
 A shortcode lets a page choose one of the blocks the site offers. A table template applies automatically.
 
 ## Goals / Non-Goals

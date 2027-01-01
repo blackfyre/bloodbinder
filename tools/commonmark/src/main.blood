@@ -14,6 +14,7 @@ fn html_of(parts: [pages.Part]) -> str {
         match part {
             .Html { html } => out.push(html),
             .Element { element } => out.push(html_of(element.parts)),
+            .Shortcode { call } => out.push(html_of(call.parts)),
             .Code { block } => {
                 let class = if block.language.is_empty() { "" } else { " class=\"language-${block.language}\"" }
                 out.push("<pre><code$class>${escaped(block.source)}</code></pre>")

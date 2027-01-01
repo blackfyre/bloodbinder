@@ -1,0 +1,57 @@
+/// Shared example for the Markdown and template tests. The file starts at line 1, with no front matter.
+/// Compare the parser result with shortcode_content(). Pass that same content directly to the template tests.
+namespace pages
+
+pub const SHORTCODE_BODY: str = ":::note title=\"A & B\" key=\"1\"\n\n:::badge label=\"Metric\" /\n\n| Tool | Cost |\n| :--- | ---: |\n| *One* [saw](https://example.org/) |\n{#prices .wide}\n\n:::\n"
+
+/// Paths as in Site.parts. Only the nested call has a feed variant. The outer call falls back to note.html.
+pub const SHORTCODE_FILES: [str; 5] = [
+    "templates/markdown/link.html", "templates/markdown/table.html", "templates/shortcodes/badge.feed.html",
+    "templates/shortcodes/badge.html", "templates/shortcodes/note.html",
+]
+
+/// No HTML for the markers or the table structure. The first body cell contains two parts. The second is padding.
+pub fn shortcode_content() -> Content {
+    let link = Element {
+        shape: .Link { url: "https://example.org/", title: "", external: true }, line: 7,
+        id: "", classes: [], attributes: [], html_attributes: [], parts: [.Html { html: "saw" }],
+    }
+    let table = Element {
+        shape: .Table {
+            align: ["left", "right"],
+            head: [Cell { start: 0, end: 1 }, Cell { start: 1, end: 2 }],
+            rows: [[Cell { start: 2, end: 4 }, Cell { start: 4, end: 4 }]],
+        },
+        line: 5, id: "prices", classes: ["wide"], attributes: [], html_attributes: [],
+        parts: [.Html { html: "Tool" }, .Html { html: "Cost" }, .Html { html: "<em>One</em> " }, .Element { element: link }],
+    }
+    let badge = Shortcode { name: "badge", line: 3, args: [Attribute { name: "label", value: "Metric" }], parts: [] }
+    let note = Shortcode {
+        name: "note", line: 1, args: [Attribute { name: "key", value: "1" }, Attribute { name: "title", value: "A & B" }],
+        parts: [.Shortcode { call: badge }, .Element { element: table }],
+    }
+    Content { parts: [.Shortcode { call: note }], headings: [] }
+}
+
+test "shortcode names and keys use the same ASCII alphabet and length" {
+    assert is_shortcode_name("a") && is_shortcode_name("a_b2") && is_shortcode_name(std.text.repeat("x", 64))
+    for name in ["", "Note", "aB", "a-b", "_a", "1a", "a.b", "a/b", "é", std.text.repeat("x", 65)] { assert !is_shortcode_name(name) }
+}
+
+test "shortcode names come only from direct ordinary templates and keep a separate feed choice" {
+    let files = [file.clone() for file in SHORTCODE_FILES]
+    files.push("templates/shortcodes/lone.feed.html")
+    files.push("templates/shortcodes/inner/item.html")
+    files.push("templates/shortcodes/Note.html")
+    files.push("templates/shortcodes/.html")
+    files.push("templates/shortcodes/badge.html")
+    files.push("shortcodes/other.html")
+    files.reverse()
+    let index = template.shortcodes_of(files)
+    assert std.text.join(index.names, ",") == "badge,note"
+    assert index.lookup("note", .Feed) is .Some(n) && n == "shortcodes/note.html"
+    assert index.lookup("badge", .Feed) is .Some(f) && f == "shortcodes/badge.feed.html"
+    assert index.lookup("badge", .Page) is .Some(p) && p == "shortcodes/badge.html"
+    assert index.lookup("lone", .Feed) is .None && index.lookup("Badge", .Page) is .None
+    assert template.elements_of(files).table && !template.elements_of([]).table
+}

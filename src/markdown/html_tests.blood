@@ -7,7 +7,12 @@ pub fn html_of(content: pages.Content) -> str { html_of_parts(content.parts) }
 priv fn html_of_parts(parts: [pages.Part]) -> str {
     let out = ""
     for part in parts {
-        match part { .Html { html } => out.push(html), .Code { block } => out.push(code_html(block)), .Element { element } => out.push(html_of_parts(element.parts)) }
+        match part {
+            .Html { html } => out.push(html),
+            .Code { block } => out.push(code_html(block)),
+            .Element { element } => out.push(html_of_parts(element.parts)),
+            .Shortcode { call } => out.push(html_of_parts(call.parts)),
+        }
     }
     out
 }

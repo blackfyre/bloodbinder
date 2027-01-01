@@ -5,18 +5,20 @@ namespace template
 priv const ELEMENT_FOLDER: str = "markdown/"
 
 /// For which elements a site has a template.
-@derive(Copy) pub struct Elements { pub image: bool = false, pub link: bool = false, pub heading: bool = false, pub quote: bool = false }
+@derive(Copy) pub struct Elements { pub image: bool = false, pub link: bool = false, pub heading: bool = false, pub quote: bool = false, pub table: bool = false }
 
+// Keep the unused-file diagnostics unchanged until the renderer supports tables.
+priv const TABLE_TEMPLATE: str = "markdown/table.html"
 priv const ELEMENT_TEMPLATES: [str; 4] = ["markdown/image.html", "markdown/link.html", "markdown/heading.html", "markdown/quote.html"]
 
 /// `parts` are those of a site.
 pub fn elements_of(parts: [str]) -> Elements {
     let there = [contains_name(parts, "$FOLDER$name") for name in ELEMENT_TEMPLATES]
-    Elements { image: there[0], link: there[1], heading: there[2], quote: there[3] }
+    Elements { image: there[0], link: there[1], heading: there[2], quote: there[3], table: contains_name(parts, "$FOLDER$TABLE_TEMPLATE") }
 }
 
 priv fn element_template(shape: pages.Shape) -> str {
-    match shape { .Image { .. } => ELEMENT_TEMPLATES[0], .Link { .. } => ELEMENT_TEMPLATES[1], .Heading { .. } => ELEMENT_TEMPLATES[2], .Quote { .. } => ELEMENT_TEMPLATES[3] }.clone()
+    match shape { .Image { .. } => ELEMENT_TEMPLATES[0], .Link { .. } => ELEMENT_TEMPLATES[1], .Heading { .. } => ELEMENT_TEMPLATES[2], .Quote { .. } => ELEMENT_TEMPLATES[3], .Table { .. } => TABLE_TEMPLATE }.clone()
 }
 
 /// Whether the element stands in a line of text, where a line break is a space.
@@ -33,7 +35,7 @@ priv fn element_source(s: Source) -> Source {
 /// An element written by its template. `content` is what stands inside it.
 priv fn element_html(t: Templates, mut data: Data, i: u64, file: str, e: pages.Element, content: str, mut found: Findings) -> str {
     let name = element_template(e.shape)
-    let what = match e.shape { .Image { .. } => "image", .Link { .. } => "link", .Heading { .. } => "heading", .Quote { .. } => "quote" }
+    let what = match e.shape { .Image { .. } => "image", .Link { .. } => "link", .Heading { .. } => "heading", .Quote { .. } => "quote", .Table { .. } => "table" }
     let place = "$what at ${bloodbinder.shown(file)}:${e.line}"
     data.names = [entry("element", element_data(e, content)), entry("page", page_at(i)), entry("site", .Shared(0))]
     let failed = std.mem.replace(mut found.failed, false)

@@ -2,17 +2,21 @@
 
 ## 1. Shared types and boundaries
 
-- [ ] 1.1 Confirm the OpenSpec change `extensions` as the baseline. Run `openspec validate --all --strict`.
-- [ ] 1.2 Read the pinned Blood guides. Capture baseline output for the example, documentation and tables with attributes. Add shared types in `src/pages.blood` for shortcode parts, arguments, opening lines and table cells with child parts. Update exhaustive matches and shared interfaces together. Verify `./dev blood check` and unchanged baseline output.
-- [ ] 1.3 Agree the exact part fixtures, valid name index and output choice. Expose the common types before group 2. Keep changes to shared files and progress in this file with one worker.
+- [x] 1.1 Confirm the OpenSpec change `extensions` as the baseline. Run `openspec validate --all --strict`.
+- [x] 1.2 Read the pinned Blood guides. Capture baseline output for the example, documentation and tables with attributes. Add shared types in `src/pages.blood` for shortcode parts, arguments, opening lines and table cells with child parts. Update exhaustive matches and shared interfaces together. Verify `./dev blood check` and unchanged baseline output.
+- [x] 1.3 Agree the exact part fixtures, valid name index and output choice. Expose the common types before group 2. Keep changes to shared files and progress in this file with one worker.
 
 ## 2. Two workers in parallel
 
 Each worker owns only the paths in its OpenSpec task. Both use the shared types from group 1.
+Use `pages.SHORTCODE_BODY`, `pages.SHORTCODE_FILES` and `pages.shortcode_content()` in `src/pages_tests.blood` as the input, site paths and expected tree.
+- 2.1 calls `template.shortcodes_of(site.parts)` once per pass. Use `lookup(name, .Page)`, sorted `names`, `pages.is_shortcode_name` and `template.elements_of(site.parts).table`. Keep each `pages.Cell` range within `element.parts`.
+- 2.2 replaces the temporary errors in `content_html` and adds tables to the known elements and name checks. Render each cell range once. Pass `pages.Output` through children and use `lookup` for each call. Normal builds use `.Page`. Test `.Feed` directly.
+
 Run heavy checks separately. Group 3 starts when both sets of tests pass.
 
 - [ ] 2.1 Own `src/markdown.blood` and `src/markdown/`, including tests. Parse `:::note`, `:::` and `:::badge label="Metric" /`. Test literal prefixes, invalid forms, unmatched closers and all remaining names and lines at the page boundary. Recognise Hugo calls, check names and limits, and build nested parts and table cells. Keep links, highlighting, attributes, notes and source lines through preparation and finishing. Test the part fixtures, escaped quotes, malformed calls, code, nesting, every boundary, tie breaking, source permissions and uneven tables. Check with `./dev blood test` and `tools/check.sh commonmark`.
-- [ ] 2.2 Own `src/template.blood` and `src/template/`, including tests. Index site templates, recognise tables and add names, data, rendering and feed selection. Use the same part fixtures directly. Test all cell fields, block newlines, missing arguments, nested variants, escaping, Lua order, shared limits and template errors. Check with `./dev blood test`.
+- [ ] 2.2 Own `src/template.blood` and `src/template/`, including tests. Use the shared index and add names, data, rendering and feed selection. Use the same part fixtures directly. Test all cell fields, block newlines, missing arguments, nested variants, escaping, Lua order, shared limits and template errors. Check with `./dev blood test`.
 
 ## 3. Integration and evidence
 

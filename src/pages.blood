@@ -155,10 +155,30 @@ pub struct Content {
     pub headings: Vec<Heading>,
 }
 
-/// The parts of a page are a tree: an element holds those of its content.
-pub enum Part { Html { html: str }, Code { block: CodeBlock }, Element { element: Element } }
+/// Markdown keeps children in document order. Templates write children before their parent.
+pub enum Part { Html { html: str }, Code { block: CodeBlock }, Element { element: Element }, Shortcode { call: Shortcode } }
 
-/// An image, a link, a heading or a quote for its template. Addresses, attributes and sizes were checked before.
+/// The name as written, without colons. The opening line counts from 1 in the file or in the body of a content source.
+/// Arguments are unique, sorted by key and plain text after unquoting. They carry no permission to write HTML or addresses.
+/// Both a slash and an empty body give an empty list of parts. The template receives the rendered parts as finished HTML.
+pub struct Shortcode { pub name: str, pub args: Vec<Attribute>, pub line: u64, pub parts: Vec<Part> }
+
+/// The same name rule applies to calls, argument keys and the stem of a shortcode template.
+pub fn is_shortcode_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 64 || name.byte(0) < 'a' || name.byte(0) > 'z' { return false }
+    for b in std.bytes.of_str(name) { if !((b >= 'a' && b <= 'z') || std.text.is_ascii_digit(b) || b == '_') { return false } }
+    true
+}
+
+/// A feed uses its own shortcode template where available. The choice applies to the whole tree, including nested calls.
+@derive(Copy, Eq, Show) pub enum Output { Page, Feed }
+
+/// The inline children of one cell are element.parts[start..end], without tags for the cell itself.
+/// Ranges partition the parts, head first, then rows from left to right. Empty and padded cells have start == end.
+/// Flush pending HTML at each boundary. Resolving links and colouring code must keep the number and order of parts.
+@derive(Copy, Eq, Show) pub struct Cell { pub start: u64, pub end: u64 }
+
+/// An image, a link, a heading, a quote or a table for its template. Addresses, attributes and sizes were checked before.
 pub struct Element {
     pub shape: Shape,
     pub id: str,
@@ -180,6 +200,9 @@ pub enum Shape {
     Heading { level: u64, text: str },
     /// `note` and so on for an alert, and empty for an ordinary quote.
     Quote { kind: str },
+    /// One alignment per column: "", "left", "center" or "right". The head and each row have that width.
+    /// The element line is the header line. Its usual fields hold the table attributes. A head alone has no rows.
+    Table { align: Vec<str>, head: Vec<Cell>, rows: Vec<Vec<Cell>> },
 }
 
 pub struct Heading { pub level: u64, pub id: str, pub text: str, pub headings: Vec<Heading> }
