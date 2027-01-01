@@ -31,7 +31,10 @@ priv fn lock_list(place: Place) -> std.os.Fd needs { std.sys.Fs } fails { Fault 
         .Some(.Dir) => {},
         .Some(_) => fail Fault { file: NOTES.clone(), text: "this is not a folder; expected a folder, or nothing, because the list of written files is kept here" },
         .None => {
-            try { std.sys.Fs.create_dir_mode(notes, 493)?; sync_folder(place.source)? } catch { std.sys.IoError { kind, .. } => fail unusable(kind) }
+            // Another build can have made it meanwhile, and then it is looked at once more.
+            let made = try std.sys.Fs.create_dir_mode(notes, 493)
+            if made is .Err(e) { if e.kind is .Exists { return lock_list(place)? }; fail unusable(e.kind) }
+            sync_folder(place.source) catch { std.sys.IoError { kind, .. } => fail unusable(kind) }
         },
     }
     let fd = std.sys.Fs.open("$notes/lock", .ReadWriteCreateNoFollow) catch { std.sys.IoError { kind, .. } => fail unusable(kind) }

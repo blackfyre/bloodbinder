@@ -1,0 +1,184 @@
+/// Who could exchange the private copy or a record: the owner and the rights of each folder above them. A test has no second account, so `Theirs` says whose a folder is;
+/// `tools/check-extensions.sh` shows the same with two real accounts. What is not defined here is in `agreement_tests.blood`.
+namespace agreement
+
+/// Each folder with the name `theirs` belongs to another account.
+priv layer Theirs: Owners needs { Owners } {
+    fn of(path: str) -> Option<u32> { if path.ends_with("/theirs") { .Some(4711) } else { Owners.of(path) } }
+}
+
+/// A system that does not say whose a folder is.
+priv layer Silent: Owners { fn of(_path: str) -> Option<u32> { .None } }
+
+test "only the same account and the administrator may be able to exchange what is in a folder" {
+    // Owner, rights, whether it is the last folder, and a part of the reason. 1000 asks, and 0 is the administrator.
+    for (owner, mode, is_last, why) in [
+        (1000u32, 448u32, false, ""), (1000, 493, false, ""), (0, 493, false, ""), (1000, 1023, false, ""), (0, 1023, false, ""), (0, 1021, false, ""),
+        (1001, 448, false, "belongs to another account"), (1001, 493, false, "belongs to another account"), (1001, 1023, false, "belongs to another account"),
+        (1000, 511, false, "every account can write to it"), (0, 511, false, "every account can write to it"), (1000, 509, false, "a group can write to it"), (0, 504, false, "a group can write to it"),
+        (1000, 448, true, ""), (0, 448, true, "belongs to another account"), (1001, 448, true, "belongs to another account"),
+    ] {
+        let said = why_shared(.Some(owner), mode, 1000, is_last) ?? ""
+        if why.is_empty() != said.is_empty() || !said.contains(why) { std.test.fail_msg("$owner $mode $is_last: expected `$why` in `$said`") }
+    }
+    // For the administrator, everybody else is another account.
+    assert why_shared(.Some(1000), 493, 0, false) is .Some(_) && why_shared(.Some(1000), 448, 0, true) is .Some(_) && why_shared(.Some(0), 448, 0, true) is .None
+    assert why_shared(.None, 448, 1000, false) is .Some(_)
+}
+
+test "no copy and no record is used below a folder of another account" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System, Theirs } {
+        for (variable, leaf) in [("XDG_CACHE_HOME", "copies"), ("XDG_STATE_HOME", "allowed")] {
+            for rights in [448u32, 493, 1023] {
+                let dir = std.r#test.TempDir.with_prefix("owners")?
+                defer std.r#test.TempDir.close(move dir)?
+                let root = dir.path().clone()
+                make_site(root)?
+                let hex = agree("$root/site")?
+                assert build("$root/site", .Record) == "ok"
+                // The right record lies there, so only the owner of the folder above can make the difference.
+                std.sys.Fs.make_dir_all("$root/theirs/bloodbinder")?
+                if leaf == "allowed" { std.sys.Fs.rename("$root/home/.local/state/bloodbinder/allowed", "$root/theirs/bloodbinder/allowed")? }
+                set_rights("$root/theirs", rights)?
+                std.sys.Env.TestControl.set(variable, "$root/theirs")
+                let ways: Vec<Permission> = if leaf == "copies" { [.Record, .Once, .Fingerprint(hex)] } else { [.Record] }
+                for how in ways {
+                    let said = build("$root/site", how)
+                    for words in ["not-allowed: ", "the folder $root/theirs belongs to another account", "Set `$variable` to a folder of your own"] { expect("$variable $rights", said, words) }
+                }
+                // Nothing was made there, and no copy is anywhere.
+                assert names_in("$root/theirs/bloodbinder") == (if leaf == "copies" { "" } else { "allowed" }) && names_in("$root/home/.cache/bloodbinder/copies") == ""
+            }
+        }
+    }
+}
+
+test "a link of another account leads to no record and to no copy" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System, Theirs } {
+        for (variable, leaf) in [("XDG_STATE_HOME", "allowed"), ("XDG_CACHE_HOME", "copies")] {
+            // A link of theirs, a link of ours that leads through it, and a folder of theirs that the real path does not show.
+            for (named, said) in [("links/theirs", "is a link that belongs to another account"), ("links/ours", "is a link that belongs to another account"), ("theirs/ours", "belongs to another account"), ("links/../theirs/../mine", "belongs to another account")] {
+                let dir = std.r#test.TempDir.with_prefix("owners")?
+                defer std.r#test.TempDir.close(move dir)?
+                let root = dir.path().clone()
+                make_site(root)?
+                let _ = agree("$root/site")?
+                // The folder at the end is ours, and a right record lies in it.
+                std.sys.Fs.make_dir_all("$root/mine")?
+                std.sys.Fs.rename("$root/home/.local/state/bloodbinder", "$root/mine/bloodbinder")?
+                for folder in ["links", "theirs"] { std.sys.Fs.make_dir_all("$root/$folder")? }
+                std.sys.Fs.symlink("../mine", "$root/links/theirs")?
+                std.sys.Fs.symlink("theirs", "$root/links/ours")?
+                std.sys.Fs.symlink("$root/mine", "$root/links/good")?
+                std.sys.Fs.symlink("$root/mine", "$root/theirs/ours")?
+                std.sys.Env.TestControl.set("XDG_STATE_HOME", "$root/links/good")
+                assert build("$root/site", .Record) == "ok"
+                std.sys.Env.TestControl.set(variable, "$root/$named")
+                expect("$variable $named", build("$root/site", .Record), said)
+                if leaf == "copies" { assert names_in("$root/mine/bloodbinder") == "allowed" }
+            }
+        }
+    }
+}
+
+/// Another account puts a link to a folder of ours where nothing was, just after that was looked at.
+priv layer Sudden: std.sys.Fs needs { std.sys.Fs } {
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } {
+        let there = try std.sys.Fs.stat(path)
+        if path.ends_with("/sudden") && there is .Err(_) { std.sys.Fs.symlink("mine", path)? }
+        there?
+    }
+    ..
+}
+
+test "a link that appears after the look is not followed" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
+        for variable in ["XDG_STATE_HOME", "XDG_CACHE_HOME"] {
+            let dir = std.r#test.TempDir.with_prefix("owners")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            make_site(root)?
+            let _ = agree("$root/site")?
+            std.sys.Fs.make_dir_all("$root/mine")?
+            std.sys.Fs.rename("$root/home/.local/state/bloodbinder", "$root/mine/bloodbinder")?
+            std.sys.Env.TestControl.set("XDG_STATE_HOME", "$root/mine")
+            assert build("$root/site", .Record) == "ok"
+            std.sys.Env.TestControl.set(variable, "$root/sudden")
+            provide { Sudden } { expect(variable, build("$root/site", .Record), "the folder $root/sudden is a link; expected a folder") }
+            // The next build sees the link as one of ours.
+            assert build("$root/site", .Record) == "ok"
+        }
+    }
+}
+
+test "a path with a circle or a way back from nowhere is refused" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
+        let dir = std.r#test.TempDir.with_prefix("owners")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        std.sys.Fs.symlink("circle", "$root/circle")?
+        for (named, said) in [("circle", "too many links"), ("none/../home", "goes on with `..`"), ("site/index.md/x", "cannot be used: ")] {
+            std.sys.Env.TestControl.set("XDG_CACHE_HOME", "$root/$named")
+            expect(named, build("$root/site", .Once), said)
+        }
+    }
+}
+
+test "a folder above that a group can write to is refused, with the way out" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
+        for folder in [".cache", ".local/state", ".local"] {
+            let dir = std.r#test.TempDir.with_prefix("owners")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            make_site(root)?
+            let _ = agree("$root/site")?
+            set_rights("$root/home/$folder", 509)?
+            let said = build("$root/site", .Record)
+            for words in ["the folder $root/home/$folder is open to others: a group can write to it", "`chmod g-w`", "Set `HOME` to your own home folder, or `XDG_"] { expect(folder, said, words) }
+            set_rights("$root/home/$folder", 493)?
+            assert build("$root/site", .Record) == "ok"
+        }
+    }
+}
+
+test "without the owner of a folder nothing is used" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, Silent } {
+        let dir = std.r#test.TempDir.with_prefix("owners")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        expect("silent", build("$root/site", .Once), "does not say to which account it belongs")
+    }
+}
+
+/// Starts nothing, but makes what a program could leave: a folder with the value `token` as its name, and in it one whose name is not UTF-8, which cannot be removed.
+priv fn left_there(c: Copy, token: str) -> Vec<programs.Ready> needs { std.sys.Fs, std.sys.Env, Owners } fails { extension.Failure, std.sys.IoError } {
+    std.sys.Fs.make_dir_all("${c.path}/$token")?
+    std.sys.Fs.create_dir_mode_os(std.path.OsPath.from_str("${c.path}/${token.split("/")[0]}").join([255]), 448)?
+    [programs.ready(permit(c, .Once)?)?]
+}
+
+test "a secret in the name of a folder that stays is not shown" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.os.Libc, Owners.System } {
+        // The second is the name of two folders, and the message names only the first when that is where the odd one lies. In the third, a message shows some of the signs in another way.
+        for token in ["tok_abcdef_123456", "tokabcdef/def123456", "tok\"abc\ndef\\123"] {
+            let dir = std.r#test.TempDir.with_prefix("owners")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let root = dir.path().clone()
+            make_site(root)?
+            std.sys.Env.TestControl.set("BOOKS_TOKEN", token.clone())
+            let c = copy_at("$root/site")?
+            let path = c.path.clone()
+            let ran: Vec<programs.Ready> = left_there(c, token) catch {
+                extension.Failure { text, .. } => { std.test.fail_msg(text); [] },
+                std.sys.IoError { kind, .. } => { std.test.fail_msg(kind.message()); [] },
+            }
+            let .Some(m) = remove(move c, ran) else { assert false; return }
+            expect("the name", m.text, "/[BOOKS_TOKEN]")
+            for part in ["tok", "abc", "def", "123"] { if m.text.replace(path, "").contains(part) { std.test.fail_msg("expected no `$part` in `${m.text}`") } }
+            // Otherwise the folder of the test would stay too.
+            std.sys.Fs.remove_tree(path)?
+        }
+    }
+}

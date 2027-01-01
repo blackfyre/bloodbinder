@@ -17,7 +17,7 @@ pub struct Answer { pub is_kept: bool, pub lines: Vec<str> }
 
 /// Everything that the person has to see before the answer. `width` is the number of columns of the terminal, or 0 when it is not known. A terminal that is too narrow would
 /// break our lines itself, so nothing is asked there.
-pub fn ask(c: agreement.Copy, width: u64) -> Question needs { std.sys.Fs, std.sys.Env } fails { extension.Failure } {
+pub fn ask(c: agreement.Copy, width: u64) -> Question needs { std.sys.Fs, std.sys.Env, agreement.Owners } fails { extension.Failure } {
     if width > 0 && width < LEAST_WIDTH {
         fail extension.Failure { extension: c.extension.name.clone(), category: .NotAllowed, text: "the terminal has ${counted(width, "column", "columns")}, and the question needs at least $LEAST_WIDTH so that names and values can be told from the words of Bloodbinder; nothing was kept. Make it wider" }
     }
@@ -36,12 +36,12 @@ pub fn ask(c: agreement.Copy, width: u64) -> Question needs { std.sys.Fs, std.sy
     let (parts, strange) = show_command(mut s, c)?
     say(mut s, "The program and its parts take ${counted(s.lines.len() - above, "line", "lines")}, and ${counted(above, "line stands", "lines stand")} above them. The command has ${counted(parts, "part", "parts")} after the program, of which $strange ${if strange == 1 { "names" } else { "name" }} no file of the extension. Only the program decides whether it takes a part for a file, for code or for something to download.")
     say(mut s, "The program can do whatever your account can do, such as read, change and send your files. Bloodbinder does not limit it.")
-    say(mut s, "The agreement covers the ${counted(t.files.len(), "file or folder", "files and folders")} and the ${counted(t.table.len(), "setting", "settings")} listed above, `base_url` and `language`. It does not cover a program found on this system, what a program downloads, or files of the site that it reads.")
+    say(mut s, "The agreement covers the ${counted(t.files.len(), "file or folder", "files and folders")} and the ${counted(t.table.len(), "setting", "settings")} listed above, `base_url` and `language`. It does not cover a program found on this system, what such a program looks up by its name, as `env` does, what a program downloads, or files of the site that it reads.")
     Question { terms: t, lines: s.lines.clone(), prompt: "Type `yes` to agree: " }
 }
 
 /// Keeps the agreement to what `q` showed when the person typed `yes`. Spaces around it and the end of the line do not matter, and everything else is a no.
-pub fn answer(c: agreement.Copy, q: Question, typed: str) -> Answer needs { std.sys.Fs, std.sys.Env } fails { extension.Failure } {
+pub fn answer(c: agreement.Copy, q: Question, typed: str) -> Answer needs { std.sys.Fs, std.sys.Env, agreement.Owners } fails { extension.Failure } {
     if std.text.trim(typed) != "yes" {
         let is_there = agreement.earlier(c, q.terms).terms is .Some(_)
         return Answer { is_kept: false, lines: [if is_there { "Nothing was kept. Your earlier agreement still holds for the extension as it was then, and `--remove` takes it back." } else { "Nothing was kept, and a build does not run the program." }] }

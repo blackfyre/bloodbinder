@@ -11,7 +11,7 @@ priv fn Tested.note(mut t: Tested, test_: str, faults: [str]) {
 }
 
 priv fn test_extension(c: ExtensionCommand) -> u8
-    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random } fails { Wrong, std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, agreement.Owners } fails { Wrong, std.sys.IoError } {
     let reading = content.read(c.folder, content.Options { other_folder: "bloodbinder test-extension NAME --source FOLDER", writes: false })
     let .Some(site) = reading.site else { complain([m.line_of_text() for m in reading.messages])?; return 1 }
     let e = extension_named(c.name, site.extensions)?

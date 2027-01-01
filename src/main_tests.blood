@@ -5,7 +5,7 @@ test "the version line names the program and its version" {
 }
 
 /// What the program writes to the output and to the error output.
-priv fn told(args: [str]) -> (str, str) needs { std.sys.Fs, std.sys.Env, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { std.Malformed } {
+priv fn told(args: [str]) -> (str, str) needs { std.sys.Fs, std.sys.Env, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, agreement.Owners, std.tasks.Tasks } fails { std.Malformed } {
     provide { std.sys.Stdio.Capture } {
         let _ = run(args)
         (std.sys.Stdio.CaptureControl.stdout_text()?, std.sys.Stdio.CaptureControl.stderr_text()?)

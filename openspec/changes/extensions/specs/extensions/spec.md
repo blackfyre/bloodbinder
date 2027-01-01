@@ -79,19 +79,38 @@ A build SHALL start a program of an extension only when the person has agreed to
 - **THEN** the project folder is the whole download
 
 ### Requirement: Folders of Bloodbinder belong to the account
-The folder for records and the folder for copies SHALL belong to the account, and nobody else SHALL have a right to them. A folder above them that every account can write to SHALL be refused, unless only the owner of a file can remove it there, as in `/tmp`. When this cannot be reached, no program SHALL start, and the message SHALL name the folder.
+The folder for records and the folder for copies SHALL belong to the account, and nobody else SHALL have a right to them. When it is not so or cannot be seen, no program SHALL start, and the message SHALL name the folder.
 
 #### Scenario: Folder of another account
 - **WHEN** the folder for records belongs to another account, whatever its rights are
 - **THEN** no record in it is used, and no program starts
 
 #### Scenario: Administrator
-- **WHEN** the command runs as the administrator, who can change the rights of every folder, so that nothing shows whose it is
-- **THEN** no agreement is kept or used, and each build needs `--allow-run`. The private copy is still made, because the person has named the program on the command line
+- **WHEN** the command runs as the administrator
+- **THEN** no agreement is kept or used, and each build needs `--allow-run`. What every program does as the administrator changes the whole computer, so each start is named on the command line
 
 #### Scenario: Other commands
 - **WHEN** the user runs `bloodbinder explain`
 - **THEN** no program of an extension starts, whether there is an agreement or not
+
+### Requirement: Nobody else can exchange the copy or a record
+Each folder above the two folders SHALL belong to the account or to the administrator. One that every account or a group can write to SHALL be refused, unless only the owner of a file can remove it there, as in `/tmp`. The owner and the rights of each folder SHALL show this, also to the administrator. Otherwise no program SHALL start and nothing SHALL be made there, and the message SHALL name the folder and the variable that leads elsewhere.
+
+#### Scenario: Folder above that belongs to another account
+- **WHEN** `XDG_CACHE_HOME` or `XDG_STATE_HOME` leads through a folder of another account, also one in which only the owner of a file can remove it, as in `/tmp`
+- **THEN** no program starts, also with `--allow-run`, because the owner of that folder could exchange what is in it. The message names the folder and the variable
+
+#### Scenario: Link of another account
+- **WHEN** the way to one of the two folders leads through a link of another account, or through a link in a folder of another account, also to a folder that belongs to the person
+- **THEN** no program starts, and the message names the link or the folder
+
+#### Scenario: Folder above that a group can write to
+- **WHEN** a group can write to the home folder or to `~/.cache`
+- **THEN** no program starts, and the message names the folder and `chmod g-w`
+
+#### Scenario: Administrator with the home folder of somebody else
+- **WHEN** the administrator runs a build with `--allow-run` and `HOME` is the home folder of another account, as some systems leave it after `sudo`
+- **THEN** no program starts, and the message names the folder and says to set `HOME` to the administrator's own home folder or `XDG_CACHE_HOME` to a folder of their own
 
 ### Requirement: What an agreement is bound to
 An agreement SHALL hold for one source folder, by its real path, for the exact content of the extension's folder, for its table and for `base_url` and `language` as `bloodbinder.toml` has them, and for the program: the path at which it was found and its real path, or its path in the extension. A new agreement SHALL replace the earlier one for the same extension and folder.
@@ -159,7 +178,7 @@ An agreement SHALL hold for one source folder, by its real path, for the exact c
 - **THEN** the next build starts nothing and asks for an agreement
 
 ### Requirement: The warning stands last
-Directly before the question, `bloodbinder allow` SHALL show the command line and say that the program can do whatever the user's account can do, and that the agreement covers the listed files and settings but not the program found, what it downloads or files of the site that it reads. Each part of `run` after the first that names no file of the extension SHALL be marked there. All parts of `run` together SHALL have at most 1,000 characters.
+Directly before the question, `bloodbinder allow` SHALL show the command line and say that the program can do whatever the user's account can do, and that the agreement covers the listed files and settings but not the program found, what that looks up by its name, what it downloads or files of the site. Each part of `run` after the first that names no file of the extension SHALL be marked there. All parts of `run` together SHALL have at most 1,000 characters.
 
 #### Scenario: Long settings
 - **WHEN** the table of an extension has 500 lines of settings
@@ -214,11 +233,19 @@ A program that `run` names without a path SHALL be looked for only in absolute f
 - **THEN** the build fails, names the real path and starts nothing
 
 ### Requirement: Code of the site is not named in the command
-A part of `run` that is an absolute path whose real path lies in the project folder SHALL fail the build. The documentation SHALL say that the agreement does not notice such a path when it is hidden inside a longer part or in the settings.
+A part of `run` that is an absolute path whose real path lies in the project folder SHALL fail the build. So SHALL a part without `/` when a program of this name is anywhere in `PATH` and its real path lies there. The project folder SHALL also be known by a second name that the system gives it. The documentation SHALL say that a path hidden inside a longer part or in the settings is not noticed, and that what another program looks up by its name is not covered.
 
 #### Scenario: Script of the repository
 - **WHEN** `run` is `["python3", "/work/site/tool.py"]` and `/work/site` is the project folder
 - **THEN** the build fails with file and line, and says that the file belongs in the extension's folder
+
+#### Scenario: Tool that is a link into the site
+- **WHEN** `run` is `["env", "tool"]`, and a `tool` in `PATH` is a link to a program in the project folder, as after `npm link`
+- **THEN** the build fails, names the link and the real path, and starts nothing
+
+#### Scenario: Second name of the project folder
+- **WHEN** the system shows the project folder at a second place, and `run` or `PATH` names that place
+- **THEN** it counts as the project folder
 
 ### Requirement: What a program gets
 A program SHALL get `PATH` and the granted variables as its environment, the folder of the private copy as its working folder, one message at its input, and no file that Bloodbinder opened. It SHALL run in a session of its own, without the terminal. The documentation SHALL say that this is no fence: the program can read, change and send whatever the user's account can.
@@ -232,7 +259,7 @@ A program SHALL get `PATH` and the granted variables as its environment, the fol
 - **THEN** it cannot open it. The documentation says that a program which looks for the device of the terminal by its own name can still write there
 
 ### Requirement: Secrets are kept out of pages and messages
-When an answer of a program holds the value of a variable that was granted to it, the build SHALL fail and name the variable but not its value. Of a value with several lines, each line counts. Values and lines under 8 characters are not looked for. The check SHALL look at every text of an answer after it was decoded, and at every number as it was written, also in names and in `params`. This finds mistakes and no intent, and the documentation SHALL say so.
+When an answer of a program holds the value of a variable that was granted to it, the build SHALL fail and name the variable but not its value. Each line of a value counts as well. White space at the ends counts for nothing, and what is under 8 characters is not looked for. The check SHALL look at every text of an answer after it was decoded, and at every number as it was written, also in names and in `params`. This finds mistakes and no intent, and the documentation SHALL say so.
 
 #### Scenario: Token in a page
 - **WHEN** the body of a page from an extension holds the value of `BOOKS_TOKEN`
@@ -250,8 +277,12 @@ When an answer of a program holds the value of a variable that was granted to it
 - **WHEN** a granted variable has a value of 1 to 7 characters
 - **THEN** a warning names the variable and says that its value is not looked for
 
+#### Scenario: Value with a line break at its end
+- **WHEN** the value ends with a space, a tab or `\r`, as after reading it from a file, and the program removes that before it writes the value into a page or a message
+- **THEN** the build fails, or the message shows the name of the variable, as for the value itself
+
 ### Requirement: Secrets are replaced before a message is cut
-In every message, the value of a granted variable, and each line of at least 8 characters of a value with several lines, SHALL be replaced by the name of the variable. This SHALL happen before the text is split, cut or shown as codes. All places SHALL be looked for in the original text, and where values overlap, everything they cover SHALL be replaced. A text that was cut while it was read SHALL NOT show a part of such a value at the cut.
+In every message, the value of a granted variable, and each line of at least 8 characters of it, SHALL be replaced by the name of the variable, also without the white space at the ends. This SHALL happen before the text is split, cut or shown as codes. All places SHALL be looked for in the original text, and where values overlap, everything they cover SHALL be replaced. A text that was cut while it was read SHALL NOT show a part of such a value at the cut.
 
 #### Scenario: Token in the error output
 - **WHEN** a program writes its token to its error output and fails
@@ -264,6 +295,10 @@ In every message, the value of a granted variable, and each line of at least 8 c
 #### Scenario: Token at a cut
 - **WHEN** the token begins before the 500th character of a line and ends after it, or stands where the kept end of a long error output begins
 - **THEN** no part of it is shown
+
+#### Scenario: Token in the name of a folder
+- **WHEN** a program makes a folder in its private copy whose name holds its token, and the copy cannot be removed
+- **THEN** the message shows `[BOOKS_TOKEN]` in its place
 
 ### Requirement: Failures have a category
 A failure of an extension SHALL stop the build without a change to the output folder. Its message SHALL name the extension and one category: `settings`, `version`, `not-allowed`, `start`, `failed`, `ended`, `timeout`, `limit`, `answer`, `secret` or `files`. The documentation SHALL list what each means and what to do.

@@ -76,13 +76,24 @@ priv struct Record { priv format: u64, priv terms: Terms }
 /// What was agreed to before, if anything. When a record cannot be used, `why` says the reason.
 pub struct Earlier { pub terms: Option<Terms>, pub why: str }
 
+/// Whose a folder is. Blood shows this only to code with the right to call foreign functions, so it is a service of its own: the rest of the program does not get that right, and a test can
+/// say whose a folder is without a second account.
+pub shareable service Owners default Owners.System {
+    /// The number of the account that owns what stands at `path`, without following a link. Nothing when the system does not say.
+    fn of(path: str) -> Option<u32>
+}
+
+pub layer Owners.System: Owners needs { std.os.Libc } {
+    fn of(path: str) -> Option<u32> { .Some(std.sys.stat_uid(std.os.lstat(path) catch { std.os.Errno { .. } => return .None })) }
+}
+
 /// Why a folder of Bloodbinder is not used.
 priv struct Unusable { priv why: str }
 
 // The private copy
 
 /// Copies the folder of the extension to a new folder outside the project, and reads its description there. `folder` is the source folder as the command has it.
-pub fn copy(folder: str, settings: pages.Settings, e: extension.Extension) -> Copy needs { std.sys.Fs, std.sys.Env, std.sys.Random } fails { extension.Failure } {
+pub fn copy(folder: str, settings: pages.Settings, e: extension.Extension) -> Copy needs { std.sys.Fs, std.sys.Env, Owners, std.sys.Random } fails { extension.Failure } {
     let source = std.sys.Fs.resolve(folder) catch { std.sys.IoError { kind, .. } => fail failure(e.name, e.table.line, .Start, "the source folder cannot be read: ${kind.message()}") }
     let project = project_folder(source) catch { std.sys.IoError { kind, .. } => fail failure(e.name, e.table.line, .Start, "the project folder cannot be found: ${kind.message()}") }
     let copies = own_folder("XDG_CACHE_HOME", ".cache", "copies", project, true) catch {
@@ -201,7 +212,8 @@ priv fn describe(mut c: Copy) needs { std.sys.Fs } fails { extension.Failure } {
 
 /// Removes the copy, with everything that the program left in it. A link is removed and never followed. When something stays behind, the message says so. What the program
 /// moved away, put in the place of the copy or mounted in it is not ours: nothing of that is changed.
-pub fn remove(move c: Copy) -> Option<bloodbinder.Message> needs { std.sys.Fs } {
+/// `ran` are the programs that have run: one of them can have written a secret into a name that the message shows.
+pub fn remove(move c: Copy, ran: [programs.Ready] = []) -> Option<bloodbinder.Message> needs { std.sys.Fs } {
     let path = c.path.clone()
     let name = c.extension.name.clone()
     // When the copy could not even be opened, no program has run in it.
@@ -211,19 +223,22 @@ pub fn remove(move c: Copy) -> Option<bloodbinder.Message> needs { std.sys.Fs } 
     if !is_ours {
         let left = try kind_at(path)
         if left is .Ok(there) && there is .None { return .None }
-        return .Some(left_behind(name, path, "something else is in its place. Look at it, and remove it if you do not need it"))
+        return .Some(left_behind(name, shown_without(path, ran), "something else is in its place. Look at it, and remove it if you do not need it"))
     }
     try {
         let device = std.sys.Fs.stat(path)?.dev
-        if first_strange(path, device) is .Some(why) { return .Some(left_behind(name, path, "$why. Look at it, and remove the copy yourself")) }
+        if first_strange(path, device, ran) is .Some(why) { return .Some(left_behind(name, shown_without(path, ran), "$why. Look at it, and remove the copy yourself")) }
         std.sys.Fs.remove_tree(path)?
-    } catch { std.sys.IoError { kind, path: where } => return .Some(left_behind(name, path, "${bloodbinder.shown(where)}: ${kind.message()}. Remove it yourself")) }
+    } catch { std.sys.IoError { kind, path: where } => return .Some(left_behind(name, shown_without(path, ran), "${shown_without(where, ran)}: ${kind.message()}. Remove it yourself")) }
     .None
 }
 
 priv fn left_behind(name: str, path: str, why: str) -> bloodbinder.Message {
-    bloodbinder.Message { level: .Warning, file: "", line: 0, text: "extension $name: the private copy ${bloodbinder.shown(path)} cannot be removed: $why" }
+    bloodbinder.Message { level: .Warning, file: "", line: 0, text: "extension $name: the private copy $path cannot be removed: $why" }
 }
+
+/// A path as a message shows it. The secrets go first, because in quotation marks a value can look different.
+priv fn shown_without(path: str, ran: [programs.Ready]) -> str { bloodbinder.shown(programs.without_secrets(path, ran, true)) }
 
 /// Gives the account its rights to each folder of the copy that is still in its place. One that the program moved elsewhere is left as it is, also when a link now leads to it.
 priv fn open_again(c: Copy) needs { std.sys.Fs } {
@@ -240,14 +255,14 @@ priv fn open_again(c: Copy) needs { std.sys.Fs } {
 
 /// Looks at each folder below `path` before anything is removed, and gives the account its rights to it. The result names the first one that is on another device, because
 /// the program mounted it and its files are elsewhere, or that cannot be looked at. Links are not followed, and files are left as they are.
-priv fn first_strange(path: str, device: u64) -> Option<str> needs { std.sys.Fs } {
+priv fn first_strange(path: str, device: u64, ran: [programs.Ready] = []) -> Option<str> needs { std.sys.Fs } {
     let folders: Vec<str> = [path.clone()]
     while !folders.is_empty() {
         let folder = folders.pop() ?? return .None
         try {
             let stat = std.sys.Fs.stat(folder)?
             if !(stat.kind is .Dir) { continue }
-            if stat.dev != device { return .Some("${bloodbinder.shown(folder)} is another file system, whose files are not part of the copy") }
+            if stat.dev != device { return .Some("${shown_without(folder, ran)} is another file system, whose files are not part of the copy") }
             let fd = std.sys.Fs.open(folder, .ReadNonBlockNoFollow)?
             defer std.sys.Fs.close_quiet(move fd)
             if stat.mode.to_u32() % 512 / 64 != 7 { std.sys.set_file_mode(fd, ONLY_MINE)? }
@@ -255,9 +270,9 @@ priv fn first_strange(path: str, device: u64) -> Option<str> needs { std.sys.Fs 
             for e in listing.entries { if !(e.kind is .File) { folders.push(std.path.join(folder, e.name)) } }
             for raw in listing.invalid {
                 let odd = std.path.OsPath.from_str(folder).join(raw)
-                if std.sys.Fs.stat_os(odd)?.kind is .Dir { return .Some("${bloodbinder.shown(odd.to_str_lossy())} has a name that is not UTF-8, so what it holds cannot be seen") }
+                if std.sys.Fs.stat_os(odd)?.kind is .Dir { return .Some("${shown_without(odd.to_str_lossy(), ran)} has a name that is not UTF-8, so what it holds cannot be seen") }
             }
-        } catch { std.sys.IoError { kind, .. } => return .Some("${bloodbinder.shown(folder)}: ${kind.message()}") }
+        } catch { std.sys.IoError { kind, .. } => return .Some("${shown_without(folder, ran)}: ${kind.message()}") }
     }
     .None
 }
@@ -444,7 +459,7 @@ priv fn below(folder: str, name: str) -> str { if folder.is_empty() { name.clone
 // Records
 
 /// Whether the program of the copy may run now.
-pub fn permit(c: Copy, how: Permission) -> Agreed needs { std.sys.Fs, std.sys.Env } fails { extension.Failure } {
+pub fn permit(c: Copy, how: Permission) -> Agreed needs { std.sys.Fs, std.sys.Env, Owners } fails { extension.Failure } {
     let now = terms(c)
     match how {
         .Once => {},
@@ -468,7 +483,7 @@ pub fn permit(c: Copy, how: Permission) -> Agreed needs { std.sys.Fs, std.sys.En
 }
 
 /// What the person agreed to before for this extension of this source folder.
-pub fn earlier(c: Copy, now: Terms) -> Earlier needs { std.sys.Fs, std.sys.Env } {
+pub fn earlier(c: Copy, now: Terms) -> Earlier needs { std.sys.Fs, std.sys.Env, Owners } {
     try {
         let folder = records(c.project, false)?
         let .Some(path) = folder else { return Earlier { terms: .None, why: "" } }
@@ -488,7 +503,7 @@ priv fn read_record(path: str, now: Terms) -> Earlier needs { std.sys.Fs } fails
 }
 
 /// Keeps the agreement to `agreed`, which is what the person was shown, in place of an earlier one for the same extension and source folder.
-pub fn keep(c: Copy, agreed: Terms) needs { std.sys.Fs, std.sys.Env } fails { extension.Failure } {
+pub fn keep(c: Copy, agreed: Terms) needs { std.sys.Fs, std.sys.Env, Owners } fails { extension.Failure } {
     try {
         let folder = records(c.project, true)?
         let text = std.json.encode<Record>(Record { format: FORMAT, terms: agreed.clone() })
@@ -506,12 +521,12 @@ pub fn keep(c: Copy, agreed: Terms) needs { std.sys.Fs, std.sys.Env } fails { ex
 }
 
 /// Fails when no agreement could be kept, so that nobody is asked for one in vain. It makes nothing.
-pub fn check_keeping(c: Copy) needs { std.sys.Fs, std.sys.Env } fails { extension.Failure } {
+pub fn check_keeping(c: Copy) needs { std.sys.Fs, std.sys.Env, Owners } fails { extension.Failure } {
     let _ = records(c.project, false) catch { Unusable { why } => fail failure(c.extension.name, c.extension.table.line, .NotAllowed, "no agreement can be kept: $why") }
 }
 
 /// Takes an agreement back, and says whether there was one. It needs no copy, so it also works for an extension that cannot be read any more.
-pub fn withdraw(folder: str, name: str) -> bool needs { std.sys.Fs, std.sys.Env } fails { extension.Failure } {
+pub fn withdraw(folder: str, name: str) -> bool needs { std.sys.Fs, std.sys.Env, Owners } fails { extension.Failure } {
     try {
         let source = std.sys.Fs.resolve(folder)?
         let .Some(path) = records(project_folder(source)?, false)? else { return false }
@@ -528,10 +543,10 @@ pub fn withdraw(folder: str, name: str) -> bool needs { std.sys.Fs, std.sys.Env 
 /// One file for each extension of a source folder. A name of an extension holds no `/`, and a source folder begins with one.
 priv fn record_name(source: str, name: str) -> str { "${std.enc.hex_32(std.crypto.sha256(std.bytes.of_str("$name$source")))}.json" }
 
-priv fn records(project: str, is_made: bool) -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { Unusable } {
-    // The administrator may change the rights of every folder, so the test in `own_folder` says nothing about whose it is.
+priv fn records(project: str, is_made: bool) -> Option<str> needs { std.sys.Fs, std.sys.Env, Owners } fails { Unusable } {
+    // Whoever can start a build of the administrator should not find a program there that needs no word on the command line.
     if std.os.current_euid() is .Some(id) && id == 0 {
-        fail Unusable { why: "agreements are not kept for the administrator's account, because it cannot be seen there whether a folder belongs to another account; use `--allow-run` for one build" }
+        fail Unusable { why: "agreements are not kept for the administrator's account, whose programs can change everything on this computer; use `--allow-run` for one build" }
     }
     own_folder("XDG_STATE_HOME", ".local/state", "allowed", project, is_made)?
 }
@@ -573,9 +588,15 @@ priv fn is_same(stat: std.sys.Stat, id: Option<std.sys.FileId>) -> bool { stat.f
 
 /// The real path of the folder `leaf` of Bloodbinder below the folder that `variable` names, or `usual` in the home folder. It belongs to the account, nobody else has a right
 /// to it, and it lies outside the project. When it is not there it is made, or the result is nothing.
-priv fn own_folder(variable: str, usual: str, leaf: str, project: str, is_made: bool) -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { Unusable } {
+///
+/// Nobody else can exchange it or a folder above, neither now nor later, so what is done below it by its path reaches it. To keep it open would not be enough: many interpreters look for
+/// their files by the absolute path once more. The folders are looked at from the root downwards, because only the owner of a folder that was found good can exchange what is in it.
+priv fn own_folder(variable: str, usual: str, leaf: str, project: str, is_made: bool) -> Option<str> needs { std.sys.Fs, std.sys.Env, Owners } fails { Unusable } {
     let base = folder_named(variable)? ?? "${folder_named("HOME")? ?? fail Unusable { why: "neither `$variable` nor `HOME` names a folder; expected the absolute path of a folder outside the project" }}/$usual"
-    let path = std.sys.Fs.resolve(std.path.join(base, "bloodbinder")) catch { std.sys.IoError { kind, .. } => fail Unusable { why: "the folder ${bloodbinder.shown(base)} cannot be used: ${kind.message()}" } }
+    // Without it, no folder is known to be ours.
+    let me = std.os.current_euid() ?? fail Unusable { why: "the system does not say which account this is, so nobody knows whose the folder ${bloodbinder.shown(base)} is" }
+    let way_out = if folder_named(variable)? is .Some(_) { "Set `$variable` to a folder of your own" } else { "Set `HOME` to your own home folder, or `$variable` to a folder of your own" }
+    let path = real_way(std.path.join(base, "bloodbinder"), me, way_out)?
     // An agreement can also be taken back for a folder that is gone. Nothing lies in that one.
     let it = try { std.sys.Fs.stat(project)?.file_id() } catch {
         std.sys.IoError { kind: .NotFound, .. } => .None,
@@ -600,7 +621,7 @@ priv fn own_folder(variable: str, usual: str, leaf: str, project: str, is_made: 
             if !(stat.kind is .Dir) { fail Unusable { why: "$shown is not a folder; expected a folder" } }
             if way == project || is_same(stat, it) { fail Unusable { why: "the folder ${bloodbinder.shown(ways[ways.len() - 1])} lies in the project folder ${bloodbinder.shown(project)}, and nothing there can hold an agreement or a copy; expected a place outside it. `$variable` names another one" } }
             let mode = stat.mode.to_u32()
-            if !is_last && mode / 2 % 2 == 1 && mode / 512 % 2 == 0 { fail Unusable { why: "every account can write to $shown; expected a folder that only its owner can change" } }
+            if why_shared(Owners.of(way), mode, me, is_last) is .Some(why) { fail Unusable { why: "$shown $why. $way_out" } }
             if is_last { make_private(way, shown)? }
         } catch {
             std.sys.IoError { kind, .. } => fail Unusable { why: "$shown cannot be used: ${kind.message()}" },
@@ -610,9 +631,68 @@ priv fn own_folder(variable: str, usual: str, leaf: str, project: str, is_made: 
     .Some(ways[ways.len() - 1].clone())
 }
 
-/// Only the owner of a folder can set its rights, which is how we know whose it is. Blood shows the owner only to code with the right to call foreign functions.
-/// The administrator can set them everywhere, so for that account this does not say whose the folder is: `records` refuses it, and a copy is still made there, because
-/// the person then named the program on the command line.
+/// The real path of `path`, also when its end is not there yet. It goes along the path as it is written, link by link, and fails when another account could lead it elsewhere: it owns a
+/// link, or can exchange what is in a folder on the way. The real path alone does not show these, and a link of somebody else could lead to a folder of `me` with a record that came with
+/// a download. Nothing may ask the system for the real path once more, because a link could stand by then where nothing was.
+priv fn real_way(path: str, me: u32, way_out: str) -> str needs { std.sys.Fs, Owners } fails { Unusable } {
+    let at = ""
+    let rest: Vec<str> = [p.clone() for p in path.split("/")]
+    let links: u64 = 0
+    // From the first part that is not there on, nothing is a link.
+    let is_there = true
+    let i: u64 = 0
+    while i < rest.len() {
+        let part = rest[i].clone()
+        i += 1
+        if part.is_empty() || part == "." { continue }
+        if part == ".." && !is_there { fail Unusable { why: "the folder ${bloodbinder.shown(at)} cannot be used: it is not there, and the path goes on with `..`" } }
+        if part == ".." { at = std.path.parent(at) ?? ""; if at == "/" { at = "" }; continue }
+        let way = "$at/$part"
+        if !is_there { at = way; continue }
+        let shown = "the folder ${bloodbinder.shown(way)}"
+        try {
+            // What is not there yet is made later, and looked at then.
+            let kind = kind_at(way)?
+            if kind is .None {
+                is_there = false
+                at = way
+            } else if kind is .Some(.Symlink) {
+                let owner = Owners.of(way)
+                if owner != .Some(me) && owner != .Some(0) { fail Unusable { why: "$shown is a link that belongs to another account, which could lead it elsewhere. $way_out" } }
+                links += 1
+                // As many as Linux follows.
+                if links > 40 { fail Unusable { why: "$shown is one of too many links, or they lead in a circle" } }
+                let to = std.sys.Fs.read_link(way)?
+                if to.starts_with("/") { at = "" }
+                let next: Vec<str> = [p.clone() for p in to.split("/")]
+                for p in rest[i..] { next.push(p.clone()) }
+                rest = next
+                i = 0
+            } else {
+                if why_shared(Owners.of(way), std.sys.Fs.stat(way)?.mode.to_u32(), me, false) is .Some(why) { fail Unusable { why: "$shown $why. $way_out" } }
+                at = way
+            }
+        } catch {
+            std.sys.IoError { kind, .. } => fail Unusable { why: "$shown cannot be used: ${kind.message()}" },
+            other => fail other,
+        }
+    }
+    if at.is_empty() { "/" } else { at }
+}
+
+/// Why an account other than `me` and the administrator could exchange what is in a folder that has this owner and these rights, if one could. The folder itself, which is the last one, has
+/// to be that of `me`. In a folder with the sticky bit, such as `/tmp`, only the owner of a file and that of the folder can exchange the file, and each folder on the way is looked at.
+/// Rights of single accounts beyond the usual ones (ACL) show as those of the group.
+priv fn why_shared(owner: Option<u32>, mode: u32, me: u32, is_last: bool) -> Option<str> {
+    let .Some(id) = owner else { return .Some("does not say to which account it belongs, and another one could exchange what is in it") }
+    if id != me && (is_last || id != 0) { return .Some("belongs to another account, which could exchange what is in it") }
+    if is_last || mode / 512 % 2 == 1 { return .None }
+    if mode / 2 % 2 == 1 { return .Some("is open to others: every account can write to it and could exchange what is in it") }
+    if mode / 16 % 2 == 1 { return .Some("is open to others: a group can write to it, and each account in that group could exchange what is in it. `chmod g-w` takes this right away") }
+    .None
+}
+
+/// Sets the rights of our folder. Who can write to it is looked at before, because that stays visible only until then.
 priv fn make_private(path: str, shown: str) needs { std.sys.Fs } fails { std.sys.IoError, Unusable } {
     let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
     defer std.sys.Fs.close_quiet(move fd)

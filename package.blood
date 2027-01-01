@@ -2,6 +2,8 @@ Package {
     name: "bloodbinder"
     version: "0.1.2"
     entry: "bloodbinder.main"
+    // For the owner of a folder, which Blood shows to nothing else. It names no function of our own, and only `Owners.System` in `src/agreement.blood` uses it.
+    ffi: Ffi { }
     deps: [
         Dep { name: "highlight", source: .Path { path: "packages/highlight" }, caps: [] }
         Dep { name: "lua", source: .Blood, caps: [] }

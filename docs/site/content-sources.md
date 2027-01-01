@@ -65,7 +65,12 @@ The agreement covers the files, paths and settings that `allow` shows you.
 
 A change to any of these needs a new agreement. Run `bloodbinder allow books` again to see the differences.
 A new agreement replaces the old one. Bloodbinder keeps it outside the project in `$XDG_STATE_HOME/bloodbinder/allowed/` or `~/.local/state/bloodbinder/allowed/`.
-To take it back, run this command.
+No other account may be able to change that folder, or the copy of the extension in `$XDG_CACHE_HOME/bloodbinder/` or `~/.cache/bloodbinder/`.
+Each folder above must belong to you or to the administrator. Others may write to one only if it has the sticky bit, as `/tmp` does.
+Otherwise nothing starts, and the message names the folder and what to set. For a folder that a group can write to, use `chmod g-w`.
+The administrator cannot save an agreement and needs `--allow-run` for each build.
+
+To take an agreement back, run this command.
 
 ```sh
 bloodbinder allow books --remove
@@ -134,7 +139,7 @@ A missing grant, an unset variable or a value outside UTF-8 stops the build.
 Bloodbinder checks decoded text, including keys, and numbers as written in answers. A granted value in a page or warning stops the build.
 In messages Bloodbinder replaces the value with the variable name before it cuts the text. Each line of a multiline value counts too.
 It skips values and lines shorter than 8 characters and warns about short values.
-**Only the exact value matches.** A changed form can still reach the published site.
+White space at the ends of a value or line makes no difference. **Any other changed form does not match** and can still reach the published site.
 This check catches mistakes. It cannot stop a program from sending secrets elsewhere.
 
 ## What to write

@@ -3,7 +3,7 @@ namespace bloodbinder
 
 /// The exit code is 0 only when the person agreed, or took an agreement back.
 priv fn allow_extension(c: ExtensionCommand) -> u8
-    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random } fails { Wrong, std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, agreement.Owners } fails { Wrong, std.sys.IoError } {
     if c.is_removal {
         // Nothing of the site is read, so this also works when the extension or the whole site cannot be used any more.
         let was_there = agreement.withdraw(c.folder, c.name) catch { f => { complain(f.lines())?; return 1 } }
@@ -48,7 +48,7 @@ priv fn extension_named(name: str, extensions: [extension.Extension]) -> extensi
 
 /// Shows the extension, asks, and keeps the agreement when the answer is `yes`. What is shown and what is kept is the same private copy, which is gone afterwards in any case.
 priv fn asked(folder: str, settings: pages.Settings, e: extension.Extension, w: programs.Watch) -> bool
-    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Signals, std.sys.Clock, std.sys.Random } fails { extension.Failure, programs.Interrupted, std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Signals, std.sys.Clock, std.sys.Random, agreement.Owners } fails { extension.Failure, programs.Interrupted, std.sys.IoError } {
     w.check()?
     let c = agreement.copy(folder, settings, e)?
     defer { if agreement.remove(move c) is .Some(m) { let _ = try complain([m.line_of_text()]) } }
@@ -56,7 +56,7 @@ priv fn asked(folder: str, settings: pages.Settings, e: extension.Extension, w: 
 }
 
 priv fn answered(c: agreement.Copy, w: programs.Watch) -> bool
-    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Signals, std.sys.Clock } fails { extension.Failure, programs.Interrupted, std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Signals, std.sys.Clock, agreement.Owners } fails { extension.Failure, programs.Interrupted, std.sys.IoError } {
     agreement.check_keeping(c)?
     let q = allow.ask(c, terminal_width())?
     say(q.lines)?

@@ -243,6 +243,18 @@ a question that nobody had read.
 the copy. Nobody can change a file between the comparison and the start, a program finds no module of the site by searching upwards, and what it writes beside itself does not end the agreement. Copying and hashing
 1,000 files of 50 KB took 0.09 s with `cp` and `sha256sum`; three files of 3 KB could not be measured. A program with a large `node_modules` has to be put into one file first.
 
+**Nobody else can exchange the copy or a record.** Who owns a folder can replace what is in it, whatever its rights are and also with the sticky bit, which protects files from everybody except their owner and that of the folder. The copy is at a path, and a program opens its files by that
+path whenever it likes, so a folder that we keep open would protect the start and not what the program loads later. Therefore each folder from the root of the file system down to the copy and to the records has to belong to the account or to the administrator, and may be open to
+others only with the sticky bit, as `/tmp` is. The path is followed link by link, and each folder on the way is looked at before the next. A link on it has to belong to the account or the administrator as well: somebody else's could lead to a folder of the person in which a record came with a download. After that, nobody else can change any part of it. Otherwise nothing starts, also with `--allow-run`, and the message names the folder and the variable to set. Two
+situations that worked before are refused now, and a third one follows from the same rule:
+
+- **The administrator with the home folder of somebody else,** as `sudo` leaves it on some systems. The message says to set `HOME`, or `XDG_CACHE_HOME`.
+- **A folder above that a group can write to.** Some systems give each account a group of its own and let it write to new folders, and there this is harmless. But who is in a group can change, and rights for single accounts (ACL) show as those of the group, so the program cannot tell a harmless
+  group from another one. The message names `chmod g-w`.
+- **A user namespace that knows one account only,** as `unshare --user` and some sandboxes make it. The folders of the administrator show as those of nobody there, like the folders of every other account, so the program cannot tell them apart.
+
+Keeping no agreements for the administrator is a choice and no longer a lack of knowledge: what runs there can change the whole computer, so each start is named on the command line.
+
 **What this does not cover:**
 
 - a person who agrees without looking;
@@ -251,7 +263,8 @@ the copy. Nobody can change a file between the comparison and the start, a progr
 - another site at the same path with the same extension and settings, such as in a container where every site is at `/site`. Records do not belong in such a container;
 - a download without `.git` of which the site is a part, or a home folder that is itself the download: what lies beside the site then counts as outside;
 - code of the project whose path is hidden in the settings or inside a longer part of `run`, such as `--plugin=/work/site/x.js`. A part that is such a path by itself is refused, and `allow` marks every part that names no file of the extension;
-- a folder above the records that a group can write to. Some systems give each account a group of its own, so refusing it would refuse their normal setup. Who replaces the folder of the records that way does not get further, because theirs belongs to another account;
+- what another program looks up by its name. A part of `run` that is found in `PATH` as a link into the project, as in `["env", "tool"]`, is refused. What a shell text such as `["sh", "-c", "tool"]`, a script or a longer part starts cannot be seen, and `allow` says so;
+- a second name of a folder inside the project folder. The project folder itself is known by its identity in the file system as well, for example when a container shows it at two places. Looking for each folder in it would mean reading the whole project;
 - a link to a private file below a name with a dot, such as `.data/books.json`. Visible links that lead out of the site stop a build before any program starts. Hidden ones are not looked at, because folders such as `.venv` are full of them.
 
 ### 3. A function is a filter
@@ -435,7 +448,7 @@ Each question of `docs/threats.md`, "Extensions, phase 2". Test names are those 
 | **Files** | An extension names no file. Paths of pages are names in one folder | `src/sources_tests.blood`: "a path or slug cannot leave the folder" |
 | **Names** | Twice is an error, among extensions and with ours. **Limit:** a filter that a later version adds can meet a function of a site, and the build then stops with both names | `src/functions_tests.blood`: "a name that is there twice names both"; `src/content_tests.blood`: "two sources of one address" |
 | **Messages** | One line, codes for unsafe characters, always behind the name of the extension, cut | `src/programs_tests.blood`: "a text with line breaks and escape characters stays one line of its extension" |
-| **Secrets** | Only granted variables, only its own settings. A granted value in an answer stops the build, and in a message it is replaced. The search looks at decoded texts, and replaces before it cuts. **Limit:** this finds the value as it is, not in another form, and no value under 8 characters | `src/sources_tests.blood`: "a token in a page stops the build and is not shown"; `src/programs_tests.blood`: "the environment holds PATH and what was granted" |
+| **Secrets** | Only granted variables, only its own settings. A granted value in an answer stops the build, and in a message it is replaced. The search looks at decoded texts, and replaces before it cuts. **Limit:** this finds the value as it is and without the white space at its ends, not in another form, and no value under 8 characters | `src/sources_tests.blood`: "a token in a page stops the build and is not shown"; `src/programs_tests.blood`: "the environment holds PATH and what was granted" |
 | **Origin** | The agreement is bound to the content, and the next `allow` names what changed. **Limit:** nothing says who wrote an extension | `src/agreement_tests.blood`: "each change of a byte, name, mode, setting or place ends the agreement" |
 | **Same result** | Functions cannot differ. For programs, `test-extension` compares two runs (decision 7) | Check `extensions`: a source with a clock fails `test-extension`; a script that counts gives 1 on each page |
 
@@ -443,9 +456,10 @@ Questions that the trials and a reading of this design from the side of an attac
 
 | What happens | Answer | Test |
 |---|---|---|
+| Another account owns a folder above the copy or the records, and exchanges what was compared | Each folder on the way has to belong to the account or the administrator, also with the sticky bit, or nothing starts | `src/owners_tests.blood`: "no copy and no record is used below a folder of another account"; the check `extensions` with two accounts |
 | A program finds code of the site beside its own folder | It runs in a copy outside the site | `src/agreement_tests.blood`: "the copy has nothing above it that belongs to the site" |
 | The files change between the comparison and the start | The copy is compared and started | The same file: "the copy is what is compared" |
-| `PATH`, a link or an absolute path leads into the site or the project around it | Such folders are left out, also of the `PATH` that the program gets, and such a program is refused | `src/programs_tests.blood`: "a program of the site is not taken for a tool" |
+| `PATH`, a link or an absolute path leads into the site or the project around it | Such folders are left out, also of the `PATH` that the program gets, and such a program is refused, also when only a part of `run` names it. The project folder is known by its identity too | `src/programs_tests.blood`: "a program of the site is not taken for a tool"; `src/secrets_tests.blood`: "a part of the command that a tool would look up is not a program of the project", "the project folder is known by its second name" |
 | An honest program gets hostile settings, or another `base_url` to send its token to | Both are part of the agreement | `src/agreement_tests.blood`: "a changed address of the site ends the agreement" |
 | A change to the repository brings its own code into an automatic job | The fingerprint. **Limit:** the form without one trusts everybody who can change the repository | Check `extensions`: a job with the fingerprint of before starts nothing |
 | An update hides a dangerous setting behind a harmless change | `allow` shows each value old and new, and the warning last | `src/allow_tests.blood`: "a changed value of the table is shown old and new", "the warning is the last thing before the question" |
@@ -460,11 +474,11 @@ Questions that the trials and a reading of this design from the side of an attac
 
 ### What Blood 0.0.29 offers for this
 
-Read in its source, and tried where the table says so. Nothing here needs native code or the capability for foreign functions.
+Read in its source, and tried where the table says so. Nothing here needs native code of our own. The owner of a folder needs the capability for foreign functions, `ffi: Ffi { }` in `package.blood`, with which the library calls its own ones. It declares and links none, and `tools/check-imports.pl` refuses any that is.
 
 | Need | How | Tried |
 |---|---|---|
-| Show that a folder belongs to the account | Blood gives the owner of a file only with the capability for foreign functions. Setting the rights of an open folder with `std.sys.set_file_mode` succeeds only for its owner, and the folder is to have the rights 700 in any case. The administrator can set the rights of every folder, so for that account this shows nothing: no agreement is kept there, and `--allow-run` is needed for each build. Private copies are still made there, because the person has named the program on the command line | yes, as a normal account: own folder set, folders of the administrator refused |
+| Show to which account a folder belongs | `std.os.lstat` and `std.sys.stat_uid`. The library gives them only to code that holds the service `std.os.Libc`. One service of ours, `agreement.Owners`, holds it and answers this one question, so no other module has the right | yes, in the container of the project: folders of the administrator, of the account and of a third one |
 | Drop what was typed before the question | `std.sys.Tty.raw_mode` and then `restore` on `/dev/tty` | yes: an earlier `yes` was gone, a later line was read |
 | Copy, and tell links and pipes apart | `Fs.copy_file_with`, `Fs.stat`, `Fs.read_regular_bounded_nofollow`, `Fs.create_dir_mode`. `Fs.list` leaves out names that are not UTF-8, `Fs.list_lossless` gives them | yes, except the lists |
 | Remove the copy | `Fs.remove_tree` failed on a folder without the right to write, so the rights have to be set again first | yes |

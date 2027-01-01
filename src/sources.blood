@@ -386,16 +386,9 @@ priv fn cut(text: str) -> str {
 /// The files that appeared, changed or went away in the source folder since it was read, one failure for each. Before the site is written there may be none. Nothing tells who changed a
 /// file, so `name` is the extension that ran last, and the text says what to do in both cases. `ran` are all programs that ran so far, because each can have put a secret into a name.
 pub fn left_files(b: content.Base, name: str, ran: [programs.Ready]) -> Vec<extension.Failure> needs { std.sys.Fs } {
-    [extension.Failure { file: extension.shortened(without_secrets(c.path, ran)), ..failure(name, .Files, match c.what {
+    [extension.Failure { file: extension.shortened(programs.without_secrets(c.path, ran, false)), ..failure(name, .Files, match c.what {
         .New => "this file is new since the build began, and it would be published; expected that a program writes nothing into the source folder. Remove it, or build again if you made it yourself",
         .Other => "this file has changed since the build began, and it would be published; expected that a program writes nothing into the source folder. Look at it, and build again if you changed it yourself",
         .Gone => "this file is gone since the build began; expected that a program changes nothing in the source folder. Bring it back, or build again if you removed it yourself",
     }) } for c in content.changes(b)]
-}
-
-/// The values of two programs can overlap, and then a part of one would stay. So a path with values of several is not shown.
-priv fn without_secrets(path: str, ran: [programs.Ready]) -> str {
-    let (out, names): (str, Vec<str>) = (path.clone(), [])
-    for r in ran { if r.secrets().found_in(path) is .Some(name) { names.push(name); out = r.secrets().replaced(path) } }
-    if names.len() > 1 { "[${std.text.join(names, ", ")}]" } else { out }
 }

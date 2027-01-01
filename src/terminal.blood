@@ -12,8 +12,19 @@ pub fn complain(lines: [str]) needs { std.sys.Stdio } fails { std.sys.IoError } 
 
 priv fn in_lines(lines: [str]) -> str {
     let out = ""
-    for l in lines { out.push("${one_line(l)}\n") }
+    for l in lines { out.push("${no_command(one_line(l))}\n") }
     out
+}
+
+/// The line, so that a service that runs builds takes nothing in it for a command to itself: GitHub Actions does that with a line that begins with `::`, also behind spaces, and with `##[` anywhere.
+/// The name of a file can begin a line, and somebody else can choose it.
+priv fn no_command(line: str) -> str {
+    let out = line.replace("##[", "\\x23#[")
+    let parts = out.split("::")
+    let before = parts[0].clone()
+    if parts.len() == 1 { return out }
+    for c in before.chars() { if !std.text.is_whitespace(c) { return out } }
+    "$before\\x3a${out[before.len() + 1..]}"
 }
 
 /// Whether a person can see a question here and answer it.

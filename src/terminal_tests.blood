@@ -1,0 +1,20 @@
+/// What `terminal.blood` does with each line before anybody sees it.
+namespace bloodbinder
+
+test "no line is a command to a service that runs builds" {
+    for (line, wanted) in [
+        ("::add-mask::x.md:3: error: y", "\\x3a:add-mask::x.md:3: error: y"), ("  ::error::x", "  \\x3a:error::x"), ("\u{A0}::error::x", "\u{A0}\\x3a:error::x"), ("\u{3000}\u{2003}::error::x", "\u{3000}\u{2003}\\x3a:error::x"), ("a ##[error]x ##[group]", "a \\x23#[error]x \\x23#[group]"),
+        ("##[error]::x", "\\x23#[error]::x"), ("a::b: error: c", "a::b: error: c"), (":a", ":a"), ("# ## [x]", "# ## [x]"), ("", ""),
+    ] {
+        let shown = in_lines([line.clone()])
+        if shown != "$wanted\n" { std.test.fail_msg("expected `$wanted`, got `$shown`") }
+    }
+    // As a file of a site has it.
+    provide { InMemory } {
+        std.sys.Fs.make_dir_all("/s")?
+        std.sys.Fs.write("/s/::error::x.md", std.bytes.of_str("---\ncolour: red\ntitle: [\n---\n"))?
+        let (out, errors) = told(["build", "/s"])?
+        assert errors.contains("error::x.md")
+        for line in "$out$errors".split("\n") { assert !line.trim().starts_with("::") }
+    }
+}

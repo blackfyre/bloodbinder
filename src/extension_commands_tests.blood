@@ -2,7 +2,7 @@
 namespace bloodbinder
 
 /// What a real command has, except that the environment is made and the output is kept.
-priv layer Disk = { std.sys.SystemFs, std.sys.Env.Test, std.tasks.PoolTasks, std.sys.SystemProcess, std.sys.Signals.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.Tty.Live }
+priv layer Disk = { std.sys.SystemFs, std.sys.Env.Test, std.tasks.PoolTasks, std.sys.SystemProcess, std.sys.Signals.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.Tty.Live, std.os.Libc, agreement.Owners.System }
 
 priv const PROGRAM: str = "#!/bin/sh\ntouch \"ROOT/home/ran\"\n"
 priv const ONE_PAGE: str = "echo '{\"page\": {\"path\": \"dune.md\", \"title\": \"Dune\", \"body\": \"A *desert*.\"}}'\n"
@@ -132,7 +132,7 @@ test "no command starts the program of a stranger's site" {
 }
 
 /// Builds a site with this program over the files of an earlier build, and looks that these stay, that no copy is left, and for `why`.
-priv fn fails_with(root: str, program: str, why: [str]) needs { std.sys.Fs, std.sys.Env, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, std.tasks.Tasks, std.sys.Env.TestControl, std.test.Asserts } fails { std.sys.IoError, std.Malformed } {
+priv fn fails_with(root: str, program: str, why: [str]) needs { std.sys.Fs, std.sys.Env, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, agreement.Owners, std.tasks.Tasks, std.sys.Env.TestControl, std.test.Asserts } fails { std.sys.IoError, std.Malformed } {
     make_site(root, program, [("public/index.html", "old"), (".bloodbinder/x", "")])?
     let before = all_of("$root/site/public")?
     let r = ran(["build", "$root/site", "--allow-run", "books"])?
@@ -199,7 +199,7 @@ test "the tests for authors name what fails" {
 }
 
 /// What the test that runs again does: the command in `AGAIN`, with one argument on each line. What it ends with is the last thing that it says.
-priv fn run_again(command: str) needs { std.sys.Fs, std.sys.Env, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, std.tasks.Tasks, std.sys.Stdio } fails { std.sys.IoError } { say(["ends with ${run(command.split("\n"))}"])? }
+priv fn run_again(command: str) needs { std.sys.Fs, std.sys.Env, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, agreement.Owners, std.tasks.Tasks, std.sys.Stdio } fails { std.sys.IoError } { say(["ends with ${run(command.split("\n"))}"])? }
 
 /// How this test was started.
 priv fn itself() -> Vec<str> needs { std.sys.Process, std.sys.Env } {
@@ -223,7 +223,7 @@ priv fn at_terminal(root: str, command: Vec<str>, steps: [str], started: [str]) 
 
 test "the question is asked in a terminal, and only an answer to it counts" {
     let started: Vec<str> = []
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.os.Libc, agreement.Owners.System } {
         if std.sys.Env.var("AGAIN") is .Some(command) { run_again(command)?; return }
         started = itself()
     }
@@ -253,7 +253,7 @@ test "the question is asked in a terminal, and only an answer to it counts" {
 
 test "Ctrl+C or Ctrl+\\ while a program runs ends it and its child, and leaves no copy" {
     let started: Vec<str> = []
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.os.Libc, agreement.Owners.System } {
         if std.sys.Env.var("AGAIN") is .Some(command) { run_again(command)?; return }
         started = itself()
     }
@@ -361,7 +361,7 @@ test "the built-in templates escape the fields of a page from a program" { provi
 
 test "templates for elements escape the fields of a page from a program" { provide { Disk } { escaped_fields(true)? } }
 
-priv fn escaped_fields(own: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, std.tasks.Tasks, std.sys.Env.TestControl, std.test.Asserts } fails { std.sys.IoError, std.Malformed } {
+priv fn escaped_fields(own: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Tty, std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Random, agreement.Owners, std.tasks.Tasks, std.sys.Env.TestControl, std.test.Asserts } fails { std.sys.IoError, std.Malformed } {
     let value = "<mark>\"javascript:test"
     let quoted = std.json.encode(value)
     let body = "# Heading\n\n<mark>Body</mark>\n\n[Link](javascript:test) ![Picture](javascript:test)\n\n[See](../index.md '$value') ![Alt](../photo.svg '$value')\n\n> Quoted"
@@ -470,7 +470,7 @@ test "a build while allow waits gets no agreement and leaves the question's copy
 
 test "two builds of the same site run in separate copies" {
     let started: Vec<str> = []
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.os.Libc, agreement.Owners.System } {
         if std.sys.Env.var("AGAIN") is .Some(command) { run_again(command)?; return }
         started = itself()
     }
@@ -577,10 +577,16 @@ print qq({\"done\":true}\\n);
     }
 }
 
+/// Only one account has a number in the new user namespace, so the folders of the real administrator, such as `/`, show the number for all others there. A build refuses them, as it should.
+/// This layer names their owner, so that the test sees what an administrator with folders of their own gets.
+priv layer OneAccount: agreement.Owners needs { agreement.Owners } {
+    fn of(path: str) -> Option<u32> { let owner = agreement.Owners.of(path); if owner == .Some(65534) { .Some(0) } else { owner } }
+}
+
 test "the administrator gets no question and can agree only for one build" {
     // The test stays an ordinary account outside the new user namespace.
     let started: Vec<str> = ["unshare", "--user", "--map-root-user"]
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.os.Libc, agreement.Owners.System, OneAccount } {
         if std.sys.Env.var("AGAIN") is .Some(command) {
             assert std.os.current_euid() == .Some(0)
             run_again(command)?

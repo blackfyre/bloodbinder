@@ -149,6 +149,10 @@ folder or in a repository `.git`, SHALL stop the build before it changes anythin
 - **WHEN** a build starts while another build of the same source folder is writing
 - **THEN** it changes nothing and says so, and the exit code is 1
 
+#### Scenario: Two first builds at the same time
+- **WHEN** another build makes `.bloodbinder/` just before this one would
+- **THEN** it counts like one that was there before: this build goes on, or says that the other one is running
+
 ### Requirement: Git leaves out the lists
 When a build takes up its lists and `.bloodbinder/` has no `.gitignore`, it SHALL write one with the line `*`, complete or not at all, so that Git leaves out the
 whole folder. Whatever has this name already SHALL stay as it is. No message SHALL be given about the file, which is neither content nor a file of the site. When it
@@ -198,6 +202,7 @@ Every error and warning about a source file SHALL name the file, the line where 
 
 ### Requirement: Messages do not change the terminal
 In everything that the command writes to the terminal, a control character, also one from U+0080 to U+009F, a line or paragraph separator and a character that changes the direction of text SHALL be shown as a code. Each message SHALL stay one line.
+So SHALL what GitHub Actions would take for a command in the output of a job: `::` at the beginning of a line, also after white space, and `##[` anywhere.
 
 #### Scenario: Name with an escape character
 - **WHEN** a file's name holds U+001B and a message or `explain` names the file
@@ -206,6 +211,10 @@ In everything that the command writes to the terminal, a control character, also
 #### Scenario: Text that turns around
 - **WHEN** a page holds U+202E in the language of a code block that has no grammar
 - **THEN** the warning shows `\u{202e}` in its place
+
+#### Scenario: Name that looks like a command to a service
+- **WHEN** a file is called `::stop-commands::x.md` and a message begins with its name
+- **THEN** the line begins with `\x3a:stop-commands::x.md`
 
 ### Requirement: Strict mode
 With `--strict` every warning SHALL count as an error.
