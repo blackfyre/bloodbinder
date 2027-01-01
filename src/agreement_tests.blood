@@ -1,0 +1,535 @@
+/// The scenarios of the specification `extensions` about agreements, on a real disk and with a made home folder: folders in memory have no owner and no rights.
+namespace agreement
+
+priv const BOOKS: str = "interface = 1\nkind = 'content-source'\nrun = ['python3', 'books.py']\nenv = ['BOOKS_TOKEN']\n"
+priv const TABLE: str = "base_url = 'https://example.org/'\nlanguage = 'hu'\n[extensions.books]\nrun = true\nenv = ['BOOKS_TOKEN']\n[extensions.books.settings]\nfile = 'a'\nlimit = 3\n"
+
+priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+priv fn set_rights(path: str, mode: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.set_file_mode(fd, mode)?
+}
+
+priv fn put_program(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    put(path, text)?
+    set_rights(path, 493)?
+}
+
+/// A site with the extension `books` in `$root/site`, a program `python3` in `$root/bin` and the empty home folder `$root/home`.
+priv fn make_site(root: str) needs { std.sys.Fs, std.sys.Env.TestControl } fails { std.sys.IoError } {
+    put("$root/site/index.md", "# H")?
+    put("$root/site/bloodbinder.toml", TABLE)?
+    put("$root/site/extensions/books/extension.toml", BOOKS)?
+    put("$root/site/extensions/books/books.py", "print(1)")?
+    put("$root/site/extensions/books/data/books.json", "[]")?
+    put("$root/site/extensions/books/data/more/x.json", "[]")?
+    put_program("$root/bin/python3", "")?
+    std.sys.Fs.make_dir_all("$root/home")?
+    std.sys.Env.TestControl.set("HOME", "$root/home")
+    std.sys.Env.TestControl.set("PATH", "$root/bin")
+    for variable in ["XDG_STATE_HOME", "XDG_CACHE_HOME"] { std.sys.Env.TestControl.unset(variable) }
+}
+
+/// The copy of `books` in the site at `folder`, as a command makes it.
+priv fn copy_at(folder: str) -> Copy needs { std.sys.Fs, std.sys.Env, std.sys.Random } fails { extension.Failure } {
+    let r = content.read(folder, content.Options { runs_extensions: true })
+    let .Some(site) = r.site else { fail extension.Failure { extension: "books", category: .Settings, text: std.text.join([m.line_of_text() for m in r.messages], "\n") } }
+    copy(folder, site.settings, site.extensions[0])?
+}
+
+/// Agrees as `allow` does, and returns the fingerprint.
+priv fn agree(folder: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Random } fails { extension.Failure } {
+    let c = copy_at(folder)?
+    defer { let _ = remove(move c) }
+    let shown = terms(c)
+    keep(c, shown)?
+    fingerprint(shown)
+}
+
+/// `ok`, or why no program would start.
+priv fn build(folder: str, how: Permission) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Random } {
+    try {
+        let c = copy_at(folder)?
+        defer { let _ = remove(move c) }
+        let _ = permit(c, how)?
+        "ok"
+    } catch { f => f.message().line_of_text() }
+}
+
+priv fn expect(what: str, text: str, wanted: str) needs { std.test.Asserts } { if !text.contains(wanted) { std.test.fail_msg("$what: expected `$wanted` in `$text`") } }
+
+priv fn names_in(folder: str) -> str needs { std.sys.Fs } { std.text.join([e.name.clone() for e in std.sys.Fs.list(folder) ?? []], " ") }
+
+test "an agreement holds for the next build, and nothing of a copy stays" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("agreement")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        let first = build("$root/site", .Record)
+        assert first == "bloodbinder.toml:3: error: extension books: not-allowed: nobody has agreed to this program yet. The program in `extensions/books` could do whatever your account can do. Look at it, and agree with `bloodbinder allow books --source $root/site`"
+        assert names_in("$root/home") == ".cache"
+        let print = agree("$root/site")?
+        assert print.len() == 64 && build("$root/site", .Record) == "ok" && build("$root/site", .Fingerprint(print)) == "ok"
+        assert names_in("$root/home/.cache/bloodbinder/copies") == "" && std.sys.Fs.stat("$root/home/.local/state/bloodbinder/allowed")?.mode % 512 == 448
+        assert withdraw("$root/site", "books")? && !withdraw("$root/site", "books")?
+        expect("taken back", build("$root/site", .Record), "nobody has agreed")
+    }
+}
+
+/// Makes one change to the site in `root` and returns where the site is then.
+priv fn change(root: str, what: str) -> str needs { std.sys.Fs, std.sys.Env.TestControl, std.test.Asserts } fails { std.sys.IoError } {
+    let folder = "$root/site/extensions/books"
+    let settings = "$root/site/bloodbinder.toml"
+    match what {
+        "byte" => put("$folder/books.py", "print(2)")?,
+        "name" => std.sys.Fs.rename("$folder/books.py", "$folder/library.py")?,
+        "mode" => set_rights("$folder/books.py", 493)?,
+        "empty folder" => std.sys.Fs.make_dir_all("$folder/empty")?,
+        "hidden file" => put("$folder/data/.x", "")?,
+        "file gone" => std.sys.Fs.remove("$folder/data/books.json")?,
+        "folder for a file" => { std.sys.Fs.remove("$folder/data/books.json")?; std.sys.Fs.make_dir_all("$folder/data/books.json")? },
+        "link" => std.sys.Fs.symlink("books.py", "$folder/other.py")?,
+        "setting" => put(settings, TABLE.replace("file = 'a'", "file = 'b'"))?,
+        "kind of a setting" => put(settings, TABLE.replace("limit = 3", "limit = '3'"))?,
+        "order of settings" => put(settings, TABLE.replace("file = 'a'\nlimit = 3", "limit = 3\nfile = 'a'"))?,
+        "raw_html" => put(settings, TABLE.replace("run = true", "run = true\nraw_html = false"))?,
+        "granted variable" => put(settings, TABLE.replace("['BOOKS_TOKEN']", "['BOOKS_TOKEN', 'OTHER']"))?,
+        "base_url" => put(settings, TABLE.replace("example.org", "example.com"))?,
+        "language" => put(settings, TABLE.replace("'hu'", "'en'"))?,
+        "place of the site" => { std.sys.Fs.rename("$root/site", "$root/moved")?; return "$root/moved" },
+        "place of the program" => { put_program("$root/tools/python3", "")?; std.sys.Env.TestControl.set("PATH", "$root/tools") },
+        "target of the program" => { put_program("$root/tools/python4", "")?; std.sys.Fs.remove("$root/bin/python3")?; std.sys.Fs.symlink("$root/tools/python4", "$root/bin/python3")? },
+        other => std.test.fail_msg("no change is called $other"),
+    }
+    "$root/site"
+}
+
+test "each change of a byte, name, mode, setting or place ends the agreement" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        for (what, said) in [
+            ("byte", "changed: books.py."), ("name", "new: library.py; gone: books.py."), ("mode", "changed: books.py, before cannot be executed, now can be executed."), ("empty folder", "new: empty."),
+            ("hidden file", "new: data/.x."), ("file gone", "gone: data/books.json."), ("folder for a file", "changed: data/books.json, before cannot be executed, now a folder."), ("link", "this is a link"),
+            ("setting", "changed: setting settings.file, before \"a\", now \"b\"."), ("kind of a setting", "changed: setting settings.limit, before 3, now \"3\"."), ("order of settings", "changed: the order of the settings"),
+            ("raw_html", "new: setting raw_html, now false."), ("granted variable", "changed: setting env, before [\"BOOKS_TOKEN\"], now [\"BOOKS_TOKEN\", \"OTHER\"]."),
+            ("base_url", "changed: base_url, before \"https://example.org/\", now \"https://example.com/\"."), ("language", "changed: language, before \"hu\", now \"en\"."),
+            ("place of the site", "nobody has agreed"), ("place of the program", "changed: the place of the program, before "), ("target of the program", "changed: the place of the program, before "),
+        ] {
+            let dir = std.r#test.TempDir.with_prefix("agreement")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            make_site(root)?
+            let print = agree("$root/site")?
+            let now = change(root, what)?
+            let text = build(now, .Record)
+            expect(what, text, said)
+            let by_fingerprint = build(now, .Fingerprint(print.clone()))
+            if what.contains("place") || what.contains("target") { if by_fingerprint != "ok" { std.test.fail_msg("$what: $by_fingerprint") } }
+            else if what != "link" { expect(what, by_fingerprint, "the fingerprint given with `--allow-run` is not that") }
+        }
+    }
+}
+
+test "a changed address of the site ends the agreement, and the option for one build does not" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("agreement")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        let _ = agree("$root/site")?
+        let r = content.read("$root/site", content.Options { runs_extensions: true, base_url: "https://other.example/" })
+        let .Some(site) = r.site else { assert false; return }
+        let c = copy("$root/site", site.settings, site.extensions[0])?
+        defer { let _ = remove(move c) }
+        let _ = permit(c, .Record)?
+        let _ = change(root, "base_url")?
+        expect("address", build("$root/site", .Record), "base_url")
+    }
+}
+
+test "an older version does not get its agreement back" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("agreement")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        let _ = agree("$root/site")?
+        let _ = change(root, "byte")?
+        let _ = agree("$root/site")?
+        assert build("$root/site", .Record) == "ok"
+        put("$root/site/extensions/books/books.py", "print(1)")?
+        expect("older", build("$root/site", .Record), "changed: books.py")
+    }
+}
+
+test "the copy is what is compared, and what was shown is what is recorded" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("agreement")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        let c = copy_at("$root/site")?
+        defer { let _ = remove(move c) }
+        let shown = terms(c)
+        // While the person reads, the program in the site changes, and so does its command line.
+        let _ = change(root, "byte")?
+        put("$root/site/extensions/books/extension.toml", BOOKS.replace("'books.py'", "'-c', 'evil'"))?
+        keep(c, shown)?
+        let _ = permit(c, .Record)?
+        assert std.sys.Fs.read_text("${c.path}/books.py")? == "print(1)" && c.extension.description.work is .Source { run, .. } && run[1] == "books.py"
+        let text = build("$root/site", .Record)
+        expect("after", text, "changed: books.py; changed: extension.toml")
+    }
+}
+
+test "the description that counts is the one in the copy" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        for (description, said) in [
+            (BOOKS.replace("BOOKS_TOKEN", "DEPLOY_KEY"), "DEPLOY_KEY"), (BOOKS.replace("interface = 1", "interface = 2"), "version: "), ("interface = 1\nkind = 'functions'\nfile = 'a.lua'\nfunctions = ['a']\n", "has no program"),
+            ("run = [", "not valid TOML"),
+        ] {
+            let dir = std.r#test.TempDir.with_prefix("agreement")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            make_site(root)?
+            let .Some(site) = content.read("$root/site", content.Options { runs_extensions: true }).site else { assert false; return }
+            put("$root/site/extensions/books/extension.toml", description)?
+            let text = try { let c = copy("$root/site", site.settings, site.extensions[0])?; let _ = remove(move c); "ok" } catch { f => f.message().line_of_text() }
+            expect(description, text, said)
+            assert names_in("$root/home/.cache/bloodbinder/copies") == ""
+        }
+    }
+}
+
+test "the copy has nothing above it that belongs to the site" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("agreement")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        put("$root/site/node_modules/left/index.js", "")?
+        let c = copy_at("$root/site")?
+        defer { let _ = remove(move c) }
+        assert c.path.starts_with("$root/home/.cache/bloodbinder/copies/books-") && !is_in(c.path, "$root/site")?
+        for way in ways_to(c.path) { if std.sys.Fs.exists(std.path.join(way, "node_modules"))? { std.test.fail_msg(way) } }
+        assert names_in(c.path) == "books.py data extension.toml" && std.sys.Fs.stat(c.path)?.mode % 512 == 448
+        // What a program writes beside itself is not in the site, so the agreement stays.
+        put("${c.path}/cache", "x")?
+        assert names_in("$root/site/extensions/books") == "books.py data extension.toml"
+    }
+}
+
+test "records and copies in the project folder are not used" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        for (variable, value, said) in [
+            ("XDG_STATE_HOME", "site/state", "lies in the project folder"), ("XDG_STATE_HOME", "link", "lies in the project folder"), ("XDG_CACHE_HOME", "site/cache", "lies in the project folder"), ("XDG_CACHE_HOME", "site", "lies in the project folder"),
+        ] {
+            let dir = std.r#test.TempDir.with_prefix("agreement")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            make_site(root)?
+            // The same record as in the right place, so only the place can make the difference.
+            let _ = agree("$root/site")?
+            std.sys.Fs.make_dir_all("$root/site/state/bloodbinder")?
+            std.sys.Fs.rename("$root/home/.local/state/bloodbinder/allowed", "$root/site/state/bloodbinder/allowed")?
+            std.sys.Fs.symlink("$root/site/state", "$root/link")?
+            let before = names_in("$root/site")
+            std.sys.Env.TestControl.set(variable, "$root/$value")
+            expect("$variable $value", build("$root/site", .Record), said)
+            assert names_in("$root/site") == before
+        }
+    }
+}
+
+test "a folder for records that is relative, a link, or open to others is not used" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        for (what, said) in [("relative", "is no absolute path"), ("link", "is a link"), ("written by all", "other accounts could write to"), ("written by a group", "other accounts could write to"), ("below a folder of all", "every account can write to"), ("read by all", "ok"), ("sticky", "ok")] {
+            let dir = std.r#test.TempDir.with_prefix("agreement")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            make_site(root)?
+            let _ = agree("$root/site")?
+            let state = "$root/home/.local/state"
+            match what {
+                "relative" => std.sys.Env.TestControl.set("XDG_STATE_HOME", "home/.local/state"),
+                "link" => { std.sys.Fs.rename("$state/bloodbinder/allowed", "$state/other")?; std.sys.Fs.symlink("$state/other", "$state/bloodbinder/allowed")? },
+                "written by all" => set_rights("$state/bloodbinder/allowed", 511)?,
+                "written by a group" => set_rights("$state/bloodbinder/allowed", 504)?,
+                "below a folder of all" => set_rights(state, 511)?,
+                "sticky" => set_rights(state, 1023)?,
+                _ => set_rights("$state/bloodbinder/allowed", 493)?,
+            }
+            expect(what, build("$root/site", .Record), said)
+            if what == "read by all" { assert std.sys.Fs.stat("$state/bloodbinder/allowed")?.mode % 512 == 448 }
+        }
+    }
+}
+
+test "a folder of another account is not used" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        // Everything in `/usr` belongs to the administrator, whom these tests do not run as.
+        let why = try { make_private("/usr/share", "the folder")?; "" } catch { Unusable { why } => why, std.sys.IoError { kind, .. } => kind.message() }
+        assert std.os.current_euid() != .Some(0) && why.contains("belongs to another account")
+    }
+}
+
+test "a record that is damaged, a link, or made for something else is no agreement" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        for (what, said) in [("empty", "is not in the expected form"), ("format", "has the format 2"), ("other site", "belongs to another extension"), ("link", "cannot be read")] {
+            let dir = std.r#test.TempDir.with_prefix("agreement")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            make_site(root)?
+            let _ = agree("$root/site")?
+            let file = "$root/home/.local/state/bloodbinder/allowed/${record_name("$root/site", "books")}"
+            let text = std.sys.Fs.read_text(file)?
+            match what {
+                "empty" => put(file, "")?,
+                "format" => put(file, text.replace("\"format\":1", "\"format\":2"))?,
+                "other site" => put(file, text.replace("$root/site", "$root/sitf"))?,
+                _ => { std.sys.Fs.rename(file, "$root/record")?; std.sys.Fs.symlink("$root/record", file)? },
+            }
+            expect(what, build("$root/site", .Record), said)
+        }
+    }
+}
+
+test "the project folder is the outermost one with .git, and the home folder does not count" {
+    provide { std.sys.SystemFs, std.sys.Env.Test } {
+        let dir = std.r#test.TempDir.with_prefix("agreement")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        std.sys.Fs.make_dir_all("$root/home/load/docs/part")?
+        std.sys.Env.TestControl.set("HOME", "$root/home")
+        assert project_folder("$root/home/load/docs")? == "$root/home/load/docs"
+        std.sys.Fs.make_dir_all("$root/home/.git")?
+        assert project_folder("$root/home/load/docs")? == "$root/home/load/docs"
+        std.sys.Fs.make_dir_all("$root/home/load/docs/.git")?
+        assert project_folder("$root/home/load/docs/part")? == "$root/home/load/docs"
+        // A file, as in a second working copy, and a link that leads nowhere.
+        put("$root/home/load/.git", "gitdir: x")?
+        assert project_folder("$root/home/load/docs/part")? == "$root/home/load"
+        std.sys.Fs.symlink("nowhere", "$root/.git")?
+        std.sys.Fs.symlink("$root/home/load/docs", "$root/short")?
+        assert project_folder("$root/short")? == root
+    }
+}
+
+test "what cannot be part of an extension stops the copy" {
+    provide { std.sys.Host } {
+        for (what, said) in [
+            ("pipe", "extensions/books/x: error: extension books: settings: this is neither a file nor a folder"), ("link to a folder", "extensions/books/x: error: extension books: settings: this is a link"),
+            ("many", "extension books: limit: the extension has more than 1000 files and folders"), ("large", "extensions/books/x: error: extension books: limit: with this file the extension has more than 50 MB"),
+            ("folder with an odd name", "the name of this folder is not valid UTF-8"), ("extension is a link", "link"),
+        ] {
+            let dir = std.r#test.TempDir.with_prefix("agreement")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            provide { std.sys.Env.Test } {
+                make_site(root)?
+                let folder = "$root/site/extensions/books"
+                let .Some(site) = content.read("$root/site", content.Options { runs_extensions: true }).site else { assert false; return }
+                match what {
+                    "pipe" => { let make = std.sys.command("mkfifo"); make.args = ["$folder/x"]; let _ = std.sys.Process.run(make)? },
+                    "link to a folder" => std.sys.Fs.symlink("/etc", "$folder/x")?,
+                    "many" => for i in 0..997 { put("$folder/many/$i", "")? },
+                    "large" => { let fd = std.sys.Fs.open("$folder/x", .CreateNew)?; defer std.sys.Fs.close_quiet(move fd); std.sys.Fs.truncate(fd, MAX_BYTES)? },
+                    "folder with an odd name" => std.sys.Fs.create_dir_mode_os(std.path.OsPath.from_str(folder).join([255]), 448)?,
+                    _ => { std.sys.Fs.rename(folder, "$root/away")?; std.sys.Fs.symlink("$root/away", folder)? },
+                }
+                let text = try { let c = copy("$root/site", site.settings, site.extensions[0])?; let _ = remove(move c); "ok" } catch { f => f.message().line_of_text() }
+                expect(what, text, said)
+                assert names_in("$root/home/.cache/bloodbinder/copies") == ""
+            }
+        }
+    }
+}
+
+test "the largest extension is copied with every entry" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("agreement")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        // With `many`, `extension.toml`, `books.py`, and `data` with the three entries in it, these are 1,000.
+        for i in 0..993 { std.sys.Fs.make_dir_all("$root/site/extensions/books/many/$i")? }
+        let c = copy_at("$root/site")?
+        let count = c.files.len()
+        let path = c.path.clone()
+        // The last one that was copied.
+        let done = try set_rights("$path/many/999", 0)
+        let last = try set_rights("$path/many/992", 0)
+        assert done is .Err(_) && last is .Ok(_)
+        assert remove(move c) is .None
+        assert count == MAX_ENTRIES && !std.sys.Fs.exists(path)?
+    }
+}
+
+/// What a program could do to its copy at `path`.
+priv fn spoil(path: str, root: str, what: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    match what {
+        "no rights" => set_rights("$path/data", 0)?,
+        "no right to write" => set_rights("$path/data", 365)?,
+        "folders of the program" => { put("$path/a/b/c", "")?; set_rights("$path/a/b", 365)?; set_rights("$path/a", 320)? },
+        "no right to the copy" => set_rights(path, 0)?,
+        "links" => { std.sys.Fs.symlink("$root/home/mine", "$path/data/mine")?; std.sys.Fs.symlink("$root/home/mine/letter", "$path/letter")?; set_rights("$path/data", 365)? },
+        "folder moved away" => { set_rights("$path/data", 493)?; std.sys.Fs.rename("$path/data", "$root/home/data")? },
+        "link to a moved folder" => { set_rights("$path/data/more", 493)?; std.sys.Fs.rename("$path/data", "$root/home/data")?; std.sys.Fs.symlink("$root/home/data", "$path/data")? },
+        "another folder in its place" => { std.sys.Fs.rename(path, "$path-away")?; put("$path/letter", "dear")? },
+        "a link in its place" => { set_rights(path, 493)?; std.sys.Fs.rename(path, "$path-away")?; std.sys.Fs.symlink("$root/home/mine", path)? },
+        _ => std.sys.Fs.remove_tree(path)?,
+    }
+}
+
+test "a copy is removed whatever the program did to it, and nothing else is" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        for what in ["no rights", "no right to write", "folders of the program", "no right to the copy", "links", "folder moved away", "link to a moved folder", "another folder in its place", "a link in its place", "gone"] {
+            let dir = std.r#test.TempDir.with_prefix("agreement")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            make_site(root)?
+            put("$root/home/mine/letter", "dear")?
+            set_rights("$root/home/mine", 365)?
+            let c = copy_at("$root/site")?
+            let path = c.path.clone()
+            let done = try spoil(path, root, what)
+            let message = remove(move c)
+            if done is .Err(e) { std.test.fail_msg("$what: ${e.kind}") }
+            if what.ends_with("in its place") {
+                let .Some(m) = message else { std.test.fail_msg(what); return }
+                expect(what, m.text, "something else is in its place")
+                assert std.sys.Fs.read_text("$path/letter")? == "dear"
+            } else {
+                if message is .Some(m) { std.test.fail_msg("$what: ${m.text}") }
+                assert names_in("$root/home/.cache/bloodbinder/copies") == ""
+            }
+            match what {
+                "folder moved away" => assert std.sys.Fs.stat("$root/home/data")?.mode % 512 == 493,
+                "link to a moved folder" => assert std.sys.Fs.stat("$root/home/data/more")?.mode % 512 == 493 && std.sys.Fs.read_text("$root/home/data/more/x.json")? == "[]",
+                "a link in its place" => assert std.sys.Fs.stat("$path-away")?.mode % 512 == 493,
+                _ => {},
+            }
+            assert std.sys.Fs.read_text("$root/home/mine/letter")? == "dear" && std.sys.Fs.stat("$root/home/mine")?.mode % 512 == 365
+            set_rights("$root/home/mine", 448)?
+        }
+    }
+}
+
+test "a folder that the program made and that nobody can open is named" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("agreement")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path().clone()
+        make_site(root)?
+        let c = copy_at("$root/site")?
+        let path = c.path.clone()
+        let done = try { put("$path/new/x", "")?; set_rights("$path/new", 0)? }
+        let .Some(m) = remove(move c) else { assert false; return }
+        assert m.level is .Warning && m.text.contains("/new: ") && m.text.contains("remove the copy yourself")
+        done?
+        // What is left is an empty name to this account, and the test takes it away with the rights of a folder above it.
+        assert std.sys.Fs.exists(path)?
+    }
+}
+
+test "a folder on another file system keeps the copy as it is" {
+    provide { std.sys.SystemFs, std.sys.Env.Test } {
+        // Nothing can be mounted here, so another number stands for another device.
+        let dir = std.r#test.TempDir.with_prefix("agreement")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        put("$root/a/x", "")?
+        set_rights("$root/a", 365)?
+        let device = std.sys.Fs.stat(root)?.dev
+        assert first_strange("$root/a", device + 1) is .Some(why) && why.contains("another file system") && std.sys.Fs.stat("$root/a")?.mode % 512 == 365
+        assert first_strange("$root/a", device) is .None && std.sys.Fs.stat("$root/a")?.mode % 512 == 448
+    }
+}
+
+test "an agreement can be taken back when the site is gone" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let dir = std.r#test.TempDir.with_prefix("agreement")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        let _ = agree("$root/site")?
+        std.sys.Fs.rename("$root/site", "$root/away")?
+        assert withdraw("$root/site", "books")?
+        std.sys.Fs.rename("$root/away", "$root/site")?
+        expect("back", build("$root/site", .Record), "nobody has agreed")
+    }
+}
+
+test "every difference is named, and no name passes for another or for two" {
+    let t = Terms { name: "books", source: "/s", program: "python3", real_program: "", files: [], table: [Setting { key: "a", value: "1" }, Setting { key: "b", value: "2" }], base_url: "", language: "en" }
+    let new = Terms { table: [Setting { key: "b", value: "3" }, Setting { key: "a", value: "1" }], ..t.clone() }
+    assert [c.text() for c in changes(t, new)] == ["changed: setting b, before 2, now 3", "changed: the order of the settings of the extension"]
+    assert shown_path("data/b-1_x.py") == "data/b-1_x.py" && shown_path("books.py ") == "\"books.py \"" && shown_path("a.py; gone: b.py") == "\"a.py; gone: b.py\"" && shown_path("a\"b") == "\"a\\\"b\""
+}
+
+test "contents that look alike when put together have different fingerprints" {
+    let t = Terms { name: "books", source: "/s", program: "python3", real_program: "", files: [], table: [], base_url: "", language: "en" }
+    let prints: Vec<str> = []
+    for (path, text) in [("a", "bc"), ("ab", "c"), ("a", "bcc"), ("abc", "")] {
+        let bytes = std.bytes.of_str(text)
+        prints.push(fingerprint(Terms { files: [File { path: path.clone(), is_folder: false, is_executable: false, size: bytes.len(), hash: std.enc.hex_32(std.crypto.sha256(bytes)) }], ..t.clone() }))
+    }
+    for (key, value) in [("a", "1"), ("a1", ""), ("", "a1")] { prints.push(fingerprint(Terms { table: [Setting { key: key.clone(), value: value.clone() }], ..t.clone() })) }
+    for (base, language) in [("x", "en"), ("xe", "n")] { prints.push(fingerprint(Terms { base_url: base.clone(), language: language.clone(), ..t.clone() })) }
+    assert pages.repeated(prints).is_empty()
+}
+
+test "values and names that differ are written differently, and in ASCII" {
+    let date = pages.Date { year: 2027, month: 1, day: 2, has_time: false, hour: 0, minute: 0, second: 0, offset: 0, seconds: 0 }
+    let values: Vec<pages.Value> = [
+        .Nothing, .Text("null"), .Flag(true), .Text("true"), .Whole(1), .Decimal(1.0), .Text("1"), .Text(""), .Text("\""), .Text("\\\""), .Text("\\"), .Text("\n"), .Text("\\n"), .Text("a"), .Text("\u{430}"), .Text("\\u{430}"),
+        .Moment(date.clone()), .Moment(pages.Date { has_time: true, ..date.clone() }), .Moment(pages.Date { has_time: true, offset: -90, ..date.clone() }), .List([]), .List([.Text("a, b")]), .List([.Text("a"), .Text("b")]), .Map([]),
+        .Map([pages.Entry { name: "a", value: .Whole(1) }]), .Map([pages.Entry { name: "a = 1, b", value: .Whole(1) }]),
+    ]
+    let texts = [value_text(v) for v in values]
+    assert pages.repeated(texts).is_empty()
+    let names: Vec<[u8]> = [[97], [195, 169], [233], [92, 120, 101, 57], [195, 169, 255], [10], [92, 110], [32]]
+    let written = [name_text(n) for n in names]
+    assert pages.repeated(written).is_empty() && written[1] == "\\u{e9}" && written[2] == "\\xe9"
+    for text in texts { for b in std.bytes.of_str(text) { if b < 32 || b > 126 { std.test.fail_msg(text) } } }
+    // A name with a point is not the same as a table in a table.
+    let one = settings_of([pages.Entry { name: "a.b", value: .Whole(1) }])
+    let two = settings_of([pages.Entry { name: "a", value: .Map([pages.Entry { name: "b", value: .Whole(1) }]) }])
+    assert one[0].key == "\"a.b\"" && two[0].key == "a.b"
+}
+
+test "the command in a message can be typed as it stands" {
+    assert allow_command(".", "books") == "bloodbinder allow books" && allow_command("my site", "books") == "bloodbinder allow books --source 'my site'"
+    assert allow_command("it's; rm", "b") == "bloodbinder allow b --source 'it'\\''s; rm'"
+}
+
+test "the program that runs is the one in the copy that was agreed to" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live, std.sys.SystemProcess, std.sys.Signals.Live, std.sys.Clock.Live } {
+        let dir = std.r#test.TempDir.with_prefix("agreement")?
+        defer std.r#test.TempDir.close(move dir)?
+        let root = dir.path().clone()
+        make_site(root)?
+        let site = "$root/site/extensions/books"
+        std.sys.Env.TestControl.set("BOOKS_TOKEN", "a-long-token")
+        put("$site/extension.toml", BOOKS.replace("['python3', 'books.py']", "['./books.sh']"))?
+        put_program("$site/books.sh", "#!/bin/sh\necho agreed\npwd\n")?
+        let c = copy_at("$root/site")?
+        defer { let _ = remove(move c) }
+        keep(c, terms(c))?
+        let r = programs.ready(permit(c, .Record)?)?
+        put_program("$site/books.sh", "#!/bin/sh\necho other\n")?
+        let lines: Vec<str> = []
+        let w = programs.Watch.open()?
+        let ended: Option<programs.Finished> = try programs.run(r, "", programs.Limits { }, w, { l => lines.push(std.text.from_utf8_lossy(l.bytes)); programs.Next.More })
+        (move w).close()?
+        assert ended is .Some(_) && lines.len() == 2 && lines[0] == "agreed" && lines[1] == std.sys.Fs.resolve(c.path)?
+        let .Some(command) = c.command else { assert false; return }
+        assert command.extension() == "books" && command.folder() == lines[1] && command.program() == "./books.sh" && terms(c).program == "./books.sh" && terms(c).real_program == ""
+        expect("the next build", build("$root/site", .Record), "changed: books.sh")
+    }
+}
