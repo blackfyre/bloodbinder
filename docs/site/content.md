@@ -106,6 +106,8 @@ A page can start with settings of its own: YAML between two lines `---`, or TOML
 - **A page whose first line is `---`** needs a second such line. For a horizontal line at the top of a page, write `***`.
 - **Other forms are an error,** so that no draft is published by mistake: front matter in JSON, and `draft: true` between lines such as `----` or without a line before it.
   The message names the line.
+- **Front matter behind a heading or other text** is not read. With `draft: true` between two lines `---` it is an error, and with other keys a warning.
+- **`draft` below `params`** is a key of your own, and does not make the page a draft. It gives a warning, unless `params` is written in braces.
 
 ### YAML and TOML
 

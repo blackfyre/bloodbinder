@@ -226,16 +226,15 @@ priv fn url_of(site: pages.Site, index: Index, left_out: Index, drafts: [Draft],
 priv fn broken(file: str, line: u64, text: str) -> bloodbinder.Message { bloodbinder.Message { level: .Error, file: file.clone(), line, text: text.clone() } }
 
 /// `fragment` as it has to be written so that a browser finds its target among `ids`.
-priv fn fragment_of(goal: pages.Page, ids: [str], fragment: str, what: str, file: str, line: u64, mut messages: Vec<bloodbinder.Message>) -> str {
+priv fn fragment_of(goal: pages.Page, ids: Ids, fragment: str, what: str, file: str, line: u64, mut messages: Vec<bloodbinder.Message>) -> str {
     // What follows `:~:` is for the browser alone.
     let end = fragment.find(":~:") ?? fragment.len()
     let written = encoded_address(fragment)
     if end <= 1 { return written }
     let name = decoded_address(fragment[1..end])
     // A browser first compares what is written.
-    for id in ids { if id == name || id == fragment[1..end] { return written } }
-    for id in ids {
-        if bloodbinder.composed(id) != bloodbinder.composed(name) { continue }
+    if ids.all.contains(name) || ids.all.contains(fragment[1..end].clone()) { return written }
+    if ids.by_form.lookup(bloodbinder.composed(name)) is .Some(id) {
         let out = "#"
         std.url.encode_component(mut out, id)
         out.push(encoded_address(fragment[end..]))
@@ -243,9 +242,8 @@ priv fn fragment_of(goal: pages.Page, ids: [str], fragment: str, what: str, file
     }
     // A browser goes to the top of the page.
     if std.text.ascii_lower_str(name) == "top" { return written }
-    let some: Vec<str> = []
-    for id in ids { if some.len() < 8 && !id.starts_with("fn") { some.push("#$id") } }
-    let expected = if some.is_empty() { "a link without `#`, because that page has no headings" } else if some.len() < 8 { "one of ${std.text.join(some, ", ")}" } else { "an identifier of that page, such as ${std.text.join(some, ", ")}" }
+    let some = ["#$id" for id in ids.some]
+    let expected = if some.is_empty() { "a link without `#`, because that page has no headings" } else if some.len() < NAMED_IDS { "one of ${std.text.join(some, ", ")}" } else { "an identifier of that page, such as ${std.text.join(some, ", ")}" }
     messages.push(broken(file, line, "$what leads to no heading: ${bloodbinder.shown(goal.file)} has no identifier ${std.text.fmt_quoted(name)}; expected $expected"))
     written
 }
@@ -282,8 +280,15 @@ priv fn fill_links(mut content: pages.Content, find: (u8, u64) -> str) {
     }
 }
 
-/// Remembers the identifiers in raw HTML, so that links can lead to them. Anything that looks like one counts.
-priv fn remember_ids(mut s: State, html: [u8]) {
+/// Remembers the identifiers in raw HTML, so that links can lead to them and no other element gets one of them. For links, anything that looks like one counts. `line` is where `html` starts.
+priv fn remember_ids(mut s: State, html: [u8], line: u64) {
+    if s.text_only.is_empty() {
+        let found: Vec<(str, u64)> = []
+        push_own_ids(html, line, mut found)
+        let note: Option<u64> = .None
+        for o in s.open { if o is .Note { note: k } { note = .Some(k) } }
+        for (id, at) in move found { s.own_ids.push(OwnId { id, line: at, note }) }
+    }
     let small = std.text.ascii_lower_str(string(html))
     if small.len() != html.len() { return }
     for name in ["id", "name"] {
@@ -306,8 +311,67 @@ priv fn remember_ids(mut s: State, html: [u8]) {
             }
             if i == from { continue }
             let id = string(html[from..i])
-            if id.contains("&") { s.raw_ids.push(id.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")) }
+            if id.contains("&") { s.raw_ids.push(without_references(id)) }
             s.raw_ids.push(id)
         }
     }
 }
+
+priv fn without_references(id: str) -> str { id.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&") }
+
+/// An identifier in raw HTML, with its line and the footnote that holds it.
+priv struct OwnId { priv id: str, priv line: u64, priv note: Option<u64> }
+
+/// Elements whose content is text and no tags.
+priv const TEXT_ONLY: [str; 6] = ["script", "style", "textarea", "title", "iframe", "noscript"]
+
+/// The attributes `id` of the tags in `html`, as a browser reads them: not those in comments, in the text or in the content of a script.
+priv fn push_own_ids(html: [u8], first_line: u64, mut out: Vec<(str, u64)>) {
+    let (at, line, counted) = (0u64, first_line, 0u64)
+    let n = html.len()
+    while at < n {
+        let start = std.bytes.find_byte(html, at, n, '<')
+        if start + 1 >= n { return }
+        let next = html[start + 1]
+        if !std.text.is_ascii_alpha(next) {
+            at = if std.bytes.starts_with(html[start..], "<!--") { std.bytes.find(html, start + 4, n, "-->") } else if next == '!' || next == '?' || next == '/' { std.bytes.find_byte(html, start, n, '>') } else { start + 1 }
+            continue
+        }
+        at = start + 1
+        while at < n && !ends_name(html[at]) { at += 1 }
+        let element = std.text.ascii_lower_str(string(html[start + 1..at]))
+        let is_first = true
+        while at < n && html[at] != '>' {
+            if std.text.is_ascii_space(html[at]) || html[at] == '/' { at += 1; continue }
+            let from = at
+            // A name can begin with an equals sign.
+            at += 1
+            while at < n && !ends_name(html[at]) && html[at] != '=' { at += 1 }
+            let name = html[from..at]
+            let after = at
+            while after < n && std.text.is_ascii_space(html[after]) { after += 1 }
+            if after == n || html[after] != '=' { continue }
+            at = after + 1
+            while at < n && std.text.is_ascii_space(html[at]) { at += 1 }
+            if at == n { return }
+            let value = at
+            if html[at] == '"' || html[at] == '\'' {
+                value += 1
+                at = std.bytes.find_byte(html, value, n, html[at])
+            } else { while at < n && !std.text.is_ascii_space(html[at]) && html[at] != '>' { at += 1 } }
+            // The first of two attributes with one name counts.
+            if is_first && name.len() == 2 && std.text.ascii_lower(name[0]) == 'i' && std.text.ascii_lower(name[1]) == 'd' {
+                is_first = false
+                while counted < from { if html[counted] == '\n' { line += 1 }; counted += 1 }
+                if at > value { out.push((without_references(string(html[value..at])), line)) }
+            }
+            if at < n && (html[at] == '"' || html[at] == '\'') { at += 1 }
+        }
+        if TEXT_ONLY.find_index({ name => name == element }) is .None { continue }
+        // In raw text, only the end tag of the same element ends it.
+        let end = "</$element"
+        while at < n && !(html[at] == '<' && at + end.len() <= n && std.text.ascii_lower_str(string(html[at..at + end.len()])) == end) { at += 1 }
+    }
+}
+
+priv fn ends_name(c: u8) -> bool { std.text.is_ascii_space(c) || c == '/' || c == '>' }

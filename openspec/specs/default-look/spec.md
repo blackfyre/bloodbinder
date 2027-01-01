@@ -17,9 +17,13 @@ Each page SHALL show the site's title, navigation made from the sections, the pa
 - **WHEN** a site has many sections, and one of them has more than 100 pages
 - **THEN** the navigation of a page opens only the sections above it, and of a section with more than 100 pages it shows only the present one
 
+#### Scenario: Very many sections
+- **WHEN** a site has more than 100 sections beside each other, at the top or in a section
+- **THEN** of these the navigation of a page shows only the one that holds the page, and the page of the section above lists them all
+
 #### Scenario: Nothing to list
-- **WHEN** a site has no sections and more than 100 pages
-- **THEN** its pages have no navigation, and their place in the site leads to the home page, which lists them all
+- **WHEN** a site has no sections or more than 100 at the top, and no page or more than 100 beside them
+- **THEN** its pages outside of all sections have no navigation, and their place in the site leads to the home page, which lists all pages and sections
 
 ### Requirement: Text before navigation on small screens
 On a narrow screen, navigation and table of contents SHALL be closed above the text and open without a script. On a wide screen both SHALL be open beside the text, in browsers that can show closed parts by style.

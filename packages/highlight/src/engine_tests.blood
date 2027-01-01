@@ -219,3 +219,22 @@ test "grammars that use each other for ever are plain text" {
     let own = made("a", "<delegate>a</delegate>", r#"<state name="root"><rule pattern=".+"><token type="Other"/></rule></state>"#)
     assert plain_warning([own], "x") == "the grammar 'a' is nested too deeply in this text"
 }
+
+test "a rule that looks for the end of a part and nothing else" {
+    for text in [".+?(?=x)", ".+?(?=<\\s*/\\s*script\\s*>)", ".+?(?=(a|b)[)(\\]]\\))"] { assert looks_ahead_only(text) }
+    for text in ["", ".+?", ".*?(?=x)", ".+(?=x)", ".+?(?=x)y", ".+?(?=x)|y", ".+?(?=x)(a)", "a.+?(?=x)", ".+?(?=x", ".+?(?!x)", "(.+?)(?=x)"] { assert !looks_ahead_only(text) }
+    // The end can come later, more than once, or not at all.
+    let g = made("a", "<dot_all>true</dot_all>", r#"<state name="root"><rule pattern=".+?(?=;)"><token type="Name"/></rule><rule pattern=";"><token type="Operator"/></rule></state>"#)
+    assert shown([g.clone()], "a\nb;c;d\ne") == "Name:a\\n / Name:b;c|Operator:;|Error:d\\n / Error:e"
+    // Without `dot_all`, the end of the line stops the rule, and a later line can have what this one has not.
+    let lines = made("a", "", r#"<state name="root"><rule pattern=".+?(?=;)"><token type="Name"/></rule><rule pattern="[;\n]"><token type="Operator"/></rule></state>"#)
+    assert shown([lines], "ab\nc;") == "Error:ab|Operator:\\n / Name:c|Operator:;"
+}
+
+/// Each character searched the rest of the text: 20,000 took more than four seconds in a release build, and four times as long for twice as many.
+@timeout(ms: 20000)
+test "a long text without the end that a rule looks for" {
+    let g = made("a", "<dot_all>true</dot_all>", r#"<state name="root"><rule pattern=".+?(?=&lt;\s*/\s*script\s*&gt;)"><token type="Name"/></rule></state>"#)
+    let text = std.text.repeat("<a><script>", 10000)
+    assert shown([g], text) == "Error:$text"
+}

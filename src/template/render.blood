@@ -14,8 +14,8 @@ priv const MAX_NAMES_SIZE: u64 = 256_000_000
 /// Work with a large value counts as one more step for so many bytes.
 priv const BYTES_PER_STEP: u64 = 1000
 
-/// A name that a template gave to a value.
-priv struct Local { priv name: str, priv value: Value, priv size: u64 }
+/// A name that a template gave to a value: one of its own, or the place of one in the data, see `kept`. `size` is the memory for it.
+priv struct Local { priv name: str, priv held: Held, priv size: u64 }
 
 /// A block that is being written: its name, and the place in the chain that the present version comes from.
 priv struct Open { priv name: str, priv level: u64 }
@@ -44,7 +44,7 @@ priv struct Run {
 
 /// Where a value is: `path` has the positions of the entries and items on the way from the root. `line` is where the template names it. A question about a value, such as its length, needs only its
 /// place, so it takes the same time for a long and a short list. A place holds while the names stay as they are: no expression changes one, and what
-/// is to stay longer, such as a value for `set` or the turns of a loop, is copied first.
+/// is to stay longer, such as a value for `set` or the turns of a loop, is copied first. Only a place in the data holds for the whole page, because nothing changes the data.
 priv struct Position { priv root: Root, priv path: Vec<u64>, priv line: u64 }
 
 /// The value of an expression: one that it made, or the place of one that was there.
@@ -86,7 +86,7 @@ priv fn run_template(t: Templates, data: Data, mut run: Run, which: u64, line: u
         run.file = k
         for node in t.list[k].nodes {
             if node is .Set { name, value, line: at } {
-                let v = value_of(t, data, mut run, value, at)?
+                let v = kept(t, data, mut run, value, at)?
                 set_local(mut run, name, move v, at)?
             }
         }
@@ -129,27 +129,29 @@ priv fn loop_of_files(t: Templates, open: [u64]) -> str {
     std.text.join(shown, " → ")
 }
 
-priv fn set_local(mut run: Run, name: str, move v: Value, line: u64) fails { Fault } {
+priv fn set_local(mut run: Run, name: str, move held: Held, line: u64) fails { Fault } {
     let i = run.locals.len()
     while i > run.frame {
         i -= 1
         if run.locals[i].name == name {
-            let size = size_of(v)
+            let size = size_kept(held)
             hold(mut run, size, line)?
             run.held -= run.locals[i].size
-            run.locals[i].value = move v
+            run.locals[i].held = move held
             run.locals[i].size = size
             return
         }
     }
-    add_local(mut run, name, move v, line)?
+    add_local(mut run, name, move held, line)?
 }
 
-priv fn add_local(mut run: Run, name: str, move v: Value, line: u64) fails { Fault } {
-    let size = size_of(v)
+priv fn add_local(mut run: Run, name: str, move held: Held, line: u64) fails { Fault } {
+    let size = size_kept(held)
     hold(mut run, size, line)?
-    run.locals.push(Local { name: name.clone(), value: move v, size })
+    run.locals.push(Local { name: name.clone(), held: move held, size })
 }
+
+priv fn size_kept(held: Held) -> u64 { match held { .Made(value) => size_of(value), .At(_) => 0 } }
 
 /// Counts a value of this size that stays for some time.
 priv fn hold(mut run: Run, size: u64, line: u64) fails { Fault } {
@@ -195,7 +197,7 @@ priv fn run_node(t: Templates, data: Data, mut run: Run, node: Node) fails { Fau
         },
         .For { key, name, list, body, other, .. } => run_loop(t, data, mut run, key, name, list, body, other, line)?,
         .Set { name, value, .. } => {
-            let v = value_of(t, data, mut run, value, line)?
+            let v = kept(t, data, mut run, value, line)?
             set_local(mut run, name, move v, line)?
         },
         .Include { file, given, .. } => {
@@ -204,10 +206,10 @@ priv fn run_node(t: Templates, data: Data, mut run: Run, node: Node) fails { Fau
             let .Some(which) = t.names.lookup(name) else { fail Fault { line, text: no_template(name, [x.name.clone() for x in t.list]) } }
             let values: Vec<Local> = []
             for g in given {
-                let v = value_of(t, data, mut run, g.value, line)?
-                let size = size_of(v)
+                let v = kept(t, data, mut run, g.value, line)?
+                let size = size_kept(v)
                 hold(mut run, size, line)?
-                values.push(Local { name: g.name.clone(), value: move v, size })
+                values.push(Local { name: g.name.clone(), held: move v, size })
             }
             let mark = run.locals.len()
             for v in move values { run.locals.push(move v) }
@@ -262,40 +264,53 @@ priv fn run_block(t: Templates, data: Data, mut run: Run, name: str, level: u64,
 priv fn run_loop(t: Templates, data: Data, mut run: Run, key: str, name: str, list: Expr, body: [Node], other: [Node], line: u64) fails { Fault } {
     let turns: Vec<(str, Value)> = []
     let held = held_of(t, data, mut run, list, line)?
-    let size = size_of(held.look(data, run))
+    // What is in the data stays there, and each turn looks up its item.
+    let fixed: Option<Position> = if held is .At(place) && place.is_in_data() { .Some(place.clone()) } else { .None }
+    let size = if fixed is .Some(_) { 0 } else { size_of(held.look(data, run)) }
     if held is .At(place) { charge(mut run, size, place.line)? }
     hold(mut run, size, line)?
-    // The turns are a copy, because the names that the list comes from can change while the loop runs.
+    let count: u64 = 0
+    // Other turns are a copy, because the names that the list comes from can change while the loop runs.
     match held.look(data, run) {
         .List(items) => {
             if !key.is_empty() { fail Fault { line, text: "`for $key, $name` is over a list, whose items have no names; expected `for $name`. `loop.index` counts" } }
-            for item in items { turns.push(("", item.clone())) }
+            count = items.len()
+            if fixed is .None { for item in items { turns.push(("", item.clone())) } }
         },
         .Map(entries) => {
             if key.is_empty() { fail Fault { line, text: "`for $name` is over a map; expected two names, as in `for key, value in map`" } }
-            for e in entries { turns.push((e.name.clone(), e.value.clone())) }
+            count = entries.len()
+            if fixed is .None { for e in entries { turns.push((e.name.clone(), e.value.clone())) } }
         },
         v => fail Fault { line, text: "`for` is over ${described(v)}; expected a list or a map" },
     }
     // A list that the expression made is not needed any more.
     held = .Made(.Nothing)
-    if turns.is_empty() { run.held -= size; return run_nodes(t, data, mut run, other, line)? }
+    if count == 0 { run.held -= size; return run_nodes(t, data, mut run, other, line)? }
     let frame = run.frame
     let mark = run.locals.len()
-    let count = turns.len()
-    let i: u64 = 0
-    for (k, v) in move turns {
+    for i in 0..count {
         step(mut run, line)?
+        let (k, v): (str, Held) = if fixed is .Some(place) { turn_of(place, place.look(data, run), i) } else { (std.mem.take(mut turns[i].0), .Made(std.mem.replace(mut turns[i].1, .Nothing))) }
         run.frame = mark
-        add_local(mut run, "loop", loop_state(i, count), line)?
-        if !key.is_empty() { add_local(mut run, key, .Text(k), line)? }
+        add_local(mut run, "loop", .Made(loop_state(i, count)), line)?
+        if !key.is_empty() { add_local(mut run, key, .Made(.Text(k)), line)? }
         add_local(mut run, name, move v, line)?
         run_nodes(t, data, mut run, body, line)?
         drop_locals(mut run, mark)
-        i += 1
     }
     run.held -= size
     run.frame = frame
+}
+
+/// The name and the value of an item or entry of `whole`, which is at `place` in the data.
+priv fn turn_of(place: Position, whole: Value, i: u64) -> (str, Held) {
+    let key = if whole is .Map(entries) { entries[i].name.clone() } else { "" }
+    // The value that means a page is smaller than its place.
+    if part_at(whole, i) is .Shared(k) { return (key, .Made(.Shared(k))) }
+    let path = place.path.clone()
+    path.push(i)
+    (key, .At(Position { root: place.root, path, line: place.line }))
 }
 
 priv fn loop_state(i: u64, count: u64) -> Value {
@@ -319,6 +334,17 @@ priv fn value_of(t: Templates, data: Data, mut run: Run, e: Expr, line: u64) -> 
     }
 }
 
+/// The same for a value that gets a name. One in the data is not copied: a site can have a list of all its pages for each page.
+priv fn kept(t: Templates, data: Data, mut run: Run, e: Expr, line: u64) -> Held fails { Fault } {
+    let held = held_of(t, data, mut run, e, line)?
+    if held is .At(place) {
+        if place.is_in_data() { return held }
+        charge(mut run, size_of(place.look(data, run)), place.line)?
+        return .Made(place.look(data, run).to_owned())
+    }
+    held
+}
+
 /// The same without a copy, for a place that only looks at the value.
 priv fn held_of(t: Templates, data: Data, mut run: Run, e: Expr, line: u64) -> Held fails { Fault } {
     match move find(t, data, mut run, e, line, true)? {
@@ -336,10 +362,12 @@ priv fn truth_of(t: Templates, data: Data, mut run: Run, e: Expr, line: u64) -> 
 priv fn Held.look(h: Held, data: Data, run: Run) -> view Value { match h { .Made(value) => value, .At(place) => place.look(data, run) } }
 
 priv fn Position.look(p: Position, data: Data, run: Run) -> view Value from { data, run } {
-    let v: view Value = match p.root { .Local(at) => run.locals[at].value, .Name(at) => data.names[at].value, .Shared { at, entry: k } => data.shared[at][k].value }
+    let v: view Value = match p.root { .Local(at) => run.locals[at].held.look(data, run), .Name(at) => data.names[at].value, .Shared { at, entry: k } => data.shared[at][k].value }
     for i in 0..p.path.len() { v = part_at(v, p.path[i]) }
     v
 }
+
+priv fn Position.is_in_data(p: Position) -> bool { !(p.root is .Local { .. }) }
 
 /// The item of a list, or the value of an entry of a map, at a position that `position_of` gave.
 priv fn part_at(v: Value, at: u64) -> view Value from { v } {
@@ -443,7 +471,10 @@ priv fn find_name(data: Data, run: Run, name: str, line: u64, hint: bool) -> Fou
     let i = run.locals.len()
     while i > 0 {
         i -= 1
-        if run.locals[i].name == name { return .Here(.At(Position { root: .Local(i), path: [], line })) }
+        if run.locals[i].name != name { continue }
+        // A name for something in the data is as good as the place itself.
+        if run.locals[i].held is .At(place) { return .Here(.At(Position { root: place.root, path: place.path.clone(), line })) }
+        return .Here(.At(Position { root: .Local(i), path: [], line }))
     }
     if position_in(data.names, name) is .Some(k) { return .Here(.At(Position { root: .Name(k), path: [], line })) }
     if !hint { return .Missing(Fault { line, text: "" }) }

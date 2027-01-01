@@ -27,6 +27,8 @@ priv struct Rule {
     priv matcher: Matcher,
     priv emit: Emit,
     priv moves: Vec<Move>,
+    /// Whether the rule fits nowhere behind a place where it does not fit, see `looks_ahead_only`.
+    priv is_final: bool,
     /// For each group in Chroma's numbering, its number here. Empty when both are the same.
     priv order: Vec<u64>,
 }
@@ -460,5 +462,28 @@ priv fn build_rule(raw: RawGrammar, r: RawRule) -> Rule fails { BadGrammar } {
         }
         _ => (),
     }
-    Rule { line: r.line, file: r.file.clone(), matcher: move matcher, emit: r.emit.clone(), moves: r.moves.clone(), order: move order }
+    Rule { line: r.line, file: r.file.clone(), matcher: move matcher, emit: r.emit.clone(), moves: r.moves.clone(), is_final: r.when is .Pattern { text } && raw.dot_all && looks_ahead_only(text), order: move order }
+}
+
+/// Whether the expression is `.+?(?=X)` and nothing else. With a dot that takes every character, it fits wherever X follows somewhere behind. So when it does not fit in one place, it fits in no
+/// later place of the same text either. Grammars use this for a script that ends with `</script>`; without that end, the search would go through the rest of the text at each character.
+priv fn looks_ahead_only(text: str) -> bool {
+    if !text.starts_with(".+?(?=") { return false }
+    let depth: u64 = 1
+    let is_class = false
+    let at: u64 = 6
+    while at < text.len() {
+        let c = text.byte(at)
+        if c == '\\' { at += 2; continue }
+        if is_class { if c == ']' { is_class = false } } else {
+            match c {
+                '[' => is_class = true,
+                '(' => depth += 1,
+                ')' => { depth -= 1; if depth == 0 { return at + 1 == text.len() } },
+                _ => (),
+            }
+        }
+        at += 1
+    }
+    false
 }

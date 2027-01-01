@@ -21,3 +21,8 @@ test "what looks like a heading and is none" {
     assert title("#\n") == "-"
     assert title("") == "-"
 }
+
+test "the lines that hold code or HTML" {
+    let shown = std.text.join(["${a}-$b" for (a, b) in literal_lines("Text\n\n```\n---\n\na\n```\n- b\n\n  ~~~\n  c\n  ~~~\n\n      d\n\n<!-- e\n\nf -->\nText\n\n> ```\n> g\n\nh\n")], " ")
+    assert shown == "2-6 9-11 13-13 15-17 20-21"
+}

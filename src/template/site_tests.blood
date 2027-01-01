@@ -154,6 +154,38 @@ test "a site with nothing to list in its navigation has none" {
         let files: Vec<(str, str)> = [("p$i.md", "x") for i in 0..count]
         files.push(("index.md", ""))
         for file in ["index.md", "p7.md"] { assert page_of_site(files, file)?.contains("<nav") == there }
+        assert page_of_site(files, "p7.md")?.contains("<ol class=\"path\"><li><a href=\"/\">")
+    }
+}
+
+test "very many sections are not listed in the navigation of each page" {
+    for (count, others) in [(100u64, 99u64), (101u64, 0u64)] {
+        let files: Vec<(str, str)> = [("s$i/p.md", "x") for i in 0..count]
+        for (name, text) in [("index.md", ""), ("a.md", "x"), ("s7/inner/q.md", "x")] { files.push((name.clone(), text.clone())) }
+        for (file, inside) in [("s7/p.md", ["/s7/", "/s7/p/"]), ("s7/", ["/s7/", "/s7/p/"]), ("s7/inner/q.md", ["/s7/inner/", "/s7/inner/q/"])] {
+            let page = page_of_site(files, file)?
+            let navigation = page[page.find("<nav")?..page.find("</nav>")?].clone()
+            for url in inside { assert navigation.contains("<a href=\"$url\"") }
+            assert navigation.contains("aria-current=\"page\"") && !navigation.contains("<ul>\n</ul>")
+            assert [i for i in 0..count if navigation.contains("<a href=\"/s$i/\"")].len() == others + 1
+        }
+        // Outside of all sections only the pages beside them are left, if there are any.
+        for file in ["index.md", "a.md"] {
+            let page = page_of_site(files, file)?
+            let navigation = page[page.find("<nav")?..page.find("</nav>")?].clone()
+            assert navigation.contains("<a href=\"/a/\"") && navigation.count("<li>") == (if others > 0 { count + 1 } else { 1 })
+        }
+        assert page_of_site([f.clone() for f in files if f.0 != "a.md"], "index.md")?.contains("<nav") == (others > 0)
+        let home = page_of_site(files, "index.md")?
+        assert [i for i in 0..count if home.contains("<a href=\"/s$i/\"")].len() == count
+        // The same one level down.
+        let deep = [(if name == "index.md" { "top/_index.md" } else { "top/$name" }, text.clone()) for (name, text) in files]
+        for file in ["top/a.md", "top/_index.md", "top/s7/p.md"] {
+            let page = page_of_site(deep, file)?
+            let navigation = page[page.find("<nav")?..page.find("</nav>")?].clone()
+            assert !navigation.contains("<ul>\n</ul>") && navigation.contains("aria-current=\"page\"")
+            assert [i for i in 0..count if navigation.contains("<a href=\"/top/s$i/\"")].len() == (if others > 0 { count } else if file == "top/s7/p.md" { 1 } else { 0 })
+        }
     }
 }
 
@@ -265,4 +297,54 @@ test "an empty template of the site gives a warning that names it, when a page i
     assert with_template("templates/404.html", "{% if false %}x{% endif %}", "a.md")?.starts_with("templates/404.html: $warning (in the page for unknown addresses)\n<!")
     // One that no page uses, and an empty part of a page.
     for name in ["other.html", "footer.html"] { assert with_template("templates/$name", "", "a.md")?.starts_with("<!") }
+}
+
+/// The messages for a site with these templates, of which page.html and what it uses are run on one page.
+priv fn told_of(templates: [(str, str)]) -> str fails { std.sys.IoError } {
+    let files: Vec<(str, str)> = [("index.md", "# Start"), ("a.md", "# A\n")]
+    for (name, text) in templates { files.push(("templates/$name", text.clone())) }
+    page_of_site(files, "")?
+}
+
+test "a misspelt name is found where no page runs it" {
+    for (written, name, near) in [
+        ("{% if page.description %}{{ page.descripton }}{% endif %}", "descripton", "description"), ("{% if true %}x{% elif page.titel %}y{% endif %}", "titel", "title"),
+        ("{% if page.parent %}x{% else %}{{ page.parent.titel }}{% endif %}", "titel", "title"), ("{% for p in page.pages %}{{ p.ulr }}{% endfor %}", "ulr", "url"), ("{% for p in site.pages %}{% else %}{{ sitee.title }}{% endfor %}", "sitee", "site"),
+        ("{% for f in page.files %}{{ f.nam }}{% endfor %}", "nam", "name"), ("{% for h in page.headings %}{% for i in h.headings %}{{ i.txt }}{% endfor %}{% endfor %}", "txt", "text"), ("{% for p in page.pages %}{{ loop.frist }}{% endfor %}", "frist", "first"),
+        ("{% set p = page.sections | first | default(none) %}{% if page.sections %}{{ (page.sections | first).titel }}{% endif %}", "titel", "title"), ("{% if page.date %}{{ page[\"dat\"] }}{% endif %}", "dat", "date"), ("{% if page.date %}{% set x = page.parent.parent %}{{ x.titel }}{% endif %}", "titel", "title"),
+        ("{% if page.date and page.udpated %}x{% endif %}", "udpated", "updated"), ("{% if page.date %}{{ \"a\" | replace(\"a\", page.udpated) }}{% endif %}", "udpated", "updated"), ("{% if page.date %}{% include \"b.html\" with { q: page.parent } %}{% endif %}", "kin", "kind"),
+    ] {
+        let got = told_of([("page.html", "-\n$written"), ("b.html", "-\n{{ q.kin }}")])?
+        let file = if name == "kin" { "b" } else { "page" }
+        expect(got == "templates/$file.html:2: error: unknown name `$name`; the nearest known name is `$near`\n", "$written\n     gave $got")
+    }
+    // A mistake that a page runs into is reported once, as before.
+    assert told_of([("page.html", "{{ page.titel }}{% if page.date %}{{ page.ulr }}{% endif %}")])? == "templates/page.html:1: error: unknown name `titel`; the nearest known name is `title` (in the page a.md)\ntemplates/page.html:1: error: unknown name `ulr`; the nearest known name is `url`\n"
+}
+
+test "a name that can be right somewhere is left alone" {
+    for written in [
+        // The author's own names, and values that can be several things.
+        "{{ page.params.x.y }}{{ site.params.x }}", "{% set p = page %}{% if page.kind == \"x\" %}{% set p = site %}{% endif %}{{ p.kind }}{{ p.language }}", "{% for f in page.files %}{{ f.name }}{% endfor %}{% for f in page.pages %}{{ f.title }}{% endfor %}", "{% set m = {a: 1} %}{{ m.b }}",
+        "{% for c in code.lines %}{{ c.tokens[0].class }}{% endfor %}{{ code.attributes.file }}", "{{ (page.pages | first).title }}{{ page.ancestors[0].title }}{{ page[page.params.k] }}", "{{ page.content }}{{ page.title.x }}{{ site.home.parent.title }}{{ site.style }}{{ loop.index }}",
+        // A question whether it is there.
+        "{% if page.subtitle is defined %}{{ page.subtitle }}{% endif %}", "{{ page.subtitle | default(\"\") }}{{ page.subtitle }}", "{% if \"subtitle\" in page %}{{ page.subtitle }}{% endif %}", "{% set k = \"subtitle\" %}{% if k in page %}{{ page.subtitle }}{% endif %}", "{% if size is defined %}{{ size }}{% endif %}",
+        // A name from a template that includes this one, or that extends it.
+        "{{ given }}{{ set_here }}",
+    ] {
+        let got = told_of([("page.html", "x{% set set_here = 1 %}{% if false %}$written{% include \"b.html\" with { given: 1 } %}{% endif %}"), ("b.html", "{{ given }}")])?
+        expect(got.is_empty(), "$written\n     gave $got")
+    }
+    // A name that only comes from a list that nobody gives, also when a template before it or a built-in one has the name for something else.
+    assert told_of([("page.html", "{% include \"card.html\" %}{% include \"list.html\" %}"), ("card.html", "<p>{{ page.title }}{% if in_list is defined %}{{ item.label }}{% endif %}</p>"),
+        ("list.html", "{% if items is defined %}{% for item in items %}{% set in_list = true %}{% include \"card.html\" %}{% endfor %}{% endif %}")])? == ""
+    assert told_of([("page.html", "{% include \"person.html\" %}{% if members is defined %}{% for m in members %}{% include \"person.html\" with {person: m, lead: m} %}{% endfor %}{% endif %}"), ("person.html", "<p>{% if lead is defined %}{{ m.role }}{{ person.name }}{% endif %}</p>")])? == ""
+    // The page for unknown addresses and the blocks of code use their templates only when there are any.
+    assert told_of([("code.html", "{% if code.language == \"x\" %}{{ code.marks }}{% endif %}")])? == "" && told_of([("../b.md", "```\nx\n```"), ("code.html", "x{% if code.language == \"x\" %}{{ code.marks }}{% endif %}")])?.starts_with("templates/code.html:1: error: unknown name `marks`")
+    assert told_of([("../404.html", "Mine"), ("404.html", "x{% if false %}{{ page.titel }}{% endif %}")])? == "" && told_of([("404.html", "x{% if false %}{{ page.titel }}{% endif %}")])?.starts_with("templates/404.html:1: error: unknown name `titel`")
+    // A template that no page uses can be unfinished, unless another includes one by a name that is not known here.
+    assert told_of([("page.html", "x"), ("later.html", "{{ page.titel }}")])? == ""
+    assert told_of([("page.html", "{% if false %}{% include page.params.part %}{% endif %}"), ("later.html", "{{ page.titel }}")])?.starts_with("templates/later.html:1: error: unknown name `titel`")
+    let replaced = told_of([("page.html", "{% extends \"b.html\" %}{% block x %}{% endblock %}"), ("b.html", "x{% block x %}{{ page.titel }}{% endblock %}")])?
+    expect(replaced.starts_with("templates/b.html:1: error: unknown name `titel`"), "gave $replaced")
 }

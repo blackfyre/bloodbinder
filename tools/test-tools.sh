@@ -5,7 +5,7 @@
 # shellcheck disable=SC2059,SC2329 # the text to print holds the line breaks; functions are called by name
 set -eu
 # Each group with the number of its cases, written down so that a case that never ran is noticed.
-groups='sources:28 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 docs:10 trial:36 versions:4'
+groups='sources:28 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 docs:10 trial:36 versions:5'
 names=$(for group in $groups; do printf '%s ' "${group%:*}"; done)
 [ "${1:-}" != --list ] || { echo "$names"; exit 0; }
 # shellcheck disable=SC2086 # one word per group
@@ -293,6 +293,7 @@ END
   expect 'a trial in which one page changes says which' 3 'files=changed:only-this-page/index.html ' tried other &
   expect 'a trial in which the release leaves a pipe fails' 1 'the copy holds 1 things that are no file' tried pipe &
   mkdir "$work/elsewhere-site"; copy="$work/site"; fresh "$copy"; ln -s "$work/elsewhere-site" "$copy/out"
+  expect 'an archive with another checksum gives no environment' 1 '/tmp/blood.tar.gz: FAILED' podman build --memory 6g --cpu-period 100000 --cpu-quota 600000 --build-arg "BLOOD_SHA256=$(printf '%064d' 0)" "$root/container"
   expect 'the documentation site is not made through a link' 1 'expected folders and files, without links' env BLOODBINDER_ROOT="$copy" "$root/tools/site.sh" "$root/docs/site"
   wait
 } > "$work/versions.out" &

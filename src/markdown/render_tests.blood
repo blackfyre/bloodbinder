@@ -193,3 +193,38 @@ test "code with a bar in a cell takes no more time than other code" {
     let row = std.text.repeat("`a\\|b` ", 20000)
     assert page("|a|\n|-|\n|$row|\n").count("<code>a|b</code>") == 20000
 }
+
+test "no identifier is there twice" {
+    let raw = Options { raw_html: true }
+    let gone = "expected another one. It is left out here"
+    // The place of the text in the built-in templates.
+    assert page("## X {#page:text}\n") == "<h2 id=\"x\">X</h2>\n! p.md:1: warning: the identifier `page:text` is already used on this page; $gone\n"
+    // Raw HTML stays, and what Markdown makes gives way.
+    assert page_with("<a id=\"setup\"></a>\n\n## Setup\n\n## Setup\n", raw) == "<p><a id=\"setup\"></a></p>\n<h2 id=\"setup-1\">Setup</h2>\n<h2 id=\"setup-2\">Setup</h2>\n"
+    assert page_with("## Setup\n\nx <i ID = 'set&amp;up'></i> y\n\n<div\n class=a\n id=setup>\n</div>\n", raw).starts_with("<h2 id=\"setup-1\">")
+    assert page_with("Text\n{#a}\n\n<p id=a>\n", raw).ends_with("! p.md:2: warning: the identifier `a` is already used on this page; $gone\n")
+    let stays = "expected another one. It stays, because raw HTML is not changed"
+    assert page_with("<i id=a></i>\n\n<div\nid=\"a\"></div>\n\nb <i id=\"page:text\"></i>\n", raw).ends_with("! p.md:4: warning: the identifier `a` is already used on this page; $stays\n! p.md:6: warning: the identifier `page:text` is already used on this page; $stays\n")
+    assert page_with("x[^1]\n\n[^1]: n\n\n<i id=\"fn:1\"></i>\n", raw).contains("! p.md:5: warning: the identifier `fn:1` is already used")
+    // What is no identifier, or is left out with the tag, changes nothing.
+    for body in ["<a name=\"setup\"></a>\n\n## Setup\n", "<!-- <a id=\"setup\"> -->\n\n## Setup\n", "<script>\nx = '<a id=\"setup\">'\n</script>\n\n## Setup\n", "<a data-id=\"setup\" title=\"x id=setup\" id></a>\n\n## Setup\n", "a &lt;a id=\"setup\"> `<a id=\"setup\">`\n\n## Setup\n", "<a class=x id=b id=setup></a>\n\n## Setup\n", "<div>\n1 < 2 id=setup </div id=setup>\n</div>\n\n## Setup\n"] {
+        let html = page_with(body, raw)
+        assert "$body ${html.contains("<h2 id=\"setup\">")} ${html.contains("warning")}" == "$body true false"
+    }
+    assert page("<a id=\"setup\"></a>\n\n## Setup\n").contains("<h2 id=\"setup\">")
+    // Nor does a script in a paragraph, whose tags come one by one, or a footnote that is not shown.
+    assert page_with("a <script>x = '<a id=\"setup\">'</script> b <i id=b></i>\n\n## Setup\n\n## B\n", raw).ends_with("<h2 id=\"setup\">Setup</h2>\n<h2 id=\"b-1\">B</h2>\n")
+    assert page_with("[^u]: n <i id=\"nn\"></i>\n\n## nn\n", raw).contains("<h2 id=\"nn\">") && page_with("x[^u]\n\n[^u]: n <i id=\"nn\"></i>\n\n## nn\n", raw).contains("<h2 id=\"nn-1\">")
+}
+
+/// In the order of the tags, and with the lines. A tag or a text in quotation marks that does not end must not stop the search for ever.
+test "the identifiers in raw HTML" {
+    for (html, expected) in [
+        ("<a id=b>\n<p class='>' id='c d'>\n\n<i\n  ID = \"&lt;e&gt;\"/>", "1:b 2:c d 5:<e>"), ("<a/id=b><b =id=c id=d><i id=''><p id", "1:b 1:d"), ("<style>#a{} <p id=x></style ><textarea><p id=x></TEXTAREA><p id=y>", "1:y"),
+        ("<a id=\"b", "1:b"), ("<a id=", ""), ("<", ""), ("<a", ""), ("<script><p id=x>", ""), ("<!-- <p id=x>", ""), ("<?php <p id=x> ?><!DOCTYPE id=x>", ""), ("</p id=x><p\tid=\u{E1}>", "1:\u{E1}"),
+    ] {
+        let out: Vec<(str, u64)> = []
+        push_own_ids(html, 1, mut out)
+        assert "$html ${std.text.join(["$line:$id" for (id, line) in out], " ")}" == "$html $expected"
+    }
+}

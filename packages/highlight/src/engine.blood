@@ -217,6 +217,8 @@ priv fn run_one(
     let last_pos = std.u64.MAX
     // The states that were on top in this place, with the height of the stack then.
     let seen: Vec<(u64, u64)> = []
+    // The rules that fit nowhere in the rest of the text.
+    let over: Set<u64> = Set.new<u64>()
     while pos < end && stack.len() > 0 {
         run.steps += 1
         if run.steps > run.max { fail about(.Steps, g) }
@@ -232,6 +234,7 @@ priv fn run_one(
         let which: u64 = 0
         if !stuck {
             for i in g.states[top] {
+                if g.rules[i].is_final && over.contains(i) { continue }
                 let found = match_rule(g, g.rules[i], text, pos, mut run) catch {
                     regex.MatchLimitExceeded { .. } => fail about_rule(.Budget, g, g.rules[i])
                 }
@@ -240,6 +243,7 @@ priv fn run_one(
                     which = i
                     break
                 }
+                if g.rules[i].is_final { let _ = over.insert(i) }
             }
         } else {
             if run.idle is .None { run.idle = .Some(about(.Idle, g)) }
