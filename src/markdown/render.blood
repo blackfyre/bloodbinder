@@ -79,8 +79,6 @@ priv struct State {
     priv image: Option<u64>,
     /// The image of the last text when that text holds nothing else.
     priv alone: Option<u64>,
-    /// Whether the last text was one image and nothing else, for its template. `alone` also takes an image with as many other parts as footnote references.
-    priv is_only: bool,
     priv links: Vec<Link>,
     /// What can be an identifier in raw HTML, for links, and what is one, with its line.
     priv raw_ids: Vec<str>,
@@ -109,7 +107,7 @@ priv fn state(p: Prepared, file: str, first_line: u64, options: Options) -> Stat
         p: p.clone(), file: file.clone(), raw_html: options.raw_html, heading_ids: options.heading_ids, own: options.own, pieces: [], quotes: 0, starts, first_line,
         out: [std.bytes.Bytes.new()], open: [], last: [.None], slots: [], headings: [], codes: [], code_slots: [], references: [], notes: [],
         note_of: Map.new<str, u64>(), note_at: Map.new<u64, u64>(), cursor: Cursor { text: "", at: 0, line: 0, last_break: 0 }, targets: [], in_link: 0, in_image: 0,
-        waiting: [], image: .None, box: "", task: "", alone: .None, is_only: false, links: [], raw_ids: [], own_ids: [], text_only: "", after_alert: false, plain: "", skipping: "", html_line: 0, messages: [],
+        waiting: [], image: .None, box: "", task: "", alone: .None, links: [], raw_ids: [], own_ids: [], text_only: "", after_alert: false, plain: "", skipping: "", html_line: 0, messages: [],
     }
     for i in 0..p.notes.len() {
         let n = p.notes[i]
@@ -298,7 +296,7 @@ priv fn write_blocks(mut s: State, batch: md.Batch, mut inlines: md.Inlines) {
 /// The image that was written last is all that its paragraph holds.
 priv fn mark_alone(mut s: State) {
     let last = s.pieces.len()
-    if !s.own.image || !s.is_only || last == 0 { return }
+    if !s.own.image || last == 0 { return }
     if s.pieces[last - 1].shape is .Image { url, text, title, width, height, .. } {
         s.pieces[last - 1].shape = .Image { url: url.clone(), text: text.clone(), title: title.clone(), width: width.clone(), height: height.clone(), alone: true }
     }
