@@ -85,6 +85,10 @@ The folder for records and the folder for copies SHALL belong to the account, an
 - **WHEN** the folder for records belongs to another account, whatever its rights are
 - **THEN** no record in it is used, and no program starts
 
+#### Scenario: Administrator
+- **WHEN** the command runs as the administrator, who can change the rights of every folder, so that nothing shows whose it is
+- **THEN** no agreement is kept or used, and each build needs `--allow-run`. The private copy is still made, because the person has named the program on the command line
+
 #### Scenario: Other commands
 - **WHEN** the user runs `bloodbinder explain`
 - **THEN** no program of an extension starts, whether there is an agreement or not
