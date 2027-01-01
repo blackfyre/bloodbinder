@@ -141,6 +141,7 @@ simulated in these tests.
 | A link outside is copied into the output | The path is resolved again before a file is copied | `src/output_tests.blood`: "files are copied, and only from the source folder" | Covered |
 | A full disk, an ended program or a power failure leaves half a site | Files are written beside the pages first; the next build completes the work. Until then old and new pages can be mixed | `src/output/steps_tests.blood`: "a full disk", "after a power failure at any step, the next build works and keeps foreign files, part 1 of 3" and the two other parts (simulated) | Covered |
 | Two builds write at once | The second one is refused | `src/output_tests.blood`: "two builds at the same time" | Covered |
+| Two first builds of a site both make `.bloodbinder`, and something else can stand there by then | What is there is looked at once more, with the same checks as a folder from before | `src/output/steps_tests.blood`: "two first builds make the folder for the lists at the same time" | Covered |
 | Somebody turns a folder into a link in the instant between check and step, or fills a file that only reserves a place | Partly nothing; decision 6 in the [design](../openspec/changes/archive/2027-01-01-folder-to-site/design.md) lists these cases under "What remains" | `src/output/steps_tests.blood`: "a file, a link or a folder that somebody puts in the place of a page while the build runs" covers others | Open |
 
 ## Messages in the terminal

@@ -149,6 +149,10 @@ folder or in a repository `.git`, SHALL stop the build before it changes anythin
 - **WHEN** a build starts while another build of the same source folder is writing
 - **THEN** it changes nothing and says so, and the exit code is 1
 
+#### Scenario: Two first builds at the same time
+- **WHEN** another build makes `.bloodbinder/` just before this one would
+- **THEN** it counts like one that was there before: this build goes on, or says that the other one is running
+
 ### Requirement: Git leaves out the lists
 When a build takes up its lists and `.bloodbinder/` has no `.gitignore`, it SHALL write one with the line `*`, complete or not at all, so that Git leaves out the
 whole folder. Whatever has this name already SHALL stay as it is. No message SHALL be given about the file, which is neither content nor a file of the site. When it

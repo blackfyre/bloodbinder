@@ -415,6 +415,35 @@ test "the source folder is mounted from the output folder, and the output folder
     }
 }
 
+/// Another first build makes the folder for the lists just before this one does. `/racer` holds what it makes.
+priv layer Racing: std.sys.Fs needs { std.sys.Fs } {
+    fn create_dir_mode(path: str, mode: u32) fails { std.sys.IoError } {
+        if path == "/s/.bloodbinder" && std.sys.Fs.exists("/racer")? { std.sys.Fs.rename("/racer", path)? }
+        std.sys.Fs.create_dir_mode(path, mode)?
+    }
+    ..
+}
+
+test "two first builds make the folder for the lists at the same time" {
+    for (what, said) in [("folder", ""), ("file", "this is not a folder"), ("link", "this is not a folder"), ("busy", "another build of this source folder is running")] {
+        provide { std.sys.MemFs, std.sys.Env.Test, std.tasks.PoolTasks, Racing } {
+            std.sys.Fs.make_dir_all("/s")?
+            std.sys.Fs.make_dir_all("/elsewhere")?
+            match what {
+                "file" => put_file("/racer", "x")?,
+                "link" => std.sys.Fs.symlink("/elsewhere", "/racer")?,
+                "busy" => put_file("/racer/lock", "")?,
+                _ => std.sys.Fs.make_dir_all("/racer")?,
+            }
+            let fd = std.sys.Fs.open(if what == "busy" { "/racer/lock" } else { "/other" }, .ReadWriteCreate)?
+            defer std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.lock(fd, .Exclusive)?
+            let text = told(write("/s", "/s/public", site([("/", "home")]), false))
+            if said.is_empty() { assert text == "" && tree("/s/public") == "index.html: home\n" } else { assert text.contains(said) && tree("/s/public") == "" && tree("/elsewhere") == "" }
+        }
+    }
+}
+
 /// Takes only names in ASCII.
 priv layer Narrow: std.sys.Fs needs { std.sys.Fs } {
     fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } { if path.contains("\u{E9}") { fail std.sys.io(.Invalid, path) }; std.sys.Fs.open(path, how)? }
