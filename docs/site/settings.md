@@ -84,7 +84,10 @@ The exit code is 0 when all is well, 1 when something is wrong with the site, an
 - **`.git` in the output folder** stays as it is too, without a warning, so that the folder can be a copy of the [branch that you publish](publish.md#into-a-branch-of-git).
   No page or file can have an address in a folder `.git`, and such a folder cannot be the output folder.
 - **The folder `.bloodbinder`** in the source folder has the list of the files that were written. Keep it, and do not publish it: without it, the next build takes
-  the files of the last one for yours. If you use Git, `.bloodbinder` belongs in `.gitignore` together with the output folder.
+  the files of the last one for yours.
+- **If you use Git, put the output folder into `.gitignore`** when it is inside the source folder. `.bloodbinder` needs no entry: the build writes a `.gitignore` of its own into it,
+  unless there is one already, and Git then leaves out the whole folder.
+  If you committed `.bloodbinder` before, `git rm -r --cached .bloodbinder` takes it out of the repository and keeps your files.
 - **If you copy a source folder, remove `.bloodbinder` from the copy.** Otherwise a build of the copy into the same output folder takes the files of the original's site for its own, and
   changes or removes them.
 

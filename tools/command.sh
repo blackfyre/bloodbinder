@@ -36,6 +36,26 @@ printf -- '---\ndate: 2026-12-31T22:30:00Z\nupdated: 2027-01-01\n---\n' > "$out/
 printf -- '---\ndate: 2027-01-01\n---\n' > "$out/dates/c.md"
 for zone in UTC-14 UTC+12; do TZ=$zone "$out/bloodbinder" build "$out/dates" --out "$out/$zone" > "$out/log" 2>&1 || :; done
 if [ "$(TZ=UTC-14 date -d @0 +%d)" != "$(TZ=UTC+12 date -d @0 +%d)" ] && grep -q 2027-01-01 "$out/UTC-14/index.html" && diff -r "$out/UTC-14" "$out/UTC+12" > "$out/log" 2>&1; then ok 'two time zones give the same dates'; else bad 'expected the same dates in two time zones'; fi
+# Real Git, in a repository of its own inside the checkout.
+mkdir "$out/git"; cd "$out/git"; git init -q; mkdir notes; printf '# Home\n' > notes/index.md
+# seen NAME: Git lists the page and nothing else.
+seen() { git status --porcelain --untracked-files=all --ignored=no > "$out/log"; if [ "$(cat "$out/log")" = '?? notes/index.md' ]; then ok "$1"; else bad "$1: expected only notes/index.md from git status"; fi; }
+"$out/bloodbinder" explain notes/index.md > /dev/null 2>&1 || :
+printf '[x](nosuch.md)\n' > notes/bad.md; "$out/bloodbinder" build notes --out "$out/git-site" > /dev/null 2>&1 || :; rm notes/bad.md
+ls -A notes > "$out/log"; if [ "$(cat "$out/log")" = index.md ]; then ok 'explain and a build with an error write nothing'; else bad 'expected nothing new in the source folder'; fi
+expect 'a first build in a repository' 0 ' written' build notes --strict --out "$out/git-site"
+seen 'git status lists nothing of .bloodbinder'
+rm notes/.bloodbinder/.gitignore
+if git status --porcelain --untracked-files=all | grep -q 'notes/.bloodbinder/output-'; then ok 'without the file, git status lists it'; else bad 'expected the lists in git status'; fi
+chmod a-w notes/.bloodbinder
+expect 'a folder that cannot be written to, and nothing to do' 0 ' 0 files written' build notes --strict --out "$out/git-site"
+if [ -e notes/.bloodbinder/.gitignore ]; then bad 'expected that the folder cannot be written to'; fi
+chmod u+w notes/.bloodbinder
+git add notes
+expect 'a build that has nothing else to do' 0 ' 0 files written' build notes --strict --out "$out/git-site"
+git rm -r -q --cached notes/.bloodbinder; git rm -q --cached notes/index.md
+seen 'a folder from an earlier version, also one that was committed'
+cd "$out/two"
 # Without a limit, thirty folders with two links each to the next are read a thousand million times.
 for i in $(seq 0 30); do mkdir -p "$out/links/d$i"; echo x > "$out/links/d$i/t.txt"; done
 for i in $(seq 0 29); do for name in x y; do ln -s "../d$((i + 1))" "$out/links/d$i/$name"; done; done
