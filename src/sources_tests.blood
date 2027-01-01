@@ -8,6 +8,9 @@ priv fn source(name: str, folder: str, raw_html: bool) -> extension.Extension {
 /// The values in `schemas/content-source-1/environment.json`.
 priv fn example_secrets() -> programs.Secrets { programs.secrets_for([("BOOKS_TOKEN", "tok/é-4f1c9a"), ("BOOKS_KEY", "first-line-of-the-key\nsecond-line-of-the-key\n"), ("BOOKS_NUMBER", "1234567890")]) }
 
+/// Two programs with these values. Some are in both.
+priv fn example_ready() -> Vec<programs.Ready> { [programs.ready_for([("BOOKS_TOKEN", "tok/é-4f1c9a")]), programs.ready_for([("FILMS_TOKEN", "films-4f1c9a"), ("LONG", "both-1234-and"), ("LONGER", "1234-and-more")]), programs.ready_for([("PART", "1234-and")])] }
+
 /// What the extension `e` gives with these lines, each as `programs.run` hands it over.
 priv fn answers_of(e: extension.Extension, lines: [str]) -> Answers fails { extension.Failure } {
     let c = Conversation.new(e)
@@ -262,7 +265,7 @@ test "the limits for all pages together" {
     let .Stop { failure: f } = c.take(programs.Line { number: 50001, bytes: std.bytes.of_str(page("\"path\": \"x.md\"")) }, none) else { assert false; return }
     assert f.category is .Limit && f.text == "line 50001 has one more than 50000 pages; expected at most so many"
     // Folders and values.
-    for (fields, wanted) in [("\"path\": \"N${std.text.repeat("/a", 98)}.md\"", "the paths of all pages have more than 50000 folders"), ("\"path\": \"N.md\", \"params\": {\"a\": [${std.text.repeat("0,", 90000)}0]}", "all pages together have more than 5000000 values")] {
+    for (fields, wanted) in [("\"path\": \"N${std.text.repeat("/a", 98)}.md\"", "the paths of all pages have more than 50000 folders"), ("\"path\": \"N.md\", \"params\": {\"a\": [${std.text.repeat("0,", 90000)}0]}", "all pages together have more than 1000000 values")] {
         let d = Conversation.new(source("books", "books", false))
         let found = ""
         for i in 0..600u64 { if d.take(programs.Line { number: i + 1, bytes: std.bytes.of_str(page(fields.replace("N", "$i"))) }, none) is .Stop { failure } { found = failure.message().line_of_text(); break } }
@@ -345,7 +348,6 @@ test "a file that a program left or changed in the site stops the build" {
         for (path, text) in [("index.md", "# H"), ("guide/a.md", "a"), ("guide/old.txt", "o"), ("cache/response.json", "1"), (".hidden/x", ""), ("bloodbinder.toml", "[extensions.books]\nrun = true\n"), ("extensions/books/extension.toml", "interface = 1\nkind = 'content-source'\nrun = ['x']\n")] { put("$site/$path", text)? }
         let r = content.read(site, content.Options { runs_extensions: true })
         let .Some(base) = r.base else { std.test.fail_msg(listed(r.messages)); return }
-        let secrets = example_secrets()
         assert left_in(base) == ""
         // None of these is published: a hidden file, the output folder, and the parts of the site.
         for path in [".hidden/y", "public/index.html", "extensions/books/x.pyc", "templates/x.txt"] { put("$site/$path", "")? }
@@ -355,12 +357,17 @@ test "a file that a program left or changed in the site stops the build" {
         put("$site/new/tok/é-4f1c9a.txt", "")?
         std.sys.Fs.remove("$site/guide/old.txt")?
         assert left_in(base) == "cache/response.json: error: extension books: files: this file has changed\nguide/old.txt: error: extension books: files: this file is gone\nnew.md: error: extension books: files: this file is new\nnew/[BOOKS_TOKEN].txt: error: extension books: files: this file is new"
-        let whole = left_files(base, "books", secrets)
+        let whole = left_files(base, "books", example_ready())
         assert whole[0].text.contains("build again if you changed it yourself") && whole[2].text.contains("it would be published") && whole[2].text.contains("Remove it")
         // The site that was read has nothing of it.
         let again = content.with_pages(base, [])
         let .Some(there) = again.site else { std.test.fail_msg(listed(again.messages)); return }
         assert there.pages.find_index({ p => p.file == "new.md" }) is .None && there.files.len() == 2
+        // A value of a program that ran before is not shown either, and nothing is left where values overlap.
+        put("$site/films-4f1c9a.txt", "")?
+        put("$site/both-1234-and-more.txt", "")?
+        expect("other program", left_in(base), "[FILMS_TOKEN].txt: error: extension books: files: ")
+        expect("overlap", left_in(base), "[LONG, PART]: error: extension books: files: ")
         // A link out of the site, and one that leads in a circle, are new too.
         std.sys.Fs.symlink("/etc/hostname", "$site/host")?
         std.sys.Fs.symlink("..", "$site/guide/up")?
@@ -370,7 +377,7 @@ test "a file that a program left or changed in the site stops the build" {
 }
 
 /// The beginning of the message for each file.
-priv fn left_in(base: content.Base) -> str needs { std.sys.Fs } { std.text.join([f.message().line_of_text().split(" since")[0].clone() for f in left_files(base, "books", example_secrets())], "\n") }
+priv fn left_in(base: content.Base) -> str needs { std.sys.Fs } { std.text.join([f.message().line_of_text().split(" since")[0].clone() for f in left_files(base, "books", example_ready())], "\n") }
 
 test "a program is asked and its pages are taken" {
     provide { std.sys.Host } {
@@ -398,7 +405,60 @@ test "a program is asked and its pages are taken" {
     }
 }
 
+/// The answer of a program that wants to keep the build busy, or to fill the memory. Each took minutes or gigabytes once.
+@timeout(ms: 60000)
+test "a text that was made to cost much costs little" {
+    let done = "{\"done\": true}"
+    // One paragraph of many lines.
+    for (row, times) in [("a", 1600000u64), ("`a`", 20000u64), ("[](b)", 20000u64)] { let _ = written_page([("index.md", "# H")], [books([page("\"path\": \"a.md\", \"title\": \"a\", \"body\": \"${std.text.repeat("$row\\n", times)}\""), done.clone()])], "/")? }
+}
+
+test "a line with very many signs of quotes and lists is refused" {
+    for signs in [std.text.repeat(">", 1001), std.text.repeat("> ", 1001), std.text.repeat("- ", 1001), std.text.repeat("1. ", 1001)] { expect(signs[0..4], about("\"path\": \"a.md\", \"body\": \"a\\n\\n$signs\""), "limit: line 1, page a.md: line 3 of `body` begins with more than 1000 signs") }
+    for signs in [std.text.repeat(">", 1000), std.text.repeat("-", 5000), std.text.repeat("1", 5000)] { assert about("\"path\": \"a.md\", \"body\": \"$signs\"") == "books/a.md" }
+}
+
+@timeout(ms: 60000)
+test "pages with many messages give few lines, and an error among them stays one" {
+    let bodies = [("warnings", "${std.text.repeat("<b>x</b>\\n\\n", 300)}[x](nowhere.md)"), ("errors", std.text.repeat("[x](nowhere.md)\\n\\n", 300)), ("code", "${std.text.repeat("```nolanguage\\nx\\n```\\n\\n", 300)}[x](nowhere.md)")]
+    for (what, body) in bodies {
+        let text = written_page([("index.md", "# H")], [books([page("\"path\": \"a.md\", \"body\": \"$body\""), "{\"done\": true}"])], "/none/")?
+        let n = text.split("\n").len()
+        if n > 30 || !text.contains(": error: ") && !text.starts_with("error: ") { std.test.fail_msg("$what: $n lines, $text") }
+        expect(what, text, "this page has more messages, which are not shown")
+    }
+    let lines = [page("\"path\": \"$i.md\", \"body\": \"<b>x</b>\"") for i in 0..1500u64]
+    lines.push("{\"done\": true}")
+    let text = written_page([("index.md", "# H")], [books(lines)], "/none/")?
+    expect("many pages", text, "warning: extension books: its pages have more than 1000 warnings; the others are not shown")
+    assert text.split("\n").len() < 1010
+    // The same for errors of the tree.
+    lines.insert(0, page("\"path\": \"index.md\""))?
+    let wrong = outline([("index.md", "# H")], [books(lines)])?
+    expect("errors", wrong, "error: extension books: answer: its pages have more than 1000 errors; the others are not shown")
+    assert wrong.split("\n").len() < 1010
+}
+
+test "no part of a token is shown where a name is there twice or a value has two forms" {
+    let token = "begin-of-it${std.text.repeat("0123456789", 60)}"
+    let secrets = programs.secrets_for([("KEY", "ab/cdefgh12345"), ("LONG", token.clone())])
+    for (line, category, wanted) in [
+        ("{\"$token\": 1, \"$token\": 2}", "secret", "has the value of the variable LONG"), (page("\"path\": \"a.md\", \"$token\": 1, \"$token\": 2"), "secret", "has the value of the variable LONG"),
+        ("GET ab/cdefgh12345 {\"k\": \"ab\\/cdefgh12345\"}", "answer", "it is not shown, because it has the value of the variable KEY"),
+    ] {
+        let c = Conversation.new(source("books", "books", false))
+        let .Stop { failure: f } = c.take(programs.Line { number: 1, bytes: std.bytes.of_str(line) }, secrets) else { assert false; return }
+        assert f.category.name() == category && !f.text.contains("begin-of-it") && !f.text.contains("cdefgh")
+        expect(line, f.text, wanted)
+    }
+}
+
 namespace programs
+
+/// Only for tests: a program that was given these values.
+fn ready_for(values: [(str, str)]) -> Ready {
+    Ready { command: Command { extension: "books", folder: "/c", program: "x", real: "x", is_own: false, args: [], path: "", variables: [] }, environment: [], secrets: secrets_of(values) }
+}
 
 /// Only for tests: what `ready` makes of the environment.
 fn secrets_for(values: [(str, str)]) -> Secrets { secrets_of(values) }

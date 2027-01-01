@@ -11,16 +11,15 @@ priv fn write_inline(mut s: State, text: [u8], line: u64, cell: bool, mut inline
     let bytes: [u8] = ready
     let can_skip = s.raw_html || skips_end(ready, cell, mut inlines)
     let noted = s.references.len()
-    let (images, others): (u64, u64) = (0, noted)
+    let (images, others): (u64, u64) = (0, 0)
     parse(bytes, cell, mut inlines) { ev =>
         if s.in_image == 0 {
             if ev is .Image { .. } { images += 1 } else if !(ev is .Text { text: t } && is_image_mark(s, t)) { others += 1 }
         }
         write_event(mut s, ev, can_skip)
     }
-    s.alone = if images == 1 && others == s.references.len() { s.image } else { .None }
-    // A footnote reference beside the image, or in its description, stands in the paragraph too.
-    s.is_only = images == 1 && others == noted && s.references.len() == noted
+    // A footnote reference in the description is no part of its own here, but it is written behind the image.
+    s.alone = if images == 1 && others == 0 && s.references.len() == noted { s.image } else { .None }
 }
 
 /// Whether `text` is nothing but the attributes of the image before it.
@@ -123,7 +122,10 @@ priv fn pass_break(mut s: State) {
 /// Goes on to `at`, and counts the lines on the way.
 priv fn pass_to(mut s: State, at: u64) {
     if at <= s.cursor.at { return }
-    s.cursor.line += std.bytes.count_byte(std.bytes.of_str(s.cursor.text)[s.cursor.at..at], '\n')
+    // Without a copy of the text: this runs for each word, and a paragraph can be of any length.
+    let passed: [u8] = s.cursor.text[s.cursor.at..at]
+    let breaks = std.bytes.count_byte(passed, '\n')
+    s.cursor.line += breaks
     s.cursor.at = at
 }
 

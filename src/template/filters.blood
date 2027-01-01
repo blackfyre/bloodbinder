@@ -120,22 +120,12 @@ priv fn text_of(v: Value, line: u64) -> str fails { Fault } {
         .Whole(n) => "$n",
         .Decimal(n) => { let out = ""; std.text.push_f64_shortest_compact(mut out, n); out },
         .Flag(on) => "$on",
-        .Moment(date) => written_date(date),
+        .Moment(date) => date.written(),
         .Nothing => fail Fault { line, text: "this value is empty; expected a value, or a default as in `value | default(\"\")`" },
         .List(_) => fail Fault { line, text: "a list cannot be written as text; expected a `for` loop or the filter `join` or `json`" },
         .Map(_) => fail Fault { line, text: "a map cannot be written as text; expected one of its entries, a `for` loop or the filter `json`" },
         .Shared(_) => fail Fault { line, text: "${described(v)} cannot be written as text; expected one of its entries, as in `page.title`" },
     }
-}
-
-/// As its author may write it in front matter: `2026-12-31` or `2026-12-31T18:30:00+01:00`.
-priv fn written_date(d: pages.Date) -> str {
-    let out = "${digits(d.year, 4)}-${digits(d.month, 2)}-${digits(d.day, 2)}"
-    if !d.has_time { return out }
-    out.push("T${digits(d.hour, 2)}:${digits(d.minute, 2)}:${digits(d.second, 2)}")
-    if d.offset == 0 { out.push("Z"); return out }
-    out.push(offset_of(d, ":"))
-    out
 }
 
 /// The codes of `date`. They are those of `strftime`, as in Python, and only those that write numbers.
@@ -162,38 +152,26 @@ priv fn date_as(d: pages.Date, form: str, line: u64) -> str fails { Fault } {
         while !form.is_char_boundary(i) { i += 1 }
         let code = form[from..i].clone()
         if !d.has_time && contains_name(TIME_CODES, code) {
-            fail Fault { line, text: "`$code` stands for a part of the time, and the date `${written_date(d)}` has none; expected a date with a time, such as `${written_date(d)}T18:30:00+01:00`, or a form without `$code`. `{% if value | has_time %}` asks whether there is a time" }
+            fail Fault { line, text: "`$code` stands for a part of the time, and the date `${d.written()}` has none; expected a date with a time, such as `${d.written()}T18:30:00+01:00`, or a form without `$code`. `{% if value | has_time %}` asks whether there is a time" }
         }
         match code {
-            "%Y" => out.push(digits(d.year, 4)),
-            "%y" => out.push(digits(d.year % 100, 2)),
-            "%m" => out.push(digits(d.month, 2)),
-            "%d" => out.push(digits(d.day, 2)),
-            "%H" => out.push(digits(d.hour, 2)),
-            "%M" => out.push(digits(d.minute, 2)),
-            "%S" => out.push(digits(d.second, 2)),
+            "%Y" => out.push(pages.digits(d.year, 4)),
+            "%y" => out.push(pages.digits(d.year % 100, 2)),
+            "%m" => out.push(pages.digits(d.month, 2)),
+            "%d" => out.push(pages.digits(d.day, 2)),
+            "%H" => out.push(pages.digits(d.hour, 2)),
+            "%M" => out.push(pages.digits(d.minute, 2)),
+            "%S" => out.push(pages.digits(d.second, 2)),
             "%-m" => out.push("${d.month}"),
             "%-d" => out.push("${d.day}"),
             "%-H" => out.push("${d.hour}"),
-            "%z" => out.push(offset_of(d, "")),
-            "%:z" => out.push(offset_of(d, ":")),
+            "%z" => out.push(d.zone("")),
+            "%:z" => out.push(d.zone(":")),
             "%%" => out.push("%"),
             "%a" | "%A" | "%b" | "%B" | "%h" | "%p" => fail Fault { line, text: "`$code` stands for a word, which is another one in each language; expected codes for numbers: $DATE_CODES" },
             _ => fail Fault { line, text: "`${bloodbinder.shown(code)}` is no code of the filter `date`; expected $DATE_CODES" },
         }
     }
-    out
-}
-
-/// The time zone: `+01:00`.
-priv fn offset_of(d: pages.Date, between: str) -> str {
-    let minutes = if d.offset < 0 { 0 - d.offset } else { d.offset }
-    "${if d.offset < 0 { "-" } else { "+" }}${digits(minutes / 60, 2)}$between${digits(minutes % 60, 2)}"
-}
-
-priv fn digits(n: i64, width: u64) -> str {
-    let out = "$n"
-    while out.len() < width { out = "0$out" }
     out
 }
 
@@ -208,7 +186,7 @@ priv fn push_json(mut out: str, v: Value, line: u64) fails { Fault } {
         .Decimal(n) => if n != n || n - n != 0.0 { out.push("null") } else { std.text.push_f64_shortest_compact(mut out, n) },
         .Text(t) => push_json_text(mut out, t),
         .Marked { text: t, .. } => push_json_text(mut out, t),
-        .Moment(date) => push_json_text(mut out, written_date(date)),
+        .Moment(date) => push_json_text(mut out, date.written()),
         .List(items) => {
             out.push("[")
             for i in 0..items.len() { if i > 0 { out.push(",") }; push_json(mut out, items[i], line)? }

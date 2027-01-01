@@ -70,11 +70,12 @@ pub fn read(folder: str, options: Options) -> Reading needs { std.sys.Fs } {
 pub fn with_pages(b: Base, given: [Given]) -> Reading needs { std.sys.Fs } {
     let work = Work { fronts: b.fronts.clone(), drafts: b.drafts, base_path: base_path_of(b.settings.base_url), files: [], left_out: 0, hidden: [], other_folder: "", address_lines: b.address_lines.clone(), messages: [] }
     let paths: Vec<str> = []
+    let (told, notes): (sources.Told, Vec<bloodbinder.Message>) = (sources.Told.new(), [])
     for g in given {
-        for m in g.notes { work.messages.push(m.clone()) }
+        for m in g.notes { told.add_worded(mut notes, g.extension, m) }
         if work.fronts.contains(g.path) {
             let other = if work.givers.lookup(g.path) is .Some(name) { "the extension $name" } else { "a file of the site" }
-            work.messages.push(sources.of_page(g.extension, error(g.path, 0, "$other has a page at the same path; expected another path, or another `folder` for the extension")))
+            told.add(mut notes, g.extension, error(g.path, 0, "$other has a page at the same path; expected another path, or another `folder` for the extension"))
             continue
         }
         work.fronts.insert(g.path.clone(), g.front.clone())
@@ -86,7 +87,8 @@ pub fn with_pages(b: Base, given: [Given]) -> Reading needs { std.sys.Fs } {
     add_files(mut root, paths, mut work.givers)
     let site: Option<pages.Site> = .None
     if count_markdown(root) == 0 { work.messages.push(no_content(b.source, b.other_folder, ", and no extension gave a page")) } else { site = assembled(b.source, root, b.settings, b.parts, b.extensions, mut work) }
-    let messages = [if work.givers.lookup(m.file) is .Some(name) { sources.of_page(name, m) } else { m.clone() } for m in work.messages]
+    let messages = move notes
+    for m in work.messages { if work.givers.lookup(m.file) is .Some(name) { told.add(mut messages, name, m) } else { messages.push(m.clone()) } }
     bloodbinder.sort_messages(mut messages)
     Reading { site: if bloodbinder.has_errors(messages) { .None } else { move site }, messages }
 }
@@ -276,10 +278,12 @@ priv fn assembled(source: Source, root: Folder, settings: pages.Settings, parts:
     let node = home(source, root, settings.title, mut work) ?? return .None
     let list: Vec<pages.Page> = []
     place_nodes(move node, .None, mut list)
+    // Once for each page: a title can be long, and sorting compares it with many others.
+    let keys = [order_key(p.title) for p in list]
     for i in 0..list.len() {
         let (inner, sections) = (std.mem.take(mut list[i].pages), std.mem.take(mut list[i].sections))
-        sort_positions(mut inner, list)
-        sort_positions(mut sections, list)
+        sort_positions(mut inner, list, keys)
+        sort_positions(mut sections, list, keys)
         list[i].pages = move inner
         list[i].sections = move sections
     }
@@ -396,7 +400,9 @@ priv fn fill(source: Source, folder: Folder, place: Place, mut node: Node, mut w
     }
     for path in folder.others { add_file(path, "/$path", place.draft, mut work) }
     for inner in folder.folders {
-        if folder_node(source, inner, place, mut work) is .Some(found) { node.nodes.push(found.clone()) }
+        let found = folder_node(source, inner, place, mut work)
+        // A copy in each folder would be one of everything below it.
+        match move found { .Some(inner_node) => node.nodes.push(move inner_node), .None => {} }
     }
 }
 
@@ -572,11 +578,11 @@ priv fn place_nodes(move node: Node, parent: Option<u64>, mut list: Vec<pages.Pa
 }
 
 /// By weight when it is set, then by date with the newest first, then by title. The address decides between equals.
-priv fn sort_positions(mut positions: Vec<u64>, list: [pages.Page]) {
-    positions.sort_by { (a: u64, b: u64) -> Ordering => compare(list[a], list[b]) }
+priv fn sort_positions(mut positions: Vec<u64>, list: [pages.Page], keys: [str]) {
+    positions.sort_by { (a: u64, b: u64) -> Ordering => compare(list[a], list[b], keys[a], keys[b]) }
 }
 
-priv fn compare(a: pages.Page, b: pages.Page) -> Ordering {
+priv fn compare(a: pages.Page, b: pages.Page, a_key: str, b_key: str) -> Ordering {
     let by_weight: Ordering = match (a.weight, b.weight) {
         (.Some(x), .Some(y)) => x.cmp(y), (.Some(_), .None) => .Less, (.None, .Some(_)) => .Greater, (.None, .None) => .Equal,
     }
@@ -585,7 +591,7 @@ priv fn compare(a: pages.Page, b: pages.Page) -> Ordering {
         (.Some(x), .Some(y)) => y.seconds.cmp(x.seconds), (.Some(_), .None) => .Less, (.None, .Some(_)) => .Greater, (.None, .None) => .Equal,
     }
     if !(by_date is .Equal) { return by_date }
-    let by_title = order_key(a.title).cmp(order_key(b.title))
+    let by_title = a_key.cmp(b_key)
     if !(by_title is .Equal) { return by_title }
     a.address.cmp(b.address)
 }

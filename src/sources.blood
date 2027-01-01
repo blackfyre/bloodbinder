@@ -11,7 +11,7 @@ pub const MAX_DEPTH: u64 = 64
 priv const MAX_FOLDERS: u64 = 50_000
 
 /// The values in the params of all pages. Two bytes of an answer can be a value, which needs many times as much room, so the limit for the answers is none for the memory.
-priv const MAX_VALUES: u64 = 5_000_000
+priv const MAX_VALUES: u64 = 1_000_000
 
 priv const MESSAGES: [str; 5] = ["page", "warning", "path", "error", "done"]
 
@@ -57,7 +57,7 @@ priv fn push_value(mut out: std.bytes.Bytes, v: pages.Value, name: str) fails { 
         .Whole(n) => out.push_str("$n"),
         .Decimal(n) => { if !n.is_finite() { fail NotJson { name: name.clone() } }; out.push_str(std.json.encode(n)) },
         .Text(text) => std.json.push_str(mut out, text),
-        .Moment(date) => std.json.push_str(mut out, written(date)),
+        .Moment(date) => std.json.push_str(mut out, date.written()),
         .List(items) => {
             out.push_str("[")
             for i in 0..items.len() {
@@ -68,20 +68,6 @@ priv fn push_value(mut out: std.bytes.Bytes, v: pages.Value, name: str) fails { 
         },
         .Map(entries) => push_entries(mut out, entries)?,
     }
-}
-
-/// A date as front matter takes it, in the same form as a template writes it.
-priv fn written(d: pages.Date) -> str {
-    let day = "${digits(d.year, 4)}-${digits(d.month, 2)}-${digits(d.day, 2)}"
-    if !d.has_time { return day }
-    let away = if d.offset < 0 { -d.offset } else { d.offset }
-    "${day}T${digits(d.hour, 2)}:${digits(d.minute, 2)}:${digits(d.second, 2)}${if away == 0 { "Z" } else { "${if d.offset < 0 { "-" } else { "+" }}${digits(away / 60, 2)}:${digits(away % 60, 2)}" }}"
-}
-
-priv fn digits(n: i64, width: u64) -> str {
-    let out = "$n"
-    while out.len() < width { out = "0$out" }
-    out
 }
 
 /// What a program gave: its pages in the order of their paths, and its warnings as messages. The order of its answers does not matter.
@@ -138,12 +124,17 @@ priv fn Conversation.taken(mut c: Conversation, line: programs.Line, secrets: pr
     } }
     let root = doc.root()
     if !(root.kind() is .Object) { fail c.wrong("$place is no JSON object: ${beginning(text, secrets)}; $EXPECTED") }
-    let fields = fields_of(root) catch { Odd { text: why } => fail c.refused(place, root, why, secrets) }
+    // Before anything is said about the line: a part of a value in a message would not be known as one.
+    let hidden = secret_in(root, secrets)
+    let fields = fields_of(root) catch { Odd { text: why } => {
+        if hidden is .Some(name) { fail c.holds(place, root, name, secrets) }
+        fail c.refused(place, root, why, secrets)
+    } }
     let names = [f.0.clone() for f in fields]
-    if secret_in(root, secrets) is .Some(name) {
+    if hidden is .Some(name) {
         // The text of an error is more use without the value than not at all.
         if !(names.len() == 1 && names[0] == "error") || secret_in_keys(root, secrets) is .Some(_) {
-            fail failure(c.name, .Secret, "${with_page(place, root, secrets)} has the value of the variable $name; expected answers without it, because pages and messages can be read by others")
+            fail c.holds(place, root, name, secrets)
         }
     }
     for name in names {
@@ -194,6 +185,10 @@ priv fn Conversation.take_page(mut c: Conversation, number: u64, root: std.json.
     c.pages.push(move page)
 }
 
+priv fn Conversation.holds(c: Conversation, place: str, root: std.json.DocNode, name: str, secrets: programs.Secrets) -> extension.Failure {
+    failure(c.name, .Secret, "${with_page(place, root, secrets)} has the value of the variable $name; expected answers without it, because pages and messages can be read by others")
+}
+
 priv fn Conversation.wrong(c: Conversation, text: str) -> extension.Failure { failure(c.name, .Answer, text) }
 
 priv fn Conversation.refused(c: Conversation, place: str, root: std.json.DocNode, why: str, secrets: programs.Secrets) -> extension.Failure { c.wrong("${with_page(place, root, secrets)}: $why") }
@@ -215,8 +210,9 @@ priv fn with_page(place: str, root: std.json.DocNode, secrets: programs.Secrets)
 
 /// The beginning of a line that is no message, in quotation marks.
 priv fn beginning(text: str, secrets: programs.Secrets) -> str {
-    if secrets.found_in(text) is .None && secrets.found_in(without_escapes(text)) is .Some(name) { return "it is not shown, because it has the value of the variable $name" }
-    std.text.fmt_quoted(extension.shortened(secrets.replaced(text)))
+    let known = secrets.replaced(text)
+    if secrets.found_in(without_escapes(known)) is .Some(name) { return "it is not shown, because it has the value of the variable $name" }
+    std.text.fmt_quoted(extension.shortened(known))
 }
 
 /// What a text would be in JSON, also when the line around it is none. What is no escape stays.
@@ -352,6 +348,29 @@ pub fn of_page(name: str, m: bloodbinder.Message) -> bloodbinder.Message {
     bloodbinder.Message { level: m.level, file: "", line: 0, text: "extension $name: ${if m.level is .Error { "${extension.Category.Answer.name()}: " } else { "" }}$place: ${cut(m.text)}" }
 }
 
+/// So many messages about the pages of one extension are kept, of errors and of warnings each, and so many about the text of one page. A page of a few bytes can give many.
+priv const MAX_TOLD: u64 = 1000
+pub const MAX_OF_PAGE: u64 = 10
+
+/// How many messages there were about the pages of each extension.
+pub struct Told { priv counts: Map<str, u64> }
+
+pub fn Told.new() -> Told { Told { counts: Map.new<str, u64>() } }
+
+/// Adds a message about a page of the extension `name` in the words of `of_page`, or one line in place of all that are too many.
+pub fn Told.add(mut t: Told, mut messages: Vec<bloodbinder.Message>, name: str, m: bloodbinder.Message) {
+    t.add_worded(mut messages, name, of_page(name, m))
+}
+
+/// The same for a message that has these words already.
+pub fn Told.add_worded(mut t: Told, mut messages: Vec<bloodbinder.Message>, name: str, m: bloodbinder.Message) {
+    let what = if m.level is .Error { "errors" } else { "warnings" }
+    let n = t.counts.lookup("$name $what") ?? 0
+    t.counts.insert("$name $what", n + 1)
+    if n < MAX_TOLD { messages.push(m.clone()) }
+    if n == MAX_TOLD { messages.push(bloodbinder.Message { level: m.level, file: "", line: 0, text: "extension $name: ${if m.level is .Error { "${extension.Category.Answer.name()}: " } else { "" }}its pages have more than $MAX_TOLD $what; the others are not shown" }) }
+}
+
 priv const KEPT_END: u64 = 200
 
 priv fn cut(text: str) -> str {
@@ -365,11 +384,18 @@ priv fn cut(text: str) -> str {
 }
 
 /// The files that appeared, changed or went away in the source folder since it was read, one failure for each. Before the site is written there may be none. Nothing tells who changed a
-/// file, so `name` is the extension that ran last, and the text says what to do in both cases. `secrets` are those of that program.
-pub fn left_files(b: content.Base, name: str, secrets: programs.Secrets) -> Vec<extension.Failure> needs { std.sys.Fs } {
-    [extension.Failure { file: extension.shortened(secrets.replaced(c.path)), ..failure(name, .Files, match c.what {
+/// file, so `name` is the extension that ran last, and the text says what to do in both cases. `ran` are all programs that ran so far, because each can have put a secret into a name.
+pub fn left_files(b: content.Base, name: str, ran: [programs.Ready]) -> Vec<extension.Failure> needs { std.sys.Fs } {
+    [extension.Failure { file: extension.shortened(without_secrets(c.path, ran)), ..failure(name, .Files, match c.what {
         .New => "this file is new since the build began, and it would be published; expected that a program writes nothing into the source folder. Remove it, or build again if you made it yourself",
         .Other => "this file has changed since the build began, and it would be published; expected that a program writes nothing into the source folder. Look at it, and build again if you changed it yourself",
         .Gone => "this file is gone since the build began; expected that a program changes nothing in the source folder. Bring it back, or build again if you removed it yourself",
     }) } for c in content.changes(b)]
+}
+
+/// The values of two programs can overlap, and then a part of one would stay. So a path with values of several is not shown.
+priv fn without_secrets(path: str, ran: [programs.Ready]) -> str {
+    let (out, names): (str, Vec<str>) = (path.clone(), [])
+    for r in ran { if r.secrets().found_in(path) is .Some(name) { names.push(name); out = r.secrets().replaced(path) } }
+    if names.len() > 1 { "[${std.text.join(names, ", ")}]" } else { out }
 }

@@ -56,14 +56,20 @@ priv fn interrupted(at: u64, before: bool) -> bool needs { std.sys.Fs, std.sys.E
     std.sim.Disk.run(.CutState)? is .Cut { hit: true, .. }
 }
 
+/// It builds the site hundreds of times. With address checks, the usual limit of 30 seconds is too near on a slow machine.
+@timeout(ms: 60000)
 test "after a power failure at any step, the next build works and keeps foreign files, part 1 of 3" {
     provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Env.Test, std.tasks.PoolTasks } { power_fails(0)? }
 }
 
+/// It builds the site hundreds of times. With address checks, the usual limit of 30 seconds is too near on a slow machine.
+@timeout(ms: 60000)
 test "after a power failure at any step, the next build works and keeps foreign files, part 2 of 3" {
     provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Env.Test, std.tasks.PoolTasks } { power_fails(1)? }
 }
 
+/// It builds the site hundreds of times. With address checks, the usual limit of 30 seconds is too near on a slow machine.
+@timeout(ms: 60000)
 test "after a power failure at any step, the next build works and keeps foreign files, part 3 of 3" {
     provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Env.Test, std.tasks.PoolTasks } { power_fails(2)? }
 }

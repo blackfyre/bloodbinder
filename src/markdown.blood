@@ -43,18 +43,30 @@ pub fn render_site(site: pages.Site, move library: highlight.Library) -> Texts {
     let contents: Vec<pages.Content> = []
     let messages: Vec<bloodbinder.Message> = []
     let broken = Set.new<str>()
+    let told = sources.Told.new()
     for i in 0..drafts.len() {
-        let before = messages.len()
-        for m in drafts[i].messages { messages.push(m.clone()) }
+        let page = site.pages[i]
+        let is_given = !page.extension.is_empty()
+        // Those about this page: of its text, of its links and of its code.
+        let own = drafts[i].messages.clone()
+        let links: Vec<bloodbinder.Message> = []
         let content = drafts[i].content.clone()
         fill_links(mut content) { kind, k =>
             let link = drafts[i].links[k]
-            if kind == 'S' { sizes_of(index, folder_of(site.pages[i].file), link, mut broken, mut messages) } else { .Address { url: url_of(site, index, left_out, drafts, i, link, mut messages) } }
+            // All of these are errors, and the first are enough to stop the build.
+            if is_given && links.len() > sources.MAX_OF_PAGE { links.truncate(sources.MAX_OF_PAGE) }
+            if kind == 'S' { sizes_of(index, folder_of(page.file), link, mut broken, mut messages) } else { .Address { url: url_of(site, index, left_out, drafts, i, link, mut links) } }
         }
-        colour(mut content, site.pages[i].file, mut library, mut messages)
+        let code: Vec<bloodbinder.Message> = []
+        colour(mut content, page.file, mut library, mut code)
         contents.push(move content)
-        if site.pages[i].extension.is_empty() { continue }
-        for k in before..messages.len() { if messages[k].file == site.pages[i].file { messages[k] = sources.of_page(site.pages[i].extension, messages[k]) } }
+        for list in [links, code] {
+            for k in 0..list.len() {
+                if is_given && k > sources.MAX_OF_PAGE { break }
+                own.push(if is_given && k == sources.MAX_OF_PAGE { bloodbinder.Message { line: 0, text: MORE, ..list[k].clone() } } else { list[k].clone() })
+            }
+        }
+        for m in own { if is_given { told.add(mut messages, page.extension, m) } else { messages.push(m.clone()) } }
     }
     bloodbinder.sort_messages(mut messages)
     Texts { contents, messages }

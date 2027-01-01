@@ -448,8 +448,33 @@ priv fn check_slug(slug: str, path: str) fails { Refused } {
     }
 }
 
+/// Each quote or list in another one needs much more room than its sign.
+priv const MAX_SIGNS: u64 = 1000
+
+/// Looks for a line that begins with too many signs of quotes and lists.
+priv fn check_signs(body: str) fails { Refused } {
+    let b: [u8] = body
+    let (at, line): (u64, u64) = (0, 1)
+    while at < b.len() {
+        let (end, next) = line_at(b, at)
+        let signs: u64 = 0
+        while at < end {
+            let c = b[at]
+            let is_number = std.text.is_ascii_digit(c)
+            while is_number && at + 1 < end && std.text.is_ascii_digit(b[at]) { at += 1 }
+            let is_alone = at + 1 == end || b[at + 1] == ' ' || b[at + 1] == '\t'
+            if c == '>' || (is_alone && (c == '-' || c == '+' || c == '*' || (is_number && (b[at] == '.' || b[at] == ')')))) { signs += 1 } else if c != ' ' && c != '\t' { break }
+            at += 1
+        }
+        if signs > MAX_SIGNS { fail too_much("line $line of `body` begins with more than $MAX_SIGNS signs of quotes and lists; expected at most so many") }
+        at = next
+        line += 1
+    }
+}
+
 /// Front matter in the text would be published, and a draft with it. A program has fields for what it says.
 priv fn check_body(mut g: Given) fails { Refused } {
+    check_signs(g.front.body)?
     let fault: Option<u64> = .None
     if misplaced(g.front.body) is .Some(f) { fault = .Some(f.line) } else if front_below(g.front.body, []) is .Some(_) {
         if front_below(g.front.body, markdown.literal_lines(g.front.body)) is .Some(below) {

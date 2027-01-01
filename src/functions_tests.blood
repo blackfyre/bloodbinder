@@ -1,0 +1,385 @@
+/// The scenarios of the specification `template-functions` that need no template, and scripts that try to reach something or to run without end.
+namespace functions
+
+/// Small limits, so that a script which only ends at a limit ends soon. They are reached in the same way as the real ones.
+priv const SMALL: lua.Limits = lua.Limits { max_steps: 100_000, max_depth: 200, max_tables: 262_144, max_mem_bytes: 8_388_608 }
+priv const REAL: lua.Limits = lua.Limits { max_steps: MAX_STEPS, max_depth: MAX_DEPTH, max_tables: MAX_TABLES, max_mem_bytes: MAX_MEMORY }
+
+/// The extension `name` with the file `s.lua`. `functions` is on line 4 of its description.
+priv fn script(name: str, text: str, names: [str]) -> Script {
+    let work: extension.Work = .Functions { file: "s.lua", functions: [n.clone() for n in names] }
+    let description = extension.Description { work, lines: [extension.KeyLine { key: "functions", line: 4 }] }
+    Script { extension: extension.Extension { name: name.clone(), description, table: extension.Table { } }, text: std.bytes.of_str(text) }
+}
+
+/// The messages of a loading, one in each line.
+priv fn complaints(scripts: [Script]) -> str {
+    std.text.join([f.message().line_of_text() for f in load_within(scripts, ["upper", "default"], SMALL).failures], "\n")
+}
+
+priv fn written(v: pages.Value) -> str {
+    match v {
+        .Nothing => "null",
+        .Flag { on } => "$on",
+        .Whole { n } => "$n",
+        .Decimal { n } => "$n",
+        .Text { text } => std.json.encode(text),
+        .Moment { date } => date.written(),
+        .List { items } => "[${std.text.join([written(i) for i in items], ",")}]",
+        .Map { entries } => "{${std.text.join(["${std.json.encode(e.name)}:${written(e.value)}" for e in entries], ",")}}",
+    }
+}
+
+/// What a call gives: the result, or the message.
+priv fn called(f: Functions, mut state: State, name: str, args: [pages.Value]) -> str {
+    try { written(f.call(mut state, name, args)?) } catch {
+        Refused { text } => "refused: $text",
+        extension.Failure { extension: owner, category, text, file, line, output } => extension.Failure { extension: owner, category, text, file, line, output }.message().line_of_text(),
+    }
+}
+
+/// The result of `f`, which the script defines, or the message.
+priv fn answer_within(text: str, args: [pages.Value], limits: lua.Limits) -> str {
+    let loading = load_within([script("e", text, ["f"])], [], limits)
+    let .Some(f) = loading.functions else { return "not loaded: ${loading.failures[0].message().line_of_text()}" }
+    let state = f.state()
+    called(f, mut state, "f", args)
+}
+priv fn answer(text: str, args: [pages.Value]) -> str { answer_within(text, args, SMALL) }
+/// The same for a function without arguments of which only the inside is given.
+priv fn inside(text: str) -> str { answer("function f()\n$text\nend", []) }
+
+priv fn text(s: str) -> pages.Value { .Text { text: s.clone() } }
+
+/// Each text and what it must be: the whole, or with `*` at its end the start.
+priv fn expect(name: str, got: str, expected: str) needs { std.test.Asserts } {
+    let fits = if expected.ends_with("*") { got.starts_with(expected[..expected.len() - 1]) } else { got == expected }
+    if !fits { std.test.fail_msg("$name\n  gave     $got\n  expected $expected") }
+}
+
+test "the smallest function" {
+    let r = load([script("reading", "function reading_minutes(text)\n  local _, n = text:gsub('%S+', '')\n  return math.ceil(n / 2)\nend", ["reading_minutes"])], ["upper"])
+    let .Some(f) = r.functions else { assert false; return }
+    assert r.failures.is_empty() && f.has("reading_minutes") && !f.has("upper") && std.text.join(f.names(), " ") == "reading_minutes"
+    let state = f.state()
+    assert called(f, mut state, "reading_minutes", [text("one two three")]) == "2"
+}
+
+test "a name that is there twice names both" {
+    let one = "function shout(s) return s end"
+    expect("two extensions", complaints([script("a", one, ["shout"]), script("b", one, ["shout"])]),
+        "extensions/b/extension.toml:4: error: extension b: settings: the function `shout` cannot be used, because the extension `a` has a function of this name; expected another name")
+    expect("a filter", complaints([script("a", "function upper() end", ["upper"])]),
+        "extensions/a/extension.toml:4: error: extension a: settings: the function `upper` cannot be used, because Bloodbinder has a filter of this name; expected another name")
+}
+
+test "a name that the file does not define as a function is an error, also when Lua has it" {
+    let missing = "extensions/a/extension.toml:4: error: extension a: settings: the file `s.lua` does not define the function `NAME`; expected `function NAME(value)` in it"
+    for (source, name) in [("", "shout"), ("shout = 1", "shout"), ("shout = {}", "shout"), ("shout = {} shout[1] = shout", "shout"), ("shout = setmetatable({}, { __call = function() return 1 end })", "shout"),
+        ("local function shout() end", "shout"), ("setmetatable(_G, { __index = function() return print end })", "shout"), ("", "select"), ("select = select", "select"), ("", "string"), ("function other() end", "print")] {
+        expect(source, complaints([script("a", source, [name.clone()])]), missing.replace("NAME", name))
+    }
+    for (source, name) in [("function select() return 1 end", "select"), ("local old = select; function select(...) return old('#', ...) end", "select"), ("rawset(_G, 'shout', function() end)", "shout")] {
+        expect(source, complaints([script("a", source, [name.clone()])]), "")
+    }
+}
+
+test "a script that cannot be read names its line, and one that fails while it is loaded names none" {
+    let at = "extensions/a/s.lua"
+    for (source, expected) in [
+        ("x = 1\n\nfunction f( return end", "$at:3: error: extension a: start: the script cannot be read: *"),
+        ("x = 'a", "$at:1: error: extension a: start: the script cannot be read: *"),
+        ("goto = = 1", "$at:1: error: extension a: start: *"),
+        ("\n\nerror('no text')", "$at: error: extension a: failed: the script failed: no text"),
+        ("local x = nil; x.y = 1", "$at: error: extension a: failed: the script failed: *"),
+        ("while true do end", "$at: error: extension a: limit: the script was ended: *"),
+        ("\u{1b}Lua", "$at:1: error: extension a: start: *"),
+    ] { expect(extension.shortened(source), complaints([script("a", source, ["f"])]), expected) }
+    // Brackets are refused before they can fill the stack of the program, here with the limits of a build.
+    for (open, close) in [("(", ")"), ("{", "}"), ("[", "]"), ("do ", "end "), ("- ", ""), ("not ", ""), ("function f() ", "end "), ("f(", ")"), ("x ^ ", ""), ("'' .. ", ""), ("if x then ", "end ")] {
+        for before in ["x = ", ""] {
+            for source in ["$before${open.repeat(100_000)}", "$before${open.repeat(100_000)}1${close.repeat(100_000)}"] {
+                let failures = load([script("a", source, ["f"])], []).failures
+                let said = if failures.is_empty() { "" } else { failures[0].message().line_of_text() }
+                if failures.len() != 1 || failures[0].file != at || !(failures[0].category is .Start || failures[0].category is .Limit) { std.test.fail_msg("100,000 times `$open` after `$before`: $said") }
+            }
+        }
+    }
+    expect("brackets", load([script("a", "x = ${"(".repeat(100_000)}1", ["f"])], []).failures[0].message().line_of_text(), "$at:1: error: extension a: start: the script cannot be read: chunk has too many syntax levels; expected Lua 5.1")
+    // A mark that an editor wrote is no part of the script.
+    assert complaints([script("a", "\u{FEFF}function f() end", ["f"])]) == ""
+    // Everything that is wrong is said at once.
+    let all = complaints([script("a", "x = = 1", ["f"]), script("b", "", ["g", "h"])])
+    assert all.split("\n").len() == 3
+}
+
+test "an error in a function has its message and no invented line" {
+    expect("text", answer("\n\nfunction f(s) error('no text') end", [text("x")]), "error: extension e: failed: the function `f` failed: no text")
+    expect("no value", inside("local x; return x.y"), "error: extension e: failed: the function `f` failed: *")
+    expect("a table", inside("error({})"), "error: extension e: failed: the function `f` failed: *")
+    expect("nothing", inside("error()"), "error: extension e: failed: the function `f` failed: *")
+    expect("signs of a terminal", inside("error('a\\27[31m\\nb')"), "error: extension e: failed: the function `f` failed: *")
+    assert !inside("error('a\\27[31m\\nb')").contains("\u{1b}") && !inside("error('a\\nb')").contains("\n")
+    assert inside("error(string.rep('x', 100000))").len() < 1000
+}
+
+test "values that go in" {
+    let echo = "function f(v) return v end"
+    for v in [text(""), text("árvíz \u{1F4D6}"), .Flag { on: false }, .Whole { n: 0 - 5 }, .Whole { n: 9_007_199_254_740_992 }, .Decimal { n: 2.5 }, .List { items: [] },
+        .List { items: [text("a"), .List { items: [text("b")] }] }, .Map { entries: [pages.Entry { name: "a", value: .Whole { n: 1 } }, pages.Entry { name: "1", value: .Flag { on: true } }] }] {
+        let expected = if v is .Map { .. } { "{\"1\":true,\"a\":1}" } else { written(v) }
+        expect(written(v), answer(echo, [v.clone()]), expected)
+    }
+    let day = pages.Date { year: 2026, month: 12, day: 31, has_time: false, hour: 0, minute: 0, second: 0, offset: 0, seconds: 0 }
+    expect("a day", answer("function f(v) return type(v) .. v end", [.Moment { date: day }]), "\"string2026-12-31\"")
+    let moment = pages.Date { year: 2026, month: 12, day: 31, has_time: true, hour: 18, minute: 30, second: 0, offset: 60, seconds: 0 }
+    expect("a date in a list", answer("function f(v) return v[1] end", [.List { items: [.Moment { date: moment }] }]), "\"2026-12-31T18:30:00+01:00\"")
+    expect("order", answer("function f(v, a, b) return a .. v .. b .. select('#', v, a, b) end", [text("v"), text("a"), text("b")]), "\"avb3\"")
+    for empty in [pages.Value.Nothing, .List { items: [.Nothing] }, .Map { entries: [pages.Entry { name: "a", value: .Nothing }] }] {
+        expect("empty", answer(echo, [empty.clone()]), "refused: a function cannot get an empty value; expected a value, or `default` before the function")
+    }
+    for n in [9_007_199_254_740_993i64, 0 - 9_007_199_254_740_993, 9_223_372_036_854_775_807] {
+        expect("$n", answer(echo, [.Whole { n }]), "refused: a function cannot get the number $n, because Lua would change it; *")
+    }
+    // What a function may return, the next one gets, as in `x | f | g`.
+    for n in [1_152_921_504_606_846_976i64, 0 - 4_611_686_018_427_387_904] { expect("$n", answer(echo, [.Whole { n }]), "$n") }
+    let deep: pages.Value = .List { items: [] }
+    for _ in 0..101 { deep = .List { items: [deep] } }
+    expect("deep", answer(echo, [deep]), "refused: a value for a function is nested more than 100 deep; expected less")
+}
+
+test "what a function changes in an argument stays in Lua" {
+    let list: pages.Value = .List { items: [text("a")] }
+    let args = [list]
+    expect("changed", answer("function f(v) v[1] = 'b' v[2] = 'c' return v end", args), "[\"b\",\"c\"]")
+    assert written(args[0]) == "[\"a\"]"
+}
+
+test "values that come out" {
+    for (source, expected) in [
+        ("return 'a', 'b'", "\"a\""), ("return '<b>x</b>'", "\"<b>x</b>\""), ("return 3", "3"), ("return 6 / 2", "3"), ("return -0", "0"), ("return 2.5", "2.5"), ("return true", "true"),
+        ("return {}", "[]"), ("return { 'a', 'b' }", "[\"a\",\"b\"]"), ("local t = {} t[3] = 3 t[1] = 1 t[2] = 2 return t", "[1,2,3]"),
+        ("return { b = { true }, a = 1 }", "{\"a\":1,\"b\":[true]}"), ("return { ['2'] = 'x', ['1'] = 'y' }", "{\"1\":\"y\",\"2\":\"x\"}"), ("local t = { a = 1 } t.a = nil return t", "[]"),
+        ("return setmetatable({ 1 }, { __index = function() error('x') end, __tostring = error })", "[1]"),
+    ] { expect(source, inside(source), expected) }
+    assert inside("return 2^53") == "9007199254740992" && inside("return 2^62") == "4611686018427387904"
+}
+
+test "a result that is no value" {
+    let bad = "error: extension e: answer: the function `f` returned "
+    for (source, expected) in [
+        ("", "nothing; expected text, a number, true or false, a list or a map"), ("return nil", "nothing; *"), ("return f", "a function; *"), ("return print", "a function; *"),
+        ("return { f }", "a function at `[1]`; *"), ("return { a = { 1, { print } } }", "a function at `[\"a\"][2][1]`; *"),
+        ("return { 1, a = 2 }", "a table with keys *"), ("return { a = 2, 1 }", "a table *"), ("return { 1, nil, 3 }", "a table with the key 3 and 2 values*"), ("return { [0] = 1 }", "a table with the key 0 *"),
+        ("return { [1.5] = 1 }", "a table with keys *"), ("return { [-1] = 1 }", "a table with the key -1 *"), ("return { [2^62] = 1 }", "a table with the key *"), ("return { [1/0] = 1 }", "a table with keys *"),
+        ("return { [true] = 1 }", "a table with keys *"), ("return { [{}] = 1 }", "a table with keys *"), ("return { [print] = 1 }", "a table with keys *"),
+        ("return '\\255'", "text that is not UTF-8; *"), ("return { ['\\255'] = 1 }", "a table with a key that is not UTF-8; *"), ("return ('é'):sub(1, 1)", "text that is not UTF-8; *"), ("return '\\237\\160\\128'", "text that is not UTF-8; *"),
+        ("return 1/0", "an infinite number; *"), ("return -1/0", "an infinite number; *"), ("return 0/0", "a number that is none (`nan`); *"), ("return { x = 0/0 }", "a number that is none (`nan`) at `[\"x\"]`; *"),
+        ("local t = {} t[1] = t return t", "a table that holds itself; *"), ("return _G", "a table that holds itself; *"),
+    ] { expect(source, inside(source), "$bad$expected") }
+    // `_G` holds itself, and a result is as deep as a value of a template.
+    let nested = "local t = {} for i = 1, N do t = { t } end return t"
+    assert inside(nested.replace("N", "100")).starts_with("[[[")
+    expect("deep", inside(nested.replace("N", "101")), "error: extension e: limit: the function `f` returned a table that is nested more than 100 deep*")
+    expect("very deep", inside(nested.replace("N", "5000")), "error: extension e: limit: *")
+}
+
+test "a place with very long names stays short, and takes no memory for each level" {
+    let got = answer_within("function f() local k = string.rep(string.rep('\\1', 600), 1000) local t = { [k] = print } for i = 1, 99 do t = { [k] = t } end return t end", [], REAL)
+    assert got.starts_with("error: extension e: answer: the function `f` returned a function at `[") && got.len() < 10_000
+    // The names are taken whole where nothing is wrong.
+    assert answer_within("function f() return { [string.rep('\\1', 100000)] = 1 } end", [], REAL).len() > 100_000
+}
+
+test "many names for a large table, and for functions of Lua, take one look each" {
+    let names = ["n$i" for i in 0..2000]
+    let source = "local t = {} for i = 1, 900 do t[i] = {} for j = 1, 100 do t[i][j] = j end end for i = 0, 1999 do _G['n' .. i] = t end"
+    let begin = load([script("a", source, names)], [])
+    assert begin.failures.len() == 2000 && begin.failures[1999].text.contains("does not define the function `n1999`")
+    let own = ["assert", "error", "next", "pairs", "select", "type", "unpack"]
+    let failures = load([script("a", "function next() end function type() end", own)], []).failures
+    expect("own names", std.text.join([f.text.split("`")[3].clone() for f in failures], " "), "assert error pairs select unpack")
+}
+
+priv fn of_json(v: std.json.Value) -> pages.Value {
+    match v {
+        .Null => .Nothing,
+        .Bool { value } => .Flag { on: value },
+        .Number { .. } => { let n = std.json.encode(v); if n.contains(".") { .Decimal { n: std.num.parse_f64(n) ?? 0.0 } } else { .Whole { n: n.parse_i64() ?? 0 } } },
+        .Str { value } => text(value),
+        .List { items } => .List { items: [of_json(items[i]) for i in 0..items.len()] },
+        .Object { keys, values } => .Map { entries: [pages.Entry { name: keys[i].clone(), value: of_json(values[i]) } for i in 0..keys.len()] },
+    }
+}
+/// A value in JSON as Lua writes it.
+priv fn in_lua(v: std.json.Value) -> str {
+    match v {
+        .Null => "nil",
+        .List { items } => "{${std.text.join([in_lua(items[i]) for i in 0..items.len()], ",")}}",
+        .Object { keys, values } => "{${std.text.join(["[${std.json.encode(keys[i])}]=${in_lua(values[i])}" for i in 0..keys.len()], ",")}}",
+        _ => std.json.encode(v),
+    }
+}
+
+test "every example for functions in schemas/ is taken, or refused with the category in its name" {
+    let examples: Vec<(str, str, str)> = []
+    provide { std.sys.Host } {
+        for folder in ["arguments/valid", "arguments/invalid", "result/valid", "result/invalid"] {
+            for e in std.sys.Fs.list("schemas/functions-1/$folder")? { examples.push((folder.clone(), e.name.clone(), std.sys.Fs.read_text("schemas/functions-1/$folder/${e.name}")?)) }
+        }
+    }
+    assert examples.len() >= 9
+    for (folder, name, example) in examples {
+        let v = std.json.Value.parse(example)?
+        let compact = std.json.encode(v)
+        if folder.starts_with("arguments") {
+            let .List { items } = of_json(v) else { assert false; return }
+            let got = answer("function f(...) return { ... } end", items)
+            expect("$folder/$name", got, if folder == "arguments/valid" { compact } else { "refused: *" })
+        } else { expect("$folder/$name", inside("return ${in_lua(v)}"), if folder == "result/valid" { compact } else { "error: extension e: ${name.split(".")[1]}: *" }) }
+    }
+}
+
+/// All names that a script can reach, through tables and what stands behind values.
+priv const WALK: str = "function f()
+  local seen, out = {}, {}
+  local function walk(name, v)
+    out[#out + 1] = name .. ' ' .. type(v)
+    if type(v) == 'table' and not seen[v] then
+      seen[v] = true
+      for k, inner in pairs(v) do if v ~= _G or k ~= 'f' then walk(name .. '.' .. tostring(k), inner) end end
+    end
+    if getmetatable(v) ~= nil and name ~= '_G._VERSION' then walk(name .. ':meta', getmetatable(v)) end
+  end
+  walk('_G', _G) walk('text', '') walk('number', 1) walk('flag', true) walk('function', print) walk('nil', nil)
+  table.sort(out)
+  return table.concat(out, '\\n')
+end"
+
+priv const FUNCTION_NAMES: str = "assert collectgarbage error getmetatable ipairs next pairs pcall print rawequal rawget rawset select setmetatable tonumber tostring type unpack xpcall bit.arshift bit.band bit.bnot bit.bor bit.bswap bit.bxor bit.lshift bit.rol bit.ror bit.rshift bit.tobit bit.tohex math.abs math.acos math.asin math.atan math.atan2 math.ceil math.cos math.deg math.exp math.floor math.fmod math.frexp math.ldexp math.log math.log10 math.max math.min math.modf math.pow math.rad math.random math.randomseed math.sin math.sqrt math.tan string.byte string.char string.find string.format string.gmatch string.gsub string.len string.lower string.match string.rep string.reverse string.sub string.upper table.concat table.getn table.insert table.maxn table.remove table.sort"
+
+test "a script has exactly the names on this list" {
+    let expected: Vec<str> = ["_G table", "_G._G table", "_G._VERSION string", "_G.bit table", "_G.math table", "_G.math.huge number", "_G.math.pi number", "_G.string table", "_G.table table",
+        "text string", "text:meta table", "text:meta.__index table", "number number", "flag boolean", "function function", "nil nil"]
+    for name in FUNCTION_NAMES.split(" ") { expected.push("_G.$name function") }
+    expected.sort()
+    let .Some(f) = load_within([script("e", WALK, ["f"])], [], REAL).functions else { assert false; return }
+    let state = f.state()
+    let result: Option<pages.Value> = try f.call(mut state, "f", [])
+    let .Some(.Text { text: got }) = result else { assert false; return }
+    let names = [n.clone() for n in got.split("\n")]
+    names.sort()
+    expect("more than on the list", std.text.join([n.clone() for n in names if !expected.contains(n)], ", "), "")
+    expect("less than on the list", std.text.join([n.clone() for n in expected if !names.contains(n)], ", "), "")
+    assert names.len() == expected.len()
+}
+
+test "ways out are nil" {
+    for name in ["io", "os", "debug", "package", "require", "module", "load", "loadstring", "loadfile", "dofile", "getfenv", "setfenv", "coroutine", "newproxy", "gcinfo", "jit", "ffi", "arg", "utf8", "host", "string.dump"] {
+        expect(name, inside("return $name == nil"), "true")
+    }
+    // No file can be reached by what an error says, and code in the form of the package is no script.
+    expect("the text of an error", inside("local _, e = pcall(error, 'x') return e"), "\"x\"")
+}
+
+test "endless loops, also in pcall, end with limit" {
+    let limit = "error: extension e: limit: the function `f` was ended: "
+    let others: Vec<str> = []
+    for source in [
+        "while true do end", "while true do pcall(f) end", "while true do pcall(function() while true do end end) end", "repeat until false", "for i = 1, math.huge do end", "for i = 1, 2, 0 do end while true do end", "return f()",
+        "while true do xpcall(function() error('x') end, function() while true do end end) end",
+        "local t = setmetatable({}, { __index = function(t, k) return t[k + 1] end }) return t[1]", "while true do pcall(function() local t = {} setmetatable(t, { __index = t }) return t.x end) end",
+        "return 1 + f()", "pcall(f) return 1 + f()", "local function g() return pcall(g) end return g()", "local function g() return (select(2, pcall(g))) end while true do g() end",
+        "return (string.gsub('a', 'a', f))", "return table.sort({ 3, 2, 1 }, f)", "local t = {} for i = 1, 300 do t[i] = i end while true do pcall(table.sort, t, function() return true end) end",
+        "local t = {} for i = 1, 5000 do t[i] = i * 7919 % 5003 end while true do table.sort(t) end",
+        "return string.find(string.rep('a', 5000), string.rep('a-', 30) .. 'b')", "return string.find(string.rep('a', 20000), '.-.-.-.-b')", "return string.match(string.rep('(', 50000), '%b()%b()x')",
+        "for _ in string.gmatch(string.rep('a', 100000), '') do end while true do end", "while true do string.rep('', 1e15) end", "while true do string.rep('x', 1000000) end",
+        "local s = string.rep('x', 1000000) while true do s:upper() s:reverse() s:byte(1) end", "while true do table.concat({ 1, 2, 3 }, 'x', 1, 3) end",
+        "while true do tostring({}) end", "while true do print('x') end", "while true do string.format('%99.99f', 1e300) end", "local s = string.rep('1', 1000) while true do tonumber(s, 2) end",
+        "while true do collectgarbage() end", "while true do math.random() end", "local t = {} while true do next(t) end", "return tostring(setmetatable({}, { __tostring = f }))",
+        "local m = {} m.__eq = function(a, b) return a == b end return setmetatable({}, m) == setmetatable({}, m)", "local m = {} m.__concat = function(a, b) return a .. b end return setmetatable({}, m) .. 'x'",
+        "local m = {} m.__newindex = function(t, k, v) t[k] = v end setmetatable({}, m).x = 1", "return select('#', unpack({}, 1, 1e8))", "return #table.concat({}, 'x', 1, 1e9)",
+    ] {
+        let got = inside(source)
+        // A few are refused by the library before they take anything.
+        let refused = (source.contains("unpack(") || source.contains("table.concat({}")) && got.starts_with("error: extension e: failed: ")
+        if !refused && !got.starts_with(limit) { others.push("$source\n  gave $got") }
+    }
+    expect("ends without a limit", std.text.join(others, "\n"), "")
+    // Once with the limits of a build.
+    expect("real limits", answer_within("function f() while true do pcall(function() end) end end", [], REAL), "$limit*")
+}
+
+test "memory has an end" {
+    let limit = "error: extension e: limit: the function `f` was ended: *"
+    for source in ["local s = 'x' while true do s = s .. s end", "return string.rep('x', 1e9)", "return string.rep('xxxxxxxxxx', 1e300)", "pcall(string.rep, 'x', 1e9) return 1", "local s = ('x'):rep(1e6) return s:gsub('x', s)",
+        "local t = { ('x'):rep(1e6) } while true do t[#t + 1] = t[#t] .. 'y' end", "local t = {} for i = 1, 1e9 do t[i] = { i } end", "local t = {} for i = 1, 20 do t = { t, t } end return t",
+        "local s = ('x'):rep(1e6) local t = {} for i = 1, 100 do t[i] = s end return table.concat(t)"] {
+        expect(source, answer_within("function f() $source end", [], REAL), limit)
+    }
+    assert answer_within("function f() local t = {} for i = 1, 300000 do t[i] = {} end end", [], REAL).contains("262144 tables")
+    // What a call leaves behind is not counted with the next one.
+    let .Some(f) = load_within([script("e", "function f() return #string.rep('x', 4000000) end", ["f"])], [], REAL).functions else { assert false; return }
+    let state = f.state()
+    for _ in 0..20 { expect("many calls", called(f, mut state, "f", []), "4000000") }
+}
+
+test "no function of the library stops the program, whatever it gets" {
+    let values = "local values = { nil, false, 0, -1, 1, 2, 1.5, 1e15, -1e15, 2^31, 2^53, 2^63, -2^63, 2^64, 1e308, 5e-324, 1/0, -1/0, 0/0, '', 'a', '%', '[', '%b', '(', '%1', '-9', '0x', '1e999', '%d%s%q%c', '%999d', '\\0\\255', {}, { 1, 2 }, print }"
+    let source = "$values
+function f(name, i)
+  local f = _G
+  for part in name:gmatch('%a%w*') do f = f[part] end
+  for j = 1, 35 do
+    pcall(f, values[i], values[j])
+    pcall(f, values[i], values[j], values[i])
+    pcall(f, values[i], values[j], values[j], values[i])
+  end
+  return true
+end"
+    let .Some(f) = load_within([script("e", source, ["f"])], [], SMALL).functions else { assert false; return }
+    let calls: u64 = 0
+    let bad: Vec<str> = []
+    for name in FUNCTION_NAMES.split(" ") {
+        for i in 1i64..36 {
+            let state = f.state()
+            let got = called(f, mut state, "f", [text(name), .Whole { n: i }])
+            if got != "true" && !got.contains(": limit: ") && !got.contains(": failed: ") { bad.push("$name with $i: $got") }
+            calls += 1
+        }
+    }
+    expect("the library", std.text.join(bad, "\n"), "")
+    assert calls == 35 * FUNCTION_NAMES.split(" ").len()
+}
+
+test "a script that counts starts anew on each page" {
+    let .Some(f) = load_within([script("e", "n = 0 function f() n = n + 1 string.shared = (string.shared or 0) + 1 return n * 10 + string.shared end", ["f"])], [], SMALL).functions else { assert false; return }
+    let first = f.state()
+    let second = f.state()
+    assert called(f, mut first, "f", []) == "11" && called(f, mut first, "f", []) == "22" && called(f, mut second, "f", []) == "11"
+}
+
+test "extensions do not see each other" {
+    let a = script("a", "secret = 1 function string.upper() return 'a' end function one() return ('x'):upper() end", ["one"])
+    let b = script("b", "function two() return tostring(secret) .. ('x'):upper() .. tostring(one) end", ["two"])
+    let .Some(f) = load_within([a, b], [], SMALL).functions else { assert false; return }
+    let state = f.state()
+    assert called(f, mut state, "one", []) == "\"a\"" && called(f, mut state, "two", []) == "\"nilXnil\""
+    assert std.text.join(f.names(), " ") == "one two"
+}
+
+test "the same arguments give the same result" {
+    let source = "function f(v)
+  local out = {}
+  for i = 1, 5 do out[#out + 1] = math.random(1, 1000000) end
+  for k in pairs(v) do out[#out + 1] = k end
+  for k in pairs({ x = 1, y = 2, z = 3, [print] = 4, [{}] = 5 }) do out[#out + 1] = tostring(k) end
+  out[#out + 1] = string.format('%.14g %s', math.sin(1e10), math.exp(1.5))
+  return table.concat(out, ' ')
+end"
+    let v: pages.Value = .Map { entries: [pages.Entry { name: "q", value: .Whole { n: 1 } }, pages.Entry { name: "b", value: .Whole { n: 2 } }] }
+    let first = answer(source, [v.clone()])
+    assert !first.contains("error") && first == answer(source, [v.clone()])
+    // Written down, so that a new version of the package cannot change it unseen.
+    expect("fixed", first, "\"607536 355701 545680 542445 94748 q b x y z function: builtin#print table: 0x9 -0.48750602508751 4.4816890703381\"")
+}

@@ -929,3 +929,14 @@ test "a site whose sources gave nothing has no content" {
         assert site_of([("index.md", ""), ("bloodbinder.toml", "")], Options { runs_extensions: true })?.base is .None
     }
 }
+
+/// A title can be long, and a source can give many. Made ready again in each comparison, 5,000 of them took a minute.
+test "sorting compares the keys that were made once, and not the titles" {
+    let page = pages.Page {
+        kind: .Page, file: "a.md", has_file: true, address: "/a/", url: "/a/", title: "A", title_in_body: false, description: "", date: .None, updated: .None, weight: .None,
+        template: "", template_line: 0, params: [], body: "", body_line: 1, files: [], parent: .None, pages: [], sections: [],
+    }
+    let positions: Vec<u64> = [0, 1]
+    sort_positions(mut positions, [page.clone(), pages.Page { title: "B", ..page.clone() }], ["b", "a"])
+    assert positions[0] == 1 && positions[1] == 0
+}
