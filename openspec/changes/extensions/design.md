@@ -1,0 +1,471 @@
+# Design
+
+## Context
+
+`proposal.md` has the reasons. Phase 1 released version 0.1.0 with templates, grammars and a theme that a site can change without a rebuild. The design of phase 1 had a section on
+extensions for the whole project and left its details to this change. [What this change corrects](#corrections-to-the-earlier-design) is listed below.
+
+Facts that shape the design. The trials ran on 1 January 2027 outside this repository, with Blood 0.0.28, on one machine with Fedora Linux 44 and Linux 7.3.11:
+
+- **Blood's package `lua`** is Lua 5.1 without `io`, `os`, `debug`, `package`, `require`, `load`, `loadstring`, `loadfile`, `dofile` and coroutines. It declares no capability and no foreign code. It has
+  limits for steps, depth, tables and memory, and a script cannot catch them. Work inside its library counts as steps too: with 1,000,000 steps allowed, `string.rep` for a text of 4 MB was refused. Endless loops, also inside `pcall`,
+  ended after 0.05 s to 0.1 s at 10,000,000 steps; endless recursion and a text of 1 GB within 0.1 ms. A pattern that is too complex and a sorting function that contradicts itself ended as ordinary errors. After the limit of memory each later call in the same
+  state failed, until its memory was collected.
+- **A separate program** in Python gave 1,000 pages of 3 KB in 43 to 49 ms, its start included; the first page was there after 23 to 28 ms. Silent and endless programs were ended by limits of time and size, and 5 MB of error output
+  blocked nothing. A child of the program ended with the group. A child that had made a session of its own went on running.
+- **Blood can start a program** in a group of its own with a given environment, read with a time limit, and end the group. Its compiler refuses code that can lose sight of a running child.
+- **A program loads more than its folder.** In a trial, a script in `extensions/b/` loaded a module from `node_modules/` of the site, two folders above. After it was copied to a folder outside the site it did
+  not. Python left a folder `__pycache__` beside a script with a module, so the folder changes when it is used.
+- **Limiting a program with the system** depends on the version of Linux, see [decision 5](#5-a-program-is-not-fenced-in-and-we-say-so).
+
+Words: an *extension* is a folder with code that a site's settings name; its *kind* says what it is for; an *interface* is what one kind receives and returns; a *source* is an extension that gives pages;
+the *person* is whoever starts the build, and need not be the author of the site.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- The smallest useful extension fits on one screen, and its author needs no library of ours.
+- Nothing by somebody else runs with the rights of the account before the person has agreed to exactly that.
+- Few kinds, each with an interface that says no more than it has to, so that it can stay stable.
+- A site without extensions is built as fast as before.
+
+**Non-Goals:**
+
+- A fence around a program, or any claim that a program which the person agreed to is safe.
+- Installing extensions, a list of them, or updates from the network.
+- Compatibility with extensions of other generators.
+
+## The author's side
+
+These two were written first; the interfaces follow from them.
+
+### The smallest function
+
+```text
+bloodbinder.toml
+extensions/reading/extension.toml
+extensions/reading/reading.lua
+templates/page.html
+```
+
+```toml
+# extensions/reading/extension.toml
+interface = 1
+kind = "functions"
+file = "reading.lua"
+functions = ["reading_minutes"]
+```
+
+```lua
+-- extensions/reading/reading.lua
+function reading_minutes(text)
+  local words = select(2, string.gsub(text, "%S+", ""))
+  return math.max(1, math.ceil(words / 200))
+end
+```
+
+```toml
+# bloodbinder.toml
+[extensions.reading]
+```
+
+```jinja
+{# templates/page.html #}
+<p>{{ page.content | reading_minutes }} min</p>
+```
+
+### The smallest content source
+
+```toml
+# extensions/books/extension.toml
+interface = 1
+kind = "content-source"
+run = ["python3", "books.py"]
+```
+
+```python
+# extensions/books/books.py
+import json
+
+for book in json.load(open("books.json")):
+    print(json.dumps({"page": {"path": book["id"] + ".md", "title": book["title"], "body": book["text"]}}))
+print(json.dumps({"done": True}))
+```
+
+```json
+[{"id": "dune", "title": "Dune", "text": "A *desert* and its people."}]
+```
+
+```toml
+# bloodbinder.toml
+[extensions.books]
+run = true
+```
+
+```sh
+bloodbinder allow books   # once, and again after each change to the extension
+bloodbinder build
+```
+
+The page is at `/books/dune/`. `books.json` lies beside the program. A program that needs a file of the site or a setting reads the request:
+
+```python
+import json, os, sys
+request = json.loads(sys.stdin.readline())
+site = os.path.realpath(request["site_folder"])
+path = os.path.realpath(os.path.join(site, request["settings"]["file"]))
+if not path.startswith(site + os.sep):
+    sys.exit("the file is not in the site")
+```
+
+The last two lines matter: an update of the site can put a link to a private file where the data was. The agreement does not cover files of the site.
+
+### The smallest template of an element
+
+```jinja
+{# templates/markdown/image.html #}
+<figure><img src="{{ element.url }}" alt="{{ element.text }}"{{ element.html_attributes }}><figcaption>{{ element.title }}</figcaption></figure>
+```
+
+### What authors know from elsewhere
+
+| Program | Function | Pages from data | Agreement before code runs |
+|---|---|---|---|
+| Hugo | Compiled in. A partial template can return a value | A [content adapter](https://gohugo.io/content-management/content-adapters/), a template that "dynamically creates pages when building a site". Only `path` is needed | It runs outside programs only from a [list](https://gohugo.io/configuration/security/), which the site's own configuration can replace |
+| Eleventy | [`addFilter`](https://www.11ty.dev/docs/filters/) in the configuration, which is JavaScript | A [data file in JavaScript](https://www.11ty.dev/docs/data-js/), which "allows you to execute arbitrary code to fetch data at build time" | The two pages name none |
+| Zola | The page on [templates](https://www.getzola.org/documentation/templates/overview/) names built-in functions and filters, and none of a site's own | `load_data` in a template reads data; the page names no way to make pages of them | Not needed for what the page names |
+| mdBook | – | A [preprocessor](https://rust-lang.github.io/mdBook/for_developers/preprocessors.html) gets the whole book as JSON and returns it | A [table in `book.toml`](https://rust-lang.github.io/mdBook/format/configuration/preprocessors.html) names the command. The two pages do not speak of trust |
+
+- **Taken:** the function as a filter (Eleventy), `path` as the only field that is needed (Hugo), JSON over input and output (mdBook).
+- **Not taken:** the whole site as one message (mdBook). A program that has to return everything can also damage everything, and the message changes with each new field of a page.
+- **Different from all:** the agreement. The model is [direnv](https://github.com/direnv/direnv/blob/master/internal/cmd/rc.go), whose permission is a hash of the path and the content of a file, kept outside the
+  folder. [Visual Studio Code](https://code.visualstudio.com/docs/editor/workspace-trust) trusts a folder whatever it holds later. [pnpm](https://pnpm.io/cli/approve-builds) writes the decision into the project itself,
+  where it protects from packages but not from whoever made the project.
+
+## Structure
+
+```mermaid
+flowchart LR
+  person([Person]) -->|allow| agreement[agreement]:::new
+  agreement <--> records[(Records outside the site)]:::new
+  subgraph site [Source folder, not trusted before the agreement]
+    toml[(bloodbinder.toml)]
+    folder[(extensions/NAME)]
+  end
+  toml --> content[content]
+  folder --> content
+  content --> agreement
+  agreement -->|copy that was agreed to| programs[programs]:::new
+  programs <-->|JSON lines| outside[[Program]]:::ext
+  programs --> sources[sources]:::new
+  sources -->|pages| content
+  content --> markdown[markdown]
+  markdown --> template[template]
+  functions[functions]:::new --> template
+  folder -->|Lua file| functions
+  template --> output[output]
+  classDef new fill:#ffe8a3,stroke:#9a6700,color:#1a1a1a,stroke-width:3px
+  classDef ext fill:#ddf4ff,stroke:#0969da,color:#0a2540
+```
+
+- `content` reads `bloodbinder.toml` and each `extension.toml`, and puts the pages of sources into the tree with those of the folder.
+- `agreement` compares the copy of an extension's folder with the record, and alone reads and writes records.
+- `programs` alone starts, reads and ends processes. It gets a folder only from `agreement`, so no other way leads to a start.
+- `sources` knows the messages of content sources and turns answers into pages.
+- `functions` alone uses the package `lua`. `template` calls it for a filter that is not built in.
+- `markdown` and `template` work as before. A missing arrow means that a part does not use the other: `template` starts nothing, and `functions` sees no site.
+
+The list in `tools/check-imports.pl` gets `lua` for `functions`, and the use of the service `Process` for `programs`.
+
+## Decisions
+
+### 1. Two kinds of extension and one kind of template, and nothing more yet
+
+| Point | In this change | Why, or what it waits for |
+|---|---|---|
+| Template functions in Lua | **yes** | Part of the result of phase 2 |
+| Content source as a program | **yes** | Part of the result |
+| Template per element: image, link, heading, quote | **yes** | Part of the result. Once one element can go through a template, each further one costs its data and a test |
+| Template for tables | later | Its data are rows, cells and their alignment. No site has asked |
+| Elements and code blocks in Lua | no need | A template gives `element.url` or `code.source` to a function. One way less to learn and to keep stable |
+| Shortcodes | later, as a change of its own before phase 3 | They are new syntax in page text and no foreign code, so none of the questions of this change is about them |
+| Functions by a program | later | A call costs more: 1,000 small ones took 53 ms with the start of Python, and 0.6 ms in Lua. A site with such a need can prepare the values in a source |
+| Content source in Lua | later | Without files and network a script has only what its settings hold |
+| Checks | later | A program that reads the output folder after the build does this today without an interface. What is missing is the line of the page |
+| Build steps | later | They change output files, which needs rules for own and foreign files. Phase 4 has the first real use |
+| Highlighting by a program | later | Grammar files cover it. No request |
+| Files from a source, such as pictures | later | Needs a way to hand over files that is not a path. Until then a picture is linked at its web address |
+
+**Diagrams** need no point of their own. Blood's package `mermaid` turns text into SVG and would be a built-in filter; until then a function can do it. In both cases `code.html` decides, because it already gets
+language and source as data and writes what it wants. "Text is never lost" stays a rule of the built-in template.
+
+### 2. Who agrees, and where that is kept
+
+The settings come with the site, so `run = true` was written by whoever made the site. For a site that a person downloaded, that is somebody else. The agreement has to come from outside the folder.
+
+| Way | What it costs | What it does not do |
+|---|---|---|
+| A. An option for each build, `--allow-run NAME` | Typing it each time. People put it into a script and forget it | Notices no change of the program |
+| **B. A record outside the site, `bloodbinder allow NAME`** | One command for each extension, again after each change and for each copy of the site. A folder in the home folder | An automatic job has no such folder: it needs A |
+| C. A question during the build | Nothing to learn. But a build in a script stops, and a person who wants the site answers yes without reading | Works only at a terminal |
+| D. Trust in places, such as everything below `~/sites` | One line for all sites | A downloaded site lands there too, and a change of the program is not noticed |
+| E. No question, but a fence around the program | Nothing for the person | Holds only on some systems, see decision 5 |
+
+**Recommended: B, with A for automatic jobs.** *Open: the maintainer decides.* The specifications describe this choice.
+
+The record has the real path of the source folder, the real path of the program, and SHA-256 of: each file of the extension's folder with its path and whether it can be executed; the table in `bloodbinder.toml`, with the settings
+and the granted variables; `base_url` and `language`. It keeps the table and the list of files as well, so that the next `allow` can show what is different. Reasons:
+
+- **The table counts**, because an honest program can be turned against the person by its settings: `file = "../../.ssh/id_ed25519"` makes a program that publishes a file publish that one.
+- **`base_url` and `language` count**, because the program receives them. One that calls `base_url + "/api"` with a token would send it wherever an update of the site says.
+- **The path counts**, because the same honest program in a hostile site reads other data.
+- **The content counts**, so that an update from the network asks again and names the changed files. This is also how an author knows that an extension is the one they looked at.
+- **Files of the site that a program reads do not count.** They are content and change with every page. A program that runs what it reads there can be misused, and `allow` says so.
+- **What the program loads from elsewhere does not count:** the interpreter, or what `npx` downloads. `allow` says this too, so that nobody takes the agreement for more than it is.
+
+**Way A for an automatic job has a form with a fingerprint,** `--allow-run books=4f1c…`, which `allow` prints. It covers everything above except the two places, which differ on another machine. The form without one runs whatever is in the
+repository at that moment: everybody who can change the repository can then run code in the job and read its secrets. That is right while an author works on an extension at their own computer, and wrong for a job with secrets. The fingerprint helps only when
+those who can change the extension cannot change the description of the job as well.
+
+Records are in `$XDG_STATE_HOME/bloodbinder/allowed/`, or `~/.local/state/...`, in a folder that only the account can read. A folder that others can write to, or that lies in the project folder, is not used. The *project folder* is the nearest
+folder from the source folder upwards that holds `.git`, because a site is often only the part `docs/` of what was downloaded. A `.git` in the home folder itself does not count: some people keep their own settings that way, and everything would be inside.
+
+**What is checked is what runs.** The folder is copied to a new private folder outside the site, in `$XDG_CACHE_HOME/bloodbinder/` or `~/.cache/...`, the copy is compared with the record, and the program starts in
+the copy. Nobody can change a file between the comparison and the start, a program finds no module of the site by searching upwards, and what it writes beside itself does not end the agreement. Copying and hashing
+1,000 files of 50 KB took 0.09 s with `cp` and `sha256sum`; three files of 3 KB could not be measured. A program with a large `node_modules` has to be put into one file first.
+
+**What this does not cover:**
+
+- a person who agrees without looking;
+- a `Makefile` or a job description that came with the site and says `--allow-run`, because starting those already ran a stranger's program;
+- other programs of the same account, which can write the records;
+- another site at the same path with the same extension and settings, such as in a container where every site is at `/site`. Records do not belong in such a container;
+- a download without `.git` of which the site is a part: what lies beside the site then counts as outside;
+- a link to a private file below a name with a dot, such as `.data/books.json`. Visible links that lead out of the site stop a build before any program starts. Hidden ones are not looked at, because folders such as `.venv` are full of them.
+
+### 3. A function is a filter
+
+`{{ page.title | shout }}` is what templates already have, also with arguments: `| shout("!")`. The parser stays as it is, and there is one way to write it. People who know Twig may expect `shout(page.title)` as well; the
+message for that form shows the right one. *Open: the maintainer may prefer calls.*
+
+- **Values, not HTML.** A result is escaped as any text. Only the template can say `raw`, and whoever writes the template is trusted. No extension can hand over finished HTML by itself.
+- **No pages.** `page` and `site` are references to everything. Passing one would copy the site for each call and make its whole shape part of the interface.
+- **A fresh state for each page.** A new state, the trial script of 2 KB run in it and one call took 0.03 ms. Without it, a result could depend on which page was written before.
+- **Limits:** 10,000,000 steps, a depth of 200 and 64 MiB for each call, which are the package's own values. Whether fewer would do for the text of a long page was not measured. The state is cleaned between calls, because the package only counts memory up:
+  without that, a call with a new text of 7 KB met the limit after 3,166 calls.
+- **Limit that we state:** each call counts as 1,000 of the 10,000,000 steps of a page, because the package does not tell how many a call used. Functions written to waste time can therefore keep one page busy for many minutes before it fails.
+- **No line for an error in Lua.** The package gives none for errors while a script runs. The message names the function and the line of the template.
+
+### 4. The conversation with a program
+
+One request line, then answer lines, then the end. There is no back and forth, so the smallest program needs no loop and cannot wait for us while we wait for it.
+
+```mermaid
+sequenceDiagram
+  participant B as Bloodbinder
+  participant P as Program
+  B->>P: start in the private copy
+  B->>P: {"interface": 1, "name": "books", "settings": {}, ...} and end of input
+  loop for each page
+    P->>B: {"page": {"path": "dune.md", ...}}
+  end
+  P->>B: {"done": true}
+  P->>B: end with code 0
+  B->>P: end the group, whatever is left of it
+```
+
+| Field of the request | Meaning |
+|---|---|
+| `interface` | 1 |
+| `bloodbinder` | the version of the program, for messages |
+| `name`, `settings` | the extension's name and its table `settings` |
+| `site_folder` | the absolute path of the source folder |
+| `language`, `base_url`, `drafts` | as in the settings and options of the build |
+| `time` | the value of `--clock`, or the time at which the build began. A program that uses it in place of its own clock can be repeated |
+
+| Answer | Meaning |
+|---|---|
+| `page` | one page, with the names of front matter and `body` |
+| `warning` | a text, with `path` when it is about a page. It counts with `--strict` |
+| `error` | a text; the build stops |
+| `done` | `true`: that was all. Without it, a program that ended early would give a site with missing pages |
+
+**Versions meet before anything starts.** `extension.toml` says which version the program was written for. We compare it with those that we serve and start nothing when it is none of them. The version is in the request
+as well, for a program that serves several. Fields that a program does not know are to be ignored by it. Fields that we do not know are an error with the nearest name, because a misspelt field would otherwise
+be lost in silence; a program that uses a newer optional field therefore needs a newer Bloodbinder, and the message says that this may be the reason.
+
+**Failure** has one of ten categories: `settings`, `version`, `not-allowed`, `start`, `failed` (the extension says so), `ended` (too early or with a code), `timeout`, `limit`, `answer` (not what the interface says),
+`secret`. A message looks like this:
+
+```text
+error: extension books: timeout: no line for 60 seconds, after 112 pages; expected a line at least every 60 seconds
+error: extension books: answer: line 3, page dune.md: unknown field `titel`; the nearest known field is `title`
+```
+
+**The schemas** are in `schemas/content-source-1/` (`request.json`, `answer.json`), `schemas/functions-1/` and `schemas/extension.json`, each with examples of valid and invalid conversations. The tests run every example
+through the program, and `tools/check-schemas.pl` runs the same examples through the schemas, so that both say the same. The tool reads the schemas of the last release from its tag in Git and compares:
+
+| Change | Request | Answer |
+|---|---|---|
+| Field added | allowed | allowed when it is optional |
+| Field removed or renamed | needs a new version | needs a new version |
+| Type or limits | needs a new version | allowed when everything that was valid stays valid |
+| Optional field becomes needed | allowed | needs a new version |
+
+For the first release with an interface there is nothing to compare, and the tool says so.
+
+### 5. A program is not fenced in, and we say so
+
+Linux lets an account limit its own programs without special rights. A trial started a program under the rules of Landlock and tried what it could still do:
+
+| Tried by the program | Without rules | Rules of Landlock 6 (Linux 6.12) | Rules of Landlock 11 (Linux 7.3) |
+|---|---|---|---|
+| Read a file in the home folder | possible | refused | refused |
+| Write in the home folder | possible | refused | refused |
+| Open a TCP connection | possible | refused | refused |
+| Send UDP | possible | possible | refused |
+| Read the environment of another process | possible | refused | refused |
+| Connect to the account's service manager | possible | **possible** | refused |
+
+The middle column used the newer system with the older rules. The last row decides: there, the program asked the service manager to start `head` for it, and read a file in the home folder that it could not read itself. Rules for such
+sockets came with [Landlock 9](https://man7.org/linux/man-pages/man7/landlock.7.html) in Linux 7.1. Many systems in use are older, and macOS has nothing of the kind. A namespace of its own closed this way too in the trial, but needs a tool
+such as `bwrap` or more code, and some systems forbid it to normal accounts. Rules also refuse what authors need: a Node.js that a version manager had put into the home folder did not start.
+
+| Way | Consequence |
+|---|---|
+| **a. No fence in this change** | One clear statement: a program can do what the account can do. The agreement is the only protection |
+| b. A fence where the system has all rules | Works on new systems only. The same extension behaves differently on two machines, and authors must list what they need, such as folders and the network |
+| c. A fence always, and no program without it | Programs would not work on most systems of today |
+
+**Recommended: a.** *Open: the maintainer decides.* Way b can follow without breaking the messages: it adds keys to `extension.toml`. A person who wants a fence today can build in a container.
+
+What a program gets is small in any case: `PATH` without relative folders and folders of the project, the granted variables, one message, and a session of its own without the terminal. This keeps secrets from honest programs and from their error messages. It does not stop a
+program from reading the same secrets elsewhere. **Limit:** a file that was already open in whatever started Bloodbinder, beyond input, output and error output, stays open in the program. The trial saw this with Blood 0.0.28, and its way to start a program has no option against it.
+
+### 6. Pages of a source have fewer rights than files
+
+They pass through the same code as files, so links, addresses, drafts, dates and collisions need no second set of rules. What differs:
+
+- **They stay in one folder**, named after the extension or by `folder` in its table, which cannot be the site itself. There is no field `url`. A source cannot replace the home page.
+- **Raw HTML needs its own permission** in the extension's table. The site's `raw_html` is a statement about the author's own pages; a source often brings what others wrote.
+- **No finished HTML and no file paths.** An extension names nothing that we read, write or remove. The rules for links and for the output folder are therefore not touched.
+- **`page.file` is empty** in templates, because there is no file, for example for a link "edit this page".
+
+Pages are sorted before anything uses them, so the order of the answers does not matter.
+
+### 7. When a source gives other answers
+
+A source that reads something that changes is right to give other pages. A program that puts its own clock or a random order into a page is a mistake. The build cannot tell the two apart.
+
+| Way | Consequence |
+|---|---|
+| **a. Take each answer as it is; `test-extension` runs a program twice with the same request and names what differs** | Simple. A mistake shows when the author tests, not during a build |
+| b. Keep a hash of the last answers and report a difference in each build | A line in nearly every build with live data, which people stop reading |
+| c. Keep the answers in a file of the site and use them until the person asks for new ones | Repeatable and works without the network. But a second copy of all content, and a command more |
+
+**Recommended: a.** *Open: the maintainer decides.* The promise of repeatable output is limited in the specification to sources that give the same pages. Lua functions cannot differ: they have no clock, a fixed start for random numbers, and
+a fresh state for each page.
+
+### 8. Templates for elements
+
+The renderer keeps each image, link, heading and quote as data only when the site has a template for it. Otherwise it writes HTML as today, so a site without these templates has the same bytes and does the same work. Elements can be inside
+each other, so the parts of a page become a tree, and the inner ones are written first.
+
+The names are in a folder, `markdown/image.html`, because a site of version 0.1.0 can already have a template of its own called `image.html` that it includes. A site that already has `templates/markdown/image.html` for something
+else would change. We accept this and name it in the notes of the release.
+
+### 9. Speed
+
+Measured on 1 January 2027 with the machine and the version of Blood named under Context, while other work ran on it, so the times are rather too high:
+
+| What | Time |
+|---|---|
+| A new, empty state of Lua | 0.015 ms |
+| Reading the trial script of 2 KB | 0.05 ms |
+| A new state, running the script that was read before, one small call | 0.03 ms |
+| A small call in a state that is there | 0.0006 ms, and 0.0075 ms with cleaning after it |
+| Counting the words of 7 KB, as `reading_minutes` does | 0.11 ms |
+| A source in Python with 1,000 pages of 3 KB, start included | 43 to 49 ms |
+
+With `lua` and a command that uses it, the program grew from 5,414,088 to 5,765,352 bytes. `build` for `docs/site` took 40.2 ms of the processor's time with it and 40.5 ms without (median of 22 builds each, in turns), and the output had the same bytes. The feature itself
+is not written, so what the finished program costs is not known yet.
+
+
+- Nothing is prepared for a site whose settings name no extension: no script language, no search for records, no process.
+- With functions, a page costs one fresh state, and each call its own work.
+- With a source, a build costs the start of the program and what the program does. One program runs after the other. Running them at the same time would change nothing in the interface and can follow.
+- The checks of the finished feature repeat `tools/measure.pl` with the program before and after, on `docs/site` and on 1,000 made pages. A difference of more than 5 % of the processor's time in both turns is a fault.
+
+## Threats
+
+Each question of `docs/threats.md`, "Extensions, phase 2". Test names are those that the tasks write. The table there gets one row for each when it is built, with the state that the test shows.
+
+| Question | Answer | Test |
+|---|---|---|
+| **Access:** how does an author learn what a program can do, and can the system limit it? | `allow` and the message before it say it in words. It is not limited (decision 5) | `src/agreement_tests.blood`: "what is shown before the agreement says that the program can do what the account can" |
+| **Somebody else's site** | No start without an agreement from outside the folder (decision 2) | Check `extensions` with the finished program: a site whose program would leave a file; none is there after `build`, `explain`, `build --strict` and with records in the site |
+| **The sandbox of Lua** | The names that exist are compared with a fixed list, so that a new Blood release cannot add one unseen. `functions` needs no service for files, network, environment or processes, which the compiler checks. **Limit:** an error in Blood's `lua` or compiler is not covered | `src/functions_tests.blood`: "a script has exactly the names on this list", "ways out are nil"; the check `imports` |
+| **No end** | Limits for each call, line, wait and the whole conversation. The group is ended and waited for. **Limit:** a process that leaves the group stays | `src/functions_tests.blood`: "endless loops, also in pcall, end with limit", "memory has an end"; `src/programs_tests.blood`: "a program that is silent, endless or has a child is gone afterwards" |
+| **Answers** | Data only; escaped by the template or read as Markdown without raw HTML. Too large, incomplete, unknown or after the end is an error | `src/sources_tests.blood`: "every bad conversation of schemas/ is refused with its category", "a script in a page of a source is left out"; `src/template/functions_tests.blood`: "a result is escaped" |
+| **Files** | An extension names no file. Paths of pages are names in one folder | `src/sources_tests.blood`: "a path or slug cannot leave the folder" |
+| **Names** | Twice is an error, among extensions and with ours. **Limit:** a filter that a later version adds can meet a function of a site, and the build then stops with both names | `src/functions_tests.blood`: "a name that is there twice names both"; `src/content_tests.blood`: "two sources of one address" |
+| **Messages** | One line, codes for unsafe characters, always behind the name of the extension, cut | `src/programs_tests.blood`: "a text with line breaks and escape characters stays one line of its extension" |
+| **Secrets** | Only granted variables, only its own settings. A granted value in an answer stops the build, and in a message it is replaced. The search looks at decoded texts, and replaces before it cuts. **Limit:** this finds the value as it is, not in another form, and no value under 8 characters | `src/sources_tests.blood`: "a token in a page stops the build and is not shown"; `src/programs_tests.blood`: "the environment holds PATH and what was granted" |
+| **Origin** | The agreement is bound to the content, and the next `allow` names what changed. **Limit:** nothing says who wrote an extension | `src/agreement_tests.blood`: "each change of a byte, name, mode, setting or place ends the agreement" |
+| **Same result** | Functions cannot differ. For programs, `test-extension` compares two runs (decision 7) | Check `extensions`: a source with a clock fails `test-extension`; a script that counts gives 1 on each page |
+
+Questions that the trials and a reading of this design from the side of an attacker added:
+
+| What happens | Answer | Test |
+|---|---|---|
+| A program finds code of the site beside its own folder | It runs in a copy outside the site | `src/agreement_tests.blood`: "the copy has nothing above it that belongs to the site" |
+| The files change between the comparison and the start | The copy is compared and started | The same file: "the copy is what is compared" |
+| `PATH`, a link or an absolute path leads into the site or the project around it | Such folders are left out, also of the `PATH` that the program gets, and such a program is refused | `src/programs_tests.blood`: "a program of the site is not taken for a tool" |
+| An honest program gets hostile settings, or another `base_url` to send its token to | Both are part of the agreement | `src/agreement_tests.blood`: "a changed address of the site ends the agreement" |
+| A change to the repository brings its own code into an automatic job | The fingerprint. **Limit:** the form without one trusts everybody who can change the repository | Check `extensions`: a job with the fingerprint of before starts nothing |
+| An update hides a dangerous setting behind a harmless change | `allow` shows each value old and new, and the warning last | `src/allow_tests.blood`: "a changed value of the table is shown old and new", "the warning is the last thing before the question" |
+| The files change while the person reads | What was shown is what is recorded | `src/agreement_tests.blood`: "what was shown is what is recorded" |
+| A script in Lua lies outside its folder, or is a pipe | Refused before it is opened | `src/content_tests.blood`: "the file of an extension is an ordinary file in its folder" |
+| A program writes a cache or private data into the site | A warning names the file. The documentation names better places: beside the program for data, a folder outside the site for a cache | `src/sources_tests.blood`: "a file that a program left in the site is named" |
+| A program asks for a password at the terminal | It has a session of its own | `src/programs_tests.blood`: "a program cannot open the terminal" |
+| Text from elsewhere goes through a function and `raw` | The example escapes, and the documentation says why. **Limit:** `raw` on `params` or on the text of a block trusts the pages of sources too | The tests of `docs/site`: "a label with a script is text" |
+
+## Corrections to the earlier design
+
+The section "Extensibility" of the change `folder-to-site` stays as it was archived. This change differs from it:
+
+| Before | Now | Why |
+|---|---|---|
+| "The configuration says so in words (`run = true`)" as the statement of trust | The line is still needed and is no agreement | Whoever made the site wrote the line |
+| An extension lists the points it uses, its name and its form | One kind for each extension; the folder is the name; the form follows from the kind | One small interface for each kind, and each fact in one place |
+| Markdown elements and shortcodes in Lua or as programs | Elements are templates, which can call functions. Shortcodes come in a change of their own | One way fewer to keep stable |
+| Ten points, seven of them for phase 2 | Two kinds and the templates for elements | No real site has asked for the others |
+| A content source gets its "last state" and gives files | It gets neither and gives pages | A cache and files need rules of their own. A program that needs a cache can use a folder outside the site |
+| A separate program for calls, "started once per build", one answer for each message | One request, many answers | Fits a source, and the smallest program needs no loop. A later kind can have another form |
+| An empty environment | `PATH` and granted variables | A program that starts another one, such as `git`, needs `PATH` |
+| An error of a Lua function | As planned, but without the line in the script | The package does not give it |
+
+Kept as it was: Lua inside and programs outside, the folder and `extension.toml`, that the settings name and grant, limits, JSON-like values, a version, schemas with examples as tests, and the mark "experimental" until phase 4.
+Nothing that version 0.1.0 does changes: it refuses a table `extensions` as an unknown key and never read the folder.
+
+## Risks / Trade-offs
+
+- **[People agree without reading]** → `allow` shows the command, the files and one plain sentence, asks for `yes`, and never appears during a build. It cannot do more.
+- **[Asking again after each change is tiresome for the author of an extension]** → `--allow-run NAME` in their own terminal while they work. It is not meant for a job with secrets, see decision 2.
+- **[The interface is fixed too early]** → Experimental until phase 4, two kinds only, and a check that notices each breaking change.
+- **[Blood's `lua` calls itself early]** → It sits behind one module, and the tests hold its names, limits and results. `tools/try-blood.sh` runs them against each new release.
+- **[Copying the folder makes some programs fail]**, such as those that look for files of the site beside them → `site_folder` in the request; the documentation has an example.
+- **[The container image has no Python]** → A source in the image has to be a program that needs nothing else. The documentation says so.
+- **[The limits are guesses]** → They are far above the largest site that was measured (2,000 pages) and are in one place. A real site that meets one is a reason to move it.
+
+## Migration Plan
+
+Nothing has to be changed in a site of version 0.1.0. Going back means removing the tables `[extensions.…]`, because version 0.1.0 does not know them.
+
+## Open Questions
+
+For the maintainer, each with its recommendation above: how the person agrees (2), whether functions are filters only (3), whether a program is fenced in (5), what happens with other answers (7), and whether shortcodes, checks and build steps
+leave phase 2 (1).
+
+Not known: how any of this behaves on macOS, on a kernel other than the one named, and with an interpreter other than those in the trials.

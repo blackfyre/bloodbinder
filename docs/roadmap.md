@@ -9,7 +9,7 @@ gets its own OpenSpec change when it begins.
 | | |
 |---|---|
 | Done | Phase 1 with version 0.1.0: a program that makes a site from a folder of Markdown, a container image as a file, and the [documentation](https://blackfyre.github.io/bloodbinder/) on the web. [What works and what does not yet](site/status.md) has the details |
-| Next | Phase 2, [extensions](#2-extensions), which begins with an OpenSpec change of its own |
+| Next | Phase 2, [extensions](#2-extensions). Its OpenSpec change [`extensions`](../openspec/changes/extensions/proposal.md) is proposed, and nothing of it is built |
 | Not yet there | Two of the points that must be true [before the project is announced](#when-people-can-try-it) |
 | Automatic | The workflow `check` for every pull request and for main. The workflow `blood-newest` for a daily trial of Blood releases. Its first run, started by hand on 31 December 2026, passed with Blood 0.0.28 |
 
@@ -77,6 +77,7 @@ places. Phase 6 can move forward if people ask for a preview server first.
 - **Depends on:** phase 1, because the interface publishes its data model
 - **Main risk:** an interface that is fixed too early. It stays marked as experimental until phase 4 uses it for a real task
 - **Size:** medium
+- **Change:** [`extensions`](../openspec/changes/extensions/proposal.md), proposed. Its [design](../openspec/changes/extensions/design.md) names what the maintainer still has to decide
 
 Extensions were not in the first release for the same reason: the shape of pages and code blocks should have survived one real site first.
 Grammar files and templates already load without a rebuild in phase 1.
