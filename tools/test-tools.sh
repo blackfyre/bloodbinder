@@ -5,7 +5,7 @@
 # shellcheck disable=SC2059,SC2329 # the text to print holds the line breaks; functions are called by name
 set -eu
 # Each group with the number of its cases, written down so that a case that never ran is noticed.
-groups='sources:28 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 docs:10 trial:36 versions:5'
+groups='sources:80 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 docs:10 trial:36 versions:5'
 names=$(for group in $groups; do printf '%s ' "${group%:*}"; done)
 [ "${1:-}" != --list ] || { echo "$names"; exit 0; }
 # shellcheck disable=SC2086 # one word per group
@@ -65,6 +65,35 @@ case "$1" in api) [ -z "$ISSUES" ] || printf '%s\n' $ISSUES ;; *) echo "gh $1 $2
 END
 chmod +x "$work/bin/curl" "$work/bin/gh"
 faked() { env PATH="$work/bin:$PATH" XDG_CACHE_HOME="$work/cache" "$@"; }
+# schemas NAME CODE TEXT NOW [THEN]: tools/check-schemas.pl ends with CODE and its output has TEXT, in a copy of schemas/ in which NOW was done after the
+# release v9.0.0, and THEN before it. Both are Perl. `edit { ... } FILES` changes the JSON of each of these files in $_.
+cat > "$work/Edit.pm" <<'END'
+package Edit;
+use strict; use warnings; use JSON::PP; use Exporter 'import';
+our @EXPORT = qw(edit write_file);
+sub write_file { my ($path, $text) = @_; open my $out, '>', $path or die "$path: $!"; print $out $text; close $out or die }
+sub edit(&@) {
+  my ($change, @files) = @_;
+  for my $file (map { glob } @files) {
+    open my $in, '<', $file or die "$file: $!"; local $/;
+    local $_ = JSON::PP->new->utf8->decode(scalar <$in>);
+    $change->();
+    write_file($file, JSON::PP->new->utf8->canonical->encode($_));
+  }
+  die 'no file' unless @files;
+}
+1;
+END
+schemas() {
+  copy=$(mktemp -d "$work/schemas.XXXXXX"); cp -r "$root/schemas" "$copy"
+  prepared=0
+  # In a hook, Git names its repository in the environment, and the release would be made there.
+  # shellcheck disable=SC2046 # one word per name
+  (unset $(git rev-parse --local-env-vars); cd "$copy" && perl -I "$work" -MEdit -MFile::Copy -e "${5:-1}" && git init -q . && git add . &&
+    git -c user.name=test -c user.email=test@example.org -c commit.gpgsign=false commit -q -m test && git tag --no-sign v9.0.0 &&
+    perl -I "$work" -MEdit -MFile::Copy -MFile::Path=remove_tree -e "$4") > "$copy.log" 2>&1 || prepared=$?
+  if [ "$prepared" = 0 ]; then expect "schemas: $1" "$2" "$3" perl "$root/tools/check-schemas.pl" "$copy"; else bad "schemas: $1 (not prepared)" "$copy.log"; fi
+}
 pin=$(sed -n 's/^ARG BLOOD_VERSION=//p' "$root/container/Containerfile")
 
 runs sources && {
@@ -95,6 +124,81 @@ runs sources && {
   mistake workflow "got 'contents: write'" "sed -i 's/contents: read/contents: write/' .github/workflows/check.yml"
   mistake workflow "got 'pull_request_target:'" "sed -i 's/^  pull_request:/  pull_request_target:/' .github/workflows/check.yml"
   mistake workflow "another name than that of the job 'check'" "sed -i 's/^  files:/  check:/' .github/workflows/release.yml"
+  # The rows of the table in decision 4 of openspec/changes/extensions/design.md, first what a program gets, then what it gives.
+  request=schemas/content-source-1/request.json answer=schemas/content-source-1/answer.json same='5 schemas and 59 examples; 5 of them compared with v9.0.0'
+  # shellcheck disable=SC2016 # the changes are Perl
+  {
+    git init -q --bare "$work/elsewhere.git"
+    page='$_->{q($defs)}{page}' theme='edit { $_->{properties}{theme} = { type => "string" } } "'$request'"; edit { $_->{theme} = "dark" } "schemas/content-source-1/request/valid/*";'
+    schemas 'nothing changed' 0 "$same" '1' &
+    schemas 'a field added to the request' 0 "$same" "$theme" &
+    schemas 'a field removed from the request' 1 'request.json: `language` was removed, compared with v9.0.0' 'edit { delete $_->{properties}{language} } "'$request'"' &
+    schemas 'a field renamed in the request' 1 'request.json: `language` was removed' 'edit { $_->{properties}{lang} = delete $_->{properties}{language} } "'$request'"' &
+    schemas 'another type in the request' 1 'request.json: `drafts` changed its type' 'edit { $_->{properties}{drafts}{type} = ["boolean", "string"] } "'$request'"' &
+    schemas 'another limit in the request' 1 "request.json: \`name\` changed 'pattern'" 'edit { $_->{properties}{name}{pattern} = "^[a-z][a-z0-9-]{0,99}\$" } "'$request'"' &
+    schemas 'a limit in the request that is gone' 1 "request.json: \`site_folder\` changed 'pattern'" 'edit { delete $_->{properties}{site_folder}{pattern} } "'$request'"' &
+    schemas 'a field of the request that is always there now' 0 "$same" 'edit { push @{ $_->{required} }, "theme" } "'$request'"; edit { $_->{theme} = "dark" } "schemas/content-source-1/request/valid/*"' "$theme" &
+    schemas 'a field of the request that can be missing now' 1 'request.json: `time` was always there and no longer is' 'edit { pop @{ $_->{required} } } "'$request'"' &
+    schemas 'forms that exclude each other in the request' 1 'oneOf: this tool cannot compare it in what an extension gets' 'edit { $_->{properties}{look} = { oneOf => [{ type => "string" }, { type => "null" }] } } "'$request'"' &
+    schemas 'a new type for what a function gets' 1 'arguments.json: `[]` changed its type' 'edit { push @{ $_->{q($defs)}{value}{anyOf}[0]{type} }, "null" } "schemas/functions-1/arguments.json"' &
+    schemas 'a field added to the answer' 0 "$same" 'edit { '"$page"'{properties}{author} = { type => "string" } } "'$answer'"' &
+    schemas 'a field added to the answer that is needed' 1 'answer.json: `page.author` is needed now' 'edit { '"$page"'{properties}{author} = { type => "string" }; push @{ '"$page"'{required} }, "author" } "'$answer'"' &
+    schemas 'a field removed from the answer' 1 'answer.json: `page.weight` was removed' 'edit { delete '"$page"'{properties}{weight} } "'$answer'"' &
+    schemas 'a field removed from an answer that takes any field' 1 'answer.json: `page.weight` was removed' 'edit { delete '"$page"'{properties}{weight}; delete '"$page"'{additionalProperties} } "'$answer'"' &
+    schemas 'a field renamed in the answer' 1 'answer.json: `page.weight` was removed' 'edit { '"$page"'{properties}{order} = delete '"$page"'{properties}{weight} } "'$answer'"' &
+    schemas 'another type in the answer' 1 'answer.json: `page.weight` could be of the type integer and no longer can' 'edit { '"$page"'{properties}{weight}{type} = "string" } "'$answer'"' &
+    schemas 'a wider type in the answer' 0 "$same" 'edit { '"$page"'{properties}{weight}{type} = "number" } "'$answer'"' &
+    schemas 'a new limit in the answer' 1 'answer.json: `page.title` could be longer' 'edit { '"$page"'{properties}{title}{maxLength} = 200 } "'$answer'"' &
+    schemas 'another pattern in the answer' 1 'answer.json: `page.date` has another pattern' 'edit { '"$page"'{properties}{date}{pattern} = "^[0-9-]+\$" } "'$answer'"' &
+    schemas 'another pattern beside the old one' 0 "$same" 'edit { my $d = '"$page"'{properties}; $d->{date} = { type => "string", anyOf => [{ pattern => $d->{date}{pattern} }, { pattern => "^[0-9]{4}\$" }] } } "'$answer'"' &
+    schemas 'a field of the answer that is needed now' 1 'answer.json: `page.title` is needed now' 'edit { push @{ '"$page"'{required} }, "title" } "'$answer'"' &
+    schemas 'a message that is gone' 1 'answer.json: the message with `warning` fits no form any more' 'edit { splice @{ $_->{oneOf} }, 1, 1 } "'$answer'"' &
+    schemas 'a second form for an old message' 1 'answer.json: the message could fit more than one form now' 'edit { push @{ $_->{oneOf} }, { type => "object", required => ["error"], properties => { error => { type => "string" }, code => { type => "integer" } } } } "'$answer'"' &
+    schemas 'a type that a function can no longer return' 1 'result.json: the message of the type boolean fits no form any more' 'edit { pop @{ $_->{q($defs)}{value}{anyOf}[0]{type} } } "schemas/functions-1/result.json"' &
+    schemas 'a key of extension.toml that is needed now' 1 'extension.json: `env` is needed now' 'edit { push @{ $_->{oneOf}[1]{required} }, "env" } "schemas/extension.json"' &
+    wait
+
+    # A new version is a folder with a higher number, which its request and extension.json name too.
+    second='system("cp", "-r", "schemas/content-source-1", "schemas/content-source-2") and die; edit { $_->{interface} = 2 } "schemas/content-source-2/request/*/*"; unlink glob "schemas/extension/invalid/extension-for-a-newer*";
+      edit { $_->{properties}{interface}{const} = 2; delete $_->{properties}{drafts} } "schemas/content-source-2/request.json";
+      edit { my $new = JSON::PP->new->decode(JSON::PP->new->encode($_->{oneOf}[1])); $new->{properties}{interface}{const} = 2; push @{ $_->{oneOf} }, $new } "schemas/extension.json";'
+    schemas 'a field removed in a new version' 0 '5 of them compared with v9.0.0' "$second" &
+    schemas 'a field removed in the old version beside a new one' 1 'content-source-1/request.json: `drafts` was removed' "$second"'edit { delete $_->{properties}{drafts} } "'$request'"' &
+    schemas 'a new version in place of the old one' 0 'schemas/content-source-1 is gone since v9.0.0, and schemas/content-source-2 is there' "$second"'remove_tree("schemas/content-source-1"); edit { splice @{ $_->{oneOf} }, 1, 1 } "schemas/extension.json"; edit { $_->{interface} = 2 if $_->{kind} eq "content-source" } "schemas/extension/valid/*", "schemas/extension/refused/*"' &
+    schemas 'a new folder whose messages name the old version' 1 'content-source-2/request.json: `interface`: expected const 2' "$second"'edit { $_->{properties}{interface}{const} = 1 } "schemas/content-source-2/request.json"' &
+    schemas 'a version that is gone' 1 'schemas/functions-1: was removed since v9.0.0, and there is no higher version' 'remove_tree("schemas/functions-1")' &
+    schemas 'a version number that was given before' 1 'schemas/functions-1: expected a higher number than 2' 'system("cp", "-r", "schemas/functions-2", "schemas/functions-1") and die' \
+      'rename "schemas/functions-1", "schemas/functions-2" or die; edit { $_->{oneOf}[0]{properties}{interface}{const} = 2 } "schemas/extension.json"' &
+    schemas 'a schema that is gone' 1 'answer.json: was removed since v9.0.0' 'unlink "'$answer'"' &
+
+    # What cannot be read or understood is no success.
+    schemas 'a release without schemas' 0 'v9.0.0 has no schemas, so there is nothing to compare them with' 'rename "kept", "schemas" or die' 'rename "schemas", "kept" or die' &
+    schemas 'no tag of a release' 1 'found no tag vX.Y.Z of a release' 'system "git tag -d v9.0.0"' &
+    schemas 'a tag without its commit' 1 'cannot read the tag' 'chomp(my $o = `git rev-parse HEAD`); $o =~ s{^..}{.git/objects/$&/}; unlink $o or die' &
+    schemas 'a tag without its files' 1 'cannot read the files of v9.0.0' 'chomp(my $o = `git rev-parse HEAD^{tree}`); $o =~ s{^..}{.git/objects/$&/}; unlink $o or die' &
+    schemas 'a tag without one of the schemas' 1 'v9.0.0: cannot read schemas/extension.json' 'chomp(my $o = `git rev-parse HEAD:schemas/extension.json`); $o =~ s{^..}{.git/objects/$&/}; unlink $o or die' &
+    schemas 'a release whose schema is no JSON' 1 'v9.0.0: schemas/content-source-1/answer.json: expected' 'copy("kept", "'$answer'") or die' 'copy("'$answer'", "kept") or die; write_file("'$answer'", "{")' &
+    # What was released later, and what could show another release than the last one.
+    commit='system("git add -A . && git -c user.name=test -c user.email=test\@example.org -c commit.gpgsign=false commit -q -m later && git tag --no-sign v9.0.1") and die;'
+    cut='edit { delete $_->{properties}{language} } "'$request'";'
+    schemas 'a break in the commit of the newest tag' 1 '`language` was removed, compared with v9.0.0' "$cut$commit" &
+    schemas 'a break after the commit of the newest tag' 1 '`language` was removed, compared with v9.0.1' "write_file('later', '');$commit$cut" &
+    schemas 'a release that lost the schemas' 1 'v9.0.1 has no schemas, and v9.0.0 before it has some' 'rename "schemas", "kept" or die;'"$commit"'rename "kept", "schemas" or die' &
+    schemas 'tags that Git would show in columns' 1 '`language` was removed, compared with v10.0.0' "$cut"'system "git config column.ui always,row; git tag --no-sign v8.0.0; git tag --no-sign v10.0.0; git -c user.name=test -c user.email=test\@example.org -c commit.gpgsign=false commit -q --allow-empty -m later"' &
+    schemas 'a release that was replaced in this clone' 1 '`language` was removed, compared with v9.0.0' "$cut"'system(q(git replace $(git rev-parse HEAD:'$request') $(git hash-object -w '$request'))) and die' &
+    (export GIT_DIR="$work/elsewhere.git"; schemas 'the repository of a hook' 1 '`language` was removed, compared with v9.0.0' "$cut") &
+    schemas 'a word that the tool does not know' 1 "this tool does not know 'format' of JSON Schema" 'edit { '"$page"'{properties}{title}{format} = "date" } "'$answer'"' &
+    schemas 'a name that is there twice' 1 "the name 'type' is there twice" 'write_file("'$answer'", q({"type": "object", "type": "string"}))' &
+    schemas 'a file that nobody knows' 1 'schemas/theme.json: this tool does not know what it is' 'write_file("schemas/theme.json", "{}")' &
+    wait
+
+    # The examples say the same as the schemas.
+    schemas 'a good example that its schema does not allow' 1 'smallest-source.jsonl: expected that schemas/content-source-1/answer.json allows it: line 1' 'write_file("schemas/content-source-1/answer/valid/smallest-source.jsonl", qq({"page": {}}\n))' &
+    schemas 'a good example without a line' 1 'smallest-source.jsonl: expected at least one line' 'write_file("schemas/content-source-1/answer/valid/smallest-source.jsonl", "")' &
+    schemas 'a line break at the end of a date' 1 '`page.date` does not fit the pattern' 'write_file("schemas/content-source-1/answer/valid/smallest-source.jsonl", q({"page": {"path": "a.md", "date": "2026-12-31\n"}}))' &
+    schemas 'a bad example that its schema allows' 1 'unknown-field.answer.jsonl: expected that schemas/content-source-1/answer.json does not allow it' 'write_file("schemas/content-source-1/answer/invalid/unknown-field.answer.jsonl", qq({"done": true}\n))' &
+    wait
+  }
 } > "$work/sources.out" &
 runs build && {
   mistake check 'type_mismatch' "echo 'pub const WRONG: str = 1' >> src/main.blood"
