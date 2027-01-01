@@ -27,6 +27,8 @@ my @system = qw(
 my %system = (
     '*' => { map { $_ => 1 } @system },
     'src/main.blood' => { 'sys.Host' => 1 },
+    # What `Tty.raw_mode` gives back. It starts nothing and opens nothing.
+    $terminal => { 'sys.TtyMode' => 1 },
     $programs => { map { $_ => 1 } qw(sys.command sys.spawn_io sys.SpawnOptions sys.IoChild sys.IoDetachError sys.Exit sys.Signal sys.SignalWatcher perf.now_ns) },
     # Whose a folder is.
     $agreement => { map { $_ => 1 } qw(sys.stat_uid os.lstat os.Libc) },

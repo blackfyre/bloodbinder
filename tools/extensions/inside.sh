@@ -85,8 +85,24 @@ fi
 # --- The question. A record is made for this site, and what follows uses it.
 site mine "$good"
 terminal type 'yes\n' wait "$asks" quiet type 'no\n' -- bloodbinder allow books --source mine; starts_nothing 'an answer before the question does not count' 1 'Nothing was kept'
+# dropped NAME STEP...: these steps are no answer, and `no` after them is one. A computer under load can hold back a part of a text until long after the question, and then that part
+# is an answer, which `terminal.pl` tells with 98. Only then there is another turn, up to three. Without the protection each of them fails.
+dropped() {
+  what=$1; shift
+  for turn in 1 2 3; do
+    terminal "$@" quiet type 'no\n' -- bloodbinder allow books --source mine
+    if [ "$turn" = 3 ] || [ "$code" -ne 98 ]; then break; fi
+    bloodbinder allow books --remove --source mine > /dev/null
+  done
+  starts_nothing "$what" 1 'Nothing was kept'
+}
+# More than the 4095 bytes that Linux holds ready, so that dropping those once leaves an answer. Spaces before `yes` count as nothing, wherever the rest begins.
+dropped 'a long paste before the question does not count' type "$(perl -e 'print((" " x 96 . "yes\\n") x 120)')" wait "$asks"
+dropped 'a slow paste into the question does not count' wait "$asks" slowly '                    yes\n'
 terminal type 'yes\n' wait "$asks" quiet close -- bloodbinder allow books --source mine; starts_nothing 'the end of the input is no answer' 1 'Nothing was kept'
 terminal wait "$asks" quiet type '\cC' -- bloodbinder allow books --source mine; starts_nothing 'Ctrl+C at the question' 130 "$asks"
+terminal wait "$asks" type '\cC' -- sh -c 'bloodbinder allow books --source mine; echo "the script goes on"'
+if grep -qF 'the script goes on' log; then bad 'Ctrl+C right after the question: expected that it also ends the script that asked'; else starts_nothing 'Ctrl+C right after the question' 130 "$asks"; fi
 run build mine; starts_nothing 'none of these answers allows a build' 1 'extension books: not-allowed: '
 terminal wait "$asks" quiet type 'yes\n' -- bloodbinder allow books --source mine; starts_nothing 'an agreement starts nothing by itself' 0 'You have agreed.'
 fingerprint=$(grep -xE '[0-9a-f]{64}' log || echo none)

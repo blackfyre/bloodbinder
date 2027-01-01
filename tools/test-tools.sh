@@ -5,7 +5,7 @@
 # shellcheck disable=SC2059,SC2329 # the text to print holds the line breaks; functions are called by name
 set -eu
 # Each group with the number of its cases, written down so that a case that never ran is noticed.
-groups='sources:106 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 docs:13 extensions:8 trial:36 versions:6'
+groups='sources:106 build:6 highlight:11 text:6 built_in:16 release:19 spikes:2 look:8 docs:13 extensions:10 trial:36 versions:6'
 names=$(for group in $groups; do printf '%s ' "${group%:*}"; done)
 [ "${1:-}" != --list ] || { echo "$names"; exit 0; }
 # shellcheck disable=SC2086 # one word per group
@@ -446,7 +446,11 @@ runs docs && {
 runs extensions && {
   # Each mistake is in the program, and the part builds it.
   mistake extensions "FAIL  a stranger's site: build stranger: a program ran" "sed -i 's/permission_for(e.name, p.allowed))?/agreement.Permission.Once)?/' src/gather.blood"
-  mistake extensions 'FAIL  an answer before the question does not count' "sed -i '/let mode = std.sys.Tty.raw_mode(fd)?/d; /std.sys.Tty.restore(fd, mode)?/d' src/terminal.blood"
+  mistake extensions 'FAIL  an answer before the question does not count' "sed -i '/if !drops_earlier(fd, w)?/d' src/terminal.blood"
+  # Dropping once leaves the rest of a long paste.
+  mistake extensions 'FAIL  a long paste before the question does not count' "sed -i 's/if !drops_earlier(fd, w)? { return .None }/std.sys.Tty.restore(fd, std.sys.Tty.raw_mode(fd)?)?/' src/terminal.blood"
+  # Where only whole lines can be read, one that arrives slowly looks like no input.
+  mistake extensions 'FAIL  a slow paste into the question does not count' "sed -i 's/restore(fd, with_signal_keys(mode))/restore(fd, mode)/' src/terminal.blood"
   mistake extensions 'FAIL  the administrator is not asked' "sed -i 's/current_euid() is .Some(id) \&\& id == 0/current_euid() is .Some(id) \&\& id == 99999/' src/agreement.blood"
   # The rights alone do not show whose a folder is.
   mistake extensions 'FAIL  the administrator with the home folder of somebody else (755): a program ran' "sed -i 's/if id != me \&\& (is_last || id != 0)/if false/' src/agreement.blood"

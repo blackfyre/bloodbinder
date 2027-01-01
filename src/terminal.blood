@@ -40,16 +40,14 @@ pub fn terminal_width() -> u64 needs { std.sys.Stdio, std.sys.Fs, std.sys.Tty } 
     } catch { std.sys.IoError { .. } => 0 }
 }
 
-/// Shows `prompt` without a line break and gives the line that the person types after that, or nothing when the input ends. What was typed before is dropped: it was no answer to
+/// Shows `prompt` without a line break and gives the line that the person types after that, or nothing when the input ends. What came before is dropped: it was no answer to
 /// this question. Ctrl+C reaches the watch, so that whoever asks can clean up.
 pub fn ask(prompt: str, w: programs.Watch) -> Option<str> needs { std.sys.Stdio, std.sys.Fs, std.sys.Tty, std.sys.Signals, std.sys.Clock } fails { std.sys.IoError, programs.Interrupted } {
     // The terminal is opened once more, because only a file of our own can be read without waiting, and waiting would not see the watch.
     let fd = std.sys.Fs.open(std.sys.Fs.resolve("/dev/stdin")?, .ReadNonBlockNoFollow)?
     defer std.sys.Fs.close_quiet(move fd)
     std.sys.Stdio.write_out(std.bytes.of_str(one_line(prompt)))?
-    // Both steps drop what nobody has read yet.
-    let mode = std.sys.Tty.raw_mode(fd)?
-    std.sys.Tty.restore(fd, mode)?
+    if !drops_earlier(fd, w)? { return .None }
     let typed = std.bytes.Bytes.new()
     loop {
         w.check()?
@@ -67,3 +65,51 @@ pub fn ask(prompt: str, w: programs.Watch) -> Option<str> needs { std.sys.Stdio,
 
 /// A terminal gives no longer line.
 priv const MAX_ANSWER: u64 = 4096
+
+/// Drops what reached the terminal before the question, and gives false when the input ends or does not stop. Dropping once is not enough: Linux holds at most 4095 bytes ready and
+/// hands over the rest of a long paste afterwards. In raw mode each byte can be read at once. Otherwise a line that arrives slowly would look like no input until it ends.
+priv fn drops_earlier(fd: std.os.Fd, w: programs.Watch) -> bool needs { std.sys.Fs, std.sys.Tty, std.sys.Signals, std.sys.Clock } fails { std.sys.IoError, programs.Interrupted } {
+    let mode = std.sys.Tty.raw_mode(fd)?
+    // Directly after it, because raw mode takes Ctrl+C for a byte. Each change of the mode also drops what is ready, and whoever waits to write more wakes only after a read. A third
+    // change before the first read could leave nothing to read, and then nobody could type any more.
+    let changed = try std.sys.Tty.restore(fd, with_signal_keys(mode))
+    let is_quiet = try until_quiet(fd, w)
+    let restored = try std.sys.Tty.restore(fd, mode)
+    // A terminal that was closed cannot be restored, and then the signal is the reason that counts.
+    let was_quiet = is_quiet?
+    changed?
+    restored?
+    was_quiet
+}
+
+/// Reads and forgets until nothing came for five turns of 20 ms, and then gives true. It gives false when the input ends, or after `MAX_TURNS`.
+priv fn until_quiet(fd: std.os.Fd, w: programs.Watch) -> bool needs { std.sys.Fs, std.sys.Signals, std.sys.Clock } fails { programs.Interrupted } {
+    let quiet: u64 = 0
+    for _ in 0..MAX_TURNS {
+        w.check()?
+        std.time.sleep(std.time.millis(20))
+        let dropped = std.bytes.Bytes.new()
+        let n = std.sys.Fs.read_some(fd, mut dropped) catch { std.sys.IoError { kind, .. } => {
+            if !(kind is .WouldBlock) { return false }
+            quiet += 1
+            if quiet == 5 { return true }
+            continue
+        } }
+        if n == 0 { return false }
+        quiet = 0
+    }
+    false
+}
+
+/// `mode` with each byte readable at once and without an echo. Unlike in raw mode, Ctrl+C stays a signal, which also reaches a script that started this command. The words are Linux's
+/// `struct termios`: the second half of the second word holds the local modes, and the last two bytes of the third are `VTIME` and `VMIN`.
+priv fn with_signal_keys(mode: std.sys.TtyMode) -> std.sys.TtyMode {
+    let out = mode
+    // ICANON, ECHO and ECHONL.
+    out.words[1] = out.words[1] & ~(0x4au64 << 32)
+    out.words[2] = (out.words[2] & ((1u64 << 48) - 1)) | (1u64 << 56)
+    out
+}
+
+/// Ten seconds and more, for input that does not stop.
+priv const MAX_TURNS: u64 = 500
