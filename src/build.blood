@@ -10,7 +10,7 @@ pub fn build(folder: str, options: content.Options, strict: bool, shipped: [high
     let made = make(folder, options, shipped, mut messages)
     if has_errors(messages) || (strict && !messages.is_empty()) { return stopped(messages, strict) }
     let .Some(site) = made else { return stopped(messages, strict) }
-    let report = output.write(folder, site.to, site.files, strict)
+    let report = output.write(folder, site.to, site.files, strict, true)
     let stops = has_errors(report.messages)
     let counts = strict && !stops && !report.messages.is_empty()
     for m in report.messages { messages.push(m.clone()) }

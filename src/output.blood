@@ -25,20 +25,20 @@ pub struct Report { pub is_begun: bool = false, pub written: u64 = 0, pub remove
 priv struct Fault { priv file: str, priv text: str }
 
 /// Makes the folder `to` hold `files`, which are all files of the site. `folder` is the source folder. With `strict`, a warning about the output folder
-/// stops the build before it changes anything, as an error does.
-pub fn write(folder: str, to: str, files: [File], strict: bool) -> Report needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+/// stops the build before it changes anything, as an error does. With `is_real`, `to` is the place that `content.read` accepted, and nothing is written when a link leads elsewhere since.
+pub fn write(folder: str, to: str, files: [File], strict: bool, is_real: bool = false) -> Report needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
     let report = Report { }
-    try { write_all(folder, to, files, strict, mut report)? } catch {
+    try { write_all(folder, to, files, strict, is_real, mut report)? } catch {
         Fault { file, text } => report.messages.push(bloodbinder.Message { level: .Error, file, line: 0, text }),
     }
     bloodbinder.sort_messages(mut report.messages)
     report
 }
 
-priv fn write_all(folder: str, to: str, files: [File], strict: bool, mut report: Report) needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } fails { Fault } {
+priv fn write_all(folder: str, to: str, files: [File], strict: bool, is_real: bool, mut report: Report) needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } fails { Fault } {
     // Without this, a mistake of the caller would remove a whole site.
     if files.is_empty() { fail Fault { file: "", text: "there is no file to write; expected at least one page" } }
-    let place = find_place(folder, to)?
+    let place = find_place(folder, to, is_real)?
     let wanted = paths_of(files)?
     let lock = lock_list(place)?
     // Closing the file gives the lock back, also when the program ends in another way.
@@ -56,12 +56,7 @@ priv fn paths_of(files: [File]) -> Vec<str> fails { Fault } {
     let taken: Map<str, str> = Map.new<str, str>()
     for f in files {
         let path = if f.address.starts_with("/") { pages.output_path(f.address) } else { "" }
-        if !is_safe(path) || path.starts_with(STAGE) {
-            fail Fault { file: f.source.clone(), text: "the address ${bloodbinder.shown(f.address)} cannot be a file in the output folder; expected names of at most $MAX_NAME bytes between slashes" }
-        }
-        if bloodbinder.repository_in(f.address) is .Some(name) {
-            fail Fault { file: f.source.clone(), text: "the address ${bloodbinder.shown(f.address)} is in $name; expected another address" }
-        }
+        if why_unfit(path) is .Some(why) { fail Fault { file: f.source.clone(), text: "the address ${bloodbinder.shown(f.address)} $why" } }
         if taken.lookup(path) is .Some(other) {
             let (file, second) = if f.source.is_empty() { (other.clone(), "") } else { (f.source.clone(), other.clone()) }
             let whose = if second.is_empty() { "a file that the build makes itself" } else { bloodbinder.shown(second) }
@@ -77,6 +72,13 @@ priv fn paths_of(files: [File]) -> Vec<str> fails { Fault } {
         }
     }
     paths
+}
+
+/// Why no build writes a file at `path` in the output folder, for a message about its address, or nothing when a build can. Addresses and lists of own files are judged alike.
+priv fn why_unfit(path: str) -> Option<str> {
+    if !is_safe(path) || path.starts_with(STAGE) { return .Some("cannot be a file in the output folder; expected names of at most $MAX_NAME bytes between slashes") }
+    if bloodbinder.repository_in(path) is .Some(name) { return .Some("is in $name; expected another address") }
+    .None
 }
 
 /// What most systems accept as the name of a file.

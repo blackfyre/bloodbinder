@@ -8,10 +8,12 @@ priv const NOTES: str = ".bloodbinder"
 /// source folder when it is inside, so that both can be moved together. `guarded` are the source folder and the home folder.
 priv struct Place { priv source: str, priv root: str, priv key: str, priv is_inside: bool, priv guarded: Vec<str> }
 
-priv fn find_place(folder: str, to: str) -> Place needs { std.sys.Fs, std.sys.Env } fails { Fault } {
+/// With `is_real`, `to` is a path without links that was judged before, and one that has a link since then is refused.
+priv fn find_place(folder: str, to: str, is_real: bool) -> Place needs { std.sys.Fs, std.sys.Env } fails { Fault } {
     let source = std.sys.Fs.resolve(folder) catch { std.sys.IoError { kind, .. } => fail refused(folder, "the source folder", kind) }
     if to.is_empty() { fail Fault { file: "", text: "no output folder is named; expected its path" } }
     let root = std.sys.Fs.resolve(to) catch { std.sys.IoError { kind, .. } => fail refused(to, "the output folder", kind) }
+    if is_real && root != to { fail Fault { file: "", text: "the output folder ${bloodbinder.shown(to)} became a link to ${bloodbinder.shown(root)} while the build was running; expected a folder" } }
     let name = "the output folder ${bloodbinder.shown(root)}"
     let there = kind_at(root) catch { std.sys.IoError { kind, .. } => fail refused(root, "the output folder", kind) }
     if there is .Some(kind) {
@@ -35,6 +37,70 @@ priv fn find_place(folder: str, to: str) -> Place needs { std.sys.Fs, std.sys.En
 }
 
 priv fn refused(path: str, what: str, kind: std.sys.IoKind) -> Fault { Fault { file: "", text: "$what ${bloodbinder.shown(path)} cannot be used: ${kind.message()}" } }
+
+/// Why a build must not write to `written`, or nothing. The person who builds can choose any place with `--out`, and then `is_typed` is true. What comes with the site, such as a setting
+/// or a link, can be a stranger's, and chooses only a place in the source folder in which no part has a name with a dot at the start: there, tools keep files that
+/// they run or trust. `source` is the real path of the source folder.
+pub fn refusal(source: str, written: str, is_typed: bool) -> Option<str> needs { std.sys.Fs } {
+    try {
+        let real = std.sys.Fs.resolve(written)?
+        let way = way_to(written, source)?
+        let name = "the output folder ${bloodbinder.shown(real)}"
+        if is_typed {
+            if way.links.is_empty() || is_below(real, source) { return .None }
+            return .Some("the output folder ${bloodbinder.shown(written)} leads through the link ${bloodbinder.shown(way.links[0])}, which belongs to the site, to ${bloodbinder.shown(real)} outside the source folder; expected a path without this link. If you want the site there, write the real path behind `--out`")
+        }
+        if !is_below(real, source) { return .Some("$name is outside the source folder; expected a folder inside it, because a site cannot choose another place. If you want the site there, name the folder yourself with `--out FOLDER`") }
+        if !way.hidden.is_empty() { return .Some("$name is reached through the name ${std.text.fmt_quoted(way.hidden)}; expected names without a dot at the start, because tools keep their own files behind such names. If you want the site there, name the folder yourself with `--out FOLDER`") }
+        .None
+    } catch { std.sys.IoError { kind, .. } => .Some("the output folder ${bloodbinder.shown(written)} cannot be used: ${kind.message()}") }
+}
+
+/// The links in the source folder on the way to a place that the site chose and that is refused, each as the path of the link itself. Empty when the place is accepted.
+pub fn refused_ways(source: str, written: str) -> Vec<str> needs { std.sys.Fs } {
+    if refusal(source, written, false) is .None { return [] }
+    let way = way_to(written, source) catch { std.sys.IoError { .. } => return [] }
+    [std.path.join(source, l) for l in way.links]
+}
+
+/// What the way to a place meets in the source folder: the first name with a dot at the start, empty when there is none, and the paths of the links.
+priv struct Way { priv hidden: str, priv links: Vec<str> }
+
+/// More links than this are a circle. Linux has the same limit.
+priv const MAX_LINKS: u64 = 40
+
+/// Goes to `path` part by part, through each link, as the system does. What does not exist yet has no links.
+priv fn way_to(path: str, source: str) -> Way needs { std.sys.Fs } fails { std.sys.IoError } {
+    let way = Way { hidden: "", links: [] }
+    let at = if std.path.is_abs(path) { "/" } else { std.sys.Fs.resolve(".")? }
+    let links: u64 = 0
+    // The next part is the last one of the list.
+    let rest = parts_from_end(path)
+    while !rest.is_empty() {
+        let part = rest.pop() ?? ""
+        if part.is_empty() || part == "." { continue }
+        if part == ".." { at = std.path.parent(at) ?? "/"; continue }
+        let here = std.path.join(at, part)
+        let is_of_site = is_below(at, source)
+        if is_of_site && part.starts_with(".") && way.hidden.is_empty() { way.hidden = part.clone() }
+        if kind_at(here)? is .Some(.Symlink) {
+            if is_of_site { way.links.push(std.path.relative(source, here)) }
+            links += 1
+            if links > MAX_LINKS { fail std.sys.io(.Other { code: std.os.ELOOP }, path) }
+            let target = std.sys.Fs.read_link(here)?
+            if std.path.is_abs(target) { at = "/" }
+            for p in parts_from_end(target) { rest.push(p.clone()) }
+        } else { at = here }
+    }
+    way
+}
+
+priv fn parts_from_end(path: str) -> Vec<str> {
+    let parts = [p.clone() for p in path.split("/")]
+    let out: Vec<str> = []
+    while !parts.is_empty() { out.push(parts.pop() ?? "") }
+    out
+}
 
 priv fn is_below(path: str, folder: str) -> bool { path == folder || folder == "/" || path.starts_with("$folder/") }
 

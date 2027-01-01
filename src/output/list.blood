@@ -67,7 +67,8 @@ priv fn list_of(bytes: [u8]) -> List fails { Damage } {
     let list = std.json.decode_bytes<List>(bytes) catch { std.json.Bad { .. } => fail Damage { why: "it is not in the expected form", output: "" } }
     if list.format != FORMAT { fail Damage { why: "it has the format ${list.format}, and this program knows $FORMAT", output: list.output.clone() } }
     for e in list.files {
-        if !is_safe(e.path) { fail Damage { why: "it names ${std.text.fmt_quoted(e.path)}, which is no path of a file inside the output folder", output: list.output.clone() } }
+        // Otherwise a list that somebody made could have files removed that no build of ours can have written.
+        if why_unfit(e.path) is .Some(_) { fail Damage { why: "it names ${std.text.fmt_quoted(e.path)}, where no build writes a file", output: list.output.clone() } }
         for h in e.hashes { if h.len() != 64 || !std.enc.is_lower_hex(h) { fail Damage { why: "the hash of ${std.text.fmt_quoted(e.path)} is not in the expected form", output: list.output.clone() } } }
     }
     list
