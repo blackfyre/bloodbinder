@@ -3,7 +3,10 @@ namespace content
 
 /// What the command line says. Empty means that it says nothing; `output` is relative to the working folder. `other_folder` is how the command is written with
 /// another source folder, for messages that can mean that this one is the wrong one.
-pub struct Options { pub drafts: bool = false, pub output: str = "", pub base_url: str = "", pub other_folder: str = "" }
+pub struct Options { pub drafts: bool = false, pub output: str = "", pub base_url: str = "", pub other_folder: str = "",
+    /// Whether the caller can run extensions. Otherwise a site that names one is an error, because its pages would be wrong without it.
+    pub runs_extensions: bool = false,
+}
 
 /// `site` is there unless a message is an error.
 pub struct Reading { pub site: Option<pages.Site>, pub messages: Vec<bloodbinder.Message> }
@@ -55,6 +58,8 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
         if base_url_of(options.base_url) is .Some(url) { c.settings.base_url = url.clone() }
         if base_url_fault(options.base_url) is .Some(why) { work.messages.push(error("", 0, why)) }
     }
+    let extensions: Vec<extension.Extension> = []
+    if options.runs_extensions { extensions = read_extensions(source, c.extensions, mut work.messages) } else { refuse_extensions(c, mut work.messages) }
     work.base_path = base_path_of(c.settings.base_url)
     if !options.output.is_empty() { c.settings.output = options.output.clone() } else {
         c.settings.output = std.path.join(folder, if c.settings.output.is_empty() { "public" } else { c.settings.output.clone() })
@@ -144,9 +149,20 @@ priv fn read_site(folder: str, options: Options, mut work: Work) -> Option<pages
     for i in 0..list.len() { measure(source, mut list[i].files) }
     measure(source, mut work.files)
     .Some(pages.Site {
-        settings: c.settings.clone(), base_path: work.base_path.clone(), pages: move list, files: std.mem.take(mut work.files), parts, drafts_left_out: work.left_out,
+        settings: c.settings.clone(), base_path: work.base_path.clone(), pages: move list, files: std.mem.take(mut work.files), parts, extensions, drafts_left_out: work.left_out,
         left_out: std.mem.take(mut work.hidden),
     })
+}
+
+/// This version does not run extensions yet.
+priv fn refuse_extensions(c: Configured, mut messages: Vec<bloodbinder.Message>) {
+    if c.extensions_line == 0 { return }
+    for t in c.extensions { messages.push(refused_extension(t.line, "[extensions.${brief(t.name)}]")) }
+    if c.extensions.is_empty() { messages.push(refused_extension(c.extensions_line, "extensions")) }
+}
+
+priv fn refused_extension(line: u64, name: str) -> bloodbinder.Message {
+    error(SETTINGS_FILE, line, "this version of Bloodbinder does not have extensions yet, so it cannot use `$name`; expected settings without it. Remove it to build the site without extensions")
 }
 
 priv fn configured(source: Source, mut messages: Vec<bloodbinder.Message>) -> Configured needs { std.sys.Fs } {

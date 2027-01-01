@@ -1,0 +1,8 @@
+{
+  "interface": 1,
+  "kind": "functions",
+  "file": "reading.lua",
+  "functions": [
+    "reading_minutes"
+  ]
+}

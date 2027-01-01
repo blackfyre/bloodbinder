@@ -348,3 +348,16 @@ test "a name that can be right somewhere is left alone" {
     let replaced = told_of([("page.html", "{% extends \"b.html\" %}{% block x %}{% endblock %}"), ("b.html", "x{% block x %}{{ page.titel }}{% endblock %}")])?
     expect(replaced.starts_with("templates/b.html:1: error: unknown name `titel`"), "gave $replaced")
 }
+
+test "what stands inside an element is written, with its code by the template for code" {
+    let block = markdown.render("```\nx\n```\n", "a.md", 1, markdown.Options { }).content.parts[0].clone()
+    let quote = pages.Element { shape: .Quote { kind: "" }, id: "", classes: [], attributes: [], html_attributes: [], parts: [.Html { html: "<p>in</p>" }, block], line: 1 }
+    let page = pages.Page {
+        kind: .Home, file: "a.md", has_file: true, address: "/", url: "/", title: "A", title_in_body: false, description: "", date: .None, updated: .None, weight: .None,
+        template: "", template_line: 0, params: [], body: "", body_line: 1, files: [], parent: .None, pages: [], sections: [],
+    }
+    let site = pages.Site { settings: pages.Settings { }, base_path: "/", pages: [page], files: [], parts: [], drafts_left_out: 0 }
+    let own = [own_template("home.html", "{{ page.content }}"), own_template("code.html", "[{{ code.source }}]")]
+    let w = write_site(site, [pages.Content { parts: [.Html { html: "a" }, .Element { element: quote }, .Html { html: "b" }], headings: [] }], own, "/style.css")
+    assert w.pages is .Some(all) && all[0].replace("\n", "") == "a<p>in</p>[x]b"
+}

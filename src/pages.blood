@@ -1,4 +1,4 @@
-/// The data of a site: what templates receive, and later extensions. It holds text, numbers, lists, maps and dates only.
+/// The data of a site: what templates and extensions receive. It holds text, numbers, lists, maps and dates only.
 namespace pages
 
 pub enum Value {
@@ -52,6 +52,8 @@ pub struct Page {
     /// The path in the source folder; for a section or home page without a file of its own, the folder's path with a slash at the end.
     pub file: str,
     pub has_file: bool,
+    /// The name of the content source that gave the page, or empty. Such a page has no file, and `file` is the path that it would have.
+    pub extension: str = "",
     pub address: str,
     pub url: str,
     pub title: str,
@@ -82,6 +84,8 @@ pub struct Settings {
     pub language: str = "en",
     /// With a slash at the end, or empty.
     pub base_url: str = "",
+    /// The same as the settings have it, without the option of the command. An agreement about extensions covers this one.
+    pub written_base_url: str = "",
     /// The path of the output folder.
     pub output: str = "",
     pub raw_html: bool = false,
@@ -102,6 +106,8 @@ pub struct Site {
     pub files: Vec<File>,
     /// Paths of the files in the folders `templates`, `grammars` and `extensions`, which are used and not published.
     pub parts: Vec<str>,
+    /// The extensions that the settings name, in the order of their names.
+    pub extensions: Vec<extension.Extension> = [],
     pub drafts_left_out: u64,
     /// What is not published because of a draft, for messages about links that lead there.
     pub left_out: Vec<LeftOut> = [],
@@ -119,14 +125,39 @@ pub fn output_path(address: str) -> str {
     path
 }
 
-/// The text of a page as finished HTML, with each code block kept as data so that a template can write it.
+/// The text of a page as finished HTML, with each code block, and each element that the site has a template for, kept as data so that a template can write it.
 pub struct Content {
     pub parts: Vec<Part>,
     /// The headings, each with those below it.
     pub headings: Vec<Heading>,
 }
 
-pub enum Part { Html { html: str }, Code { block: CodeBlock } }
+/// The parts of a page are a tree: an element holds those of its content.
+pub enum Part { Html { html: str }, Code { block: CodeBlock }, Element { element: Element } }
+
+/// An image, a link, a heading or a quote for its template. Addresses, attributes and sizes were checked before.
+pub struct Element {
+    pub shape: Shape,
+    pub id: str,
+    pub classes: Vec<str>,
+    /// The other attributes, and those of them that may stand in a tag, as in `CodeBlock`.
+    pub attributes: Vec<Attribute>,
+    pub html_attributes: Vec<Attribute>,
+    /// What stands inside it, which is written first. An image has none.
+    pub parts: Vec<Part>,
+    /// The line of the file at which it starts.
+    pub line: u64,
+}
+
+/// What only one kind of element has. All texts are plain: whoever writes one into a page escapes it.
+pub enum Shape {
+    /// `width` and `height` are as they stand in a tag, or empty. `alone` says that the image is all that its paragraph holds.
+    Image { url: str, text: str, title: str, width: str, height: str, alone: bool },
+    Link { url: str, title: str, external: bool },
+    Heading { level: u64, text: str },
+    /// `note` and so on for an alert, and empty for an ordinary quote.
+    Quote { kind: str },
+}
 
 pub struct Heading { pub level: u64, pub id: str, pub text: str, pub headings: Vec<Heading> }
 

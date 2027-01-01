@@ -1,0 +1,251 @@
+/// The scenarios of the specification `extensions` about settings and descriptions, and those of `site-build` about the table of an extension.
+namespace content
+
+priv const SHOUT: str = "interface = 1\nkind = 'functions'\nfile = 'shout.lua'\nfunctions = ['shout']\n"
+priv const BOOKS: str = "interface = 1\nkind = 'content-source'\nrun = ['python3', 'books.py']\n"
+
+/// Reads a site with these files as a program does that runs extensions. Each site has a page.
+priv fn with_extensions(files: [(str, str)]) -> Reading needs { std.sys.Fs } fails { std.sys.IoError } {
+    put("/s/index.md", "# H")?
+    site_of(files, Options { runs_extensions: true })?
+}
+
+/// The messages for a site with the extension `books`, whose table and description are given.
+priv fn about_books(table: str, description: str) -> str fails { std.sys.IoError } {
+    let out = ""
+    provide { std.sys.MemFs } {
+        out = lines(with_extensions([("extensions/books/books.py", ""), ("extensions/books/extension.toml", description.clone()), ("bloodbinder.toml", "title = 'B'\n\n\n[extensions.books]\n$table")])?.messages)
+    }
+    out
+}
+
+test "described extensions are there in the order of their names, and their files are not published" {
+    provide { std.sys.MemFs } {
+        let r = with_extensions([("extensions/shout/extension.toml", SHOUT), ("extensions/shout/shout.lua", ""), ("extensions/books/extension.toml", "${BOOKS}env = ['BOOKS_TOKEN']\n"), ("extensions/books/books.json", "[]"),
+            ("bloodbinder.toml", "[extensions.shout]\n[extensions.books]\nrun = true\nenv = ['BOOKS_TOKEN', 'OTHER']\nraw_html = true\nfolder = 'library/books'\n[extensions.books.settings]\nfile = 'a'\n")])?
+        assert outline(r) == "home / \"H\" index.md\n"
+        let .Some(site) = r.site else { assert false; return }
+        assert site.extensions.len() == 2 && site.extensions[0].name == "books" && site.extensions[1].name == "shout"
+        let b = site.extensions[0].clone()
+        assert b.folder() == "extensions/books" && b.description.kind() is .ContentSource
+        let .Source { run, env } = b.description.work else { assert false; return }
+        assert std.text.join(run, " ") == "python3 books.py" && std.text.join(env, " ") == "BOOKS_TOKEN"
+        assert b.table.run && b.table.raw_html && b.table.folder == "library/books" && b.table.settings[0].name == "file"
+        assert std.text.join([e.name.clone() for e in b.table.written], " ") == "run env raw_html folder settings"
+        assert b.table.line == 2 && b.table.line_of("folder") == 6 && extension.line_of(b.description.lines, "run") == 3
+        let .Functions { file, functions } = site.extensions[1].description.work else { assert false; return }
+        assert file == "shout.lua" && functions[0] == "shout" && site.extensions[1].table.folder == ""
+        assert std.text.join(site.parts, " ") == "extensions/books/books.json extensions/books/extension.toml extensions/shout/extension.toml extensions/shout/shout.lua"
+    }
+}
+
+test "a folder that nothing names changes nothing and is not read as an extension" {
+    provide { std.sys.MemFs } {
+        let r = with_extensions([("extensions/shout/extension.toml", "this is no TOML")])?
+        assert outline(r) == "home / \"H\" index.md\n"
+        assert r.site is .Some(site) && site.extensions.is_empty()
+    }
+}
+
+test "a table without a folder names the nearest one" {
+    provide { std.sys.MemFs } {
+        let r = with_extensions([("extensions/shout/extension.toml", SHOUT), ("bloodbinder.toml", "title = 'B'\n\n\n[extensions.shuot]\n")])?
+        assert lines(r.messages) == "bloodbinder.toml:4: error: extension shuot: settings: there is no folder `extensions/shuot`; the nearest is `shout`\n"
+    }
+}
+
+test "a name that leads elsewhere is refused, and nothing is read there" {
+    for name in ["../shout", "Shout", ".shout", "", "a/b", "1a", "é"] {
+        provide { std.sys.MemFs } {
+            put("/s/shout/extension.toml", "broken")?
+            let r = with_extensions([("extensions/Shout/extension.toml", "broken"), ("extensions/.shout/extension.toml", "broken"), ("bloodbinder.toml", "\n[extensions.\"$name\"]\n")])?
+            assert r.messages.len() == 1 && r.messages[0].line == 2 && r.messages[0].text.contains("expected 1 to 64 small letters from a to z, digits and hyphens")
+        }
+    }
+    let long = ""
+    for _ in 0..64 { long.push("a") }
+    assert is_extension_name(long) && !is_extension_name("${long}a") && is_extension_name("a-1")
+}
+
+test "misspelt keys have their file, their line and the nearest known key" {
+    assert about_books("run = true\n", "interface = 1\nkind = 'content-source'\nrnu = ['python3', 'books.py']\n")?.contains("extensions/books/extension.toml:3: error: extension books: settings: unknown key `rnu`; the nearest known key is `run`\n")
+    assert about_books("rnu = true\n", BOOKS)?.contains("bloodbinder.toml:5: error: extension books: settings: unknown key `rnu`; the nearest known key is `run`.")
+}
+
+test "a table of functions takes no keys" {
+    for key in ["run = true", "env = []", "folder = 'x'", "raw_html = true", "settings = {}"] {
+        provide { std.sys.MemFs } {
+            let r = with_extensions([("extensions/shout/extension.toml", SHOUT), ("extensions/shout/shout.lua", ""), ("bloodbinder.toml", "[extensions.shout]\n$key\n")])?
+            assert r.messages.len() == 1 && r.messages[0].file == "bloodbinder.toml" && r.messages[0].line == 2 && r.messages[0].text.contains("functions get what they need as arguments")
+        }
+    }
+}
+
+test "the folder for pages cannot be the site or lead out of it" {
+    for folder in ["", ".", "../x", "/x", "a//b", "a/", ".git", "a/.b", "a\\\\b", "a\\nb", "templates", "extensions/books"] {
+        let said = about_books("run = true\nfolder = \"$folder\"\n", BOOKS)?
+        assert said.starts_with("bloodbinder.toml:6: error: extension books: settings: ") && said.lines().len() == 1
+    }
+    assert about_books("run = true\nfolder = \"a/b c\"\n", BOOKS)? == ""
+}
+
+test "the site says that a program may run and grants its variables" {
+    assert about_books("", BOOKS)?.contains("bloodbinder.toml:4: error: extension books: settings: this extension is a program, and nothing says that the site needs it; expected `run = true`")
+    assert about_books("run = false\n", BOOKS)?.starts_with("bloodbinder.toml:5: ")
+    assert about_books("run = true\nenv = ['A']\n", "${BOOKS}env = ['BOOKS_TOKEN', 'A']\n")?.contains("bloodbinder.toml:6: error: extension books: settings: the extension asks for `BOOKS_TOKEN` of the environment, which the site does not grant; expected `env = [\"A\", \"BOOKS_TOKEN\"]`")
+    assert about_books("run = true\n", "${BOOKS}env = ['PATH']\n")?.contains("extension.toml:4: error: extension books: settings: `env` has `PATH` in it, but every program gets a `PATH` without the folders of the site")
+}
+
+test "an interface for another version is said by itself, whatever else is in the file" {
+    assert about_books("run = true\n", "interface = 2\nkind = 'content-source'\nnew = 1\n")? ==
+        "extensions/books/extension.toml:1: error: extension books: version: `interface` is 2, but this version of Bloodbinder serves only version 1 of the kind `content-source`; expected `interface = 1`\n"
+    assert about_books("run = true\n", "interface = 2\nkind = 'check'\n")?.contains(": version: ")
+}
+
+test "each description that cannot be used says why, with its line" {
+    for (text, line, why) in [
+        ("kind = 'content-source'\nrun = ['a']\n", 0u64, "`interface` is missing"), ("interface = 1\n", 0u64, "`kind` is missing"), ("interface = '1'\nkind = 'content-source'\nrun = ['a']\n", 1u64, "expected the whole number 1"),
+        ("interface = 1\nkind = 'check'\n", 2u64, "expected \"functions\" or \"content-source\""), ("interface = 1\nkind = 'content-source'\n", 0u64, "`run` is missing"),
+        ("interface = 1\nkind = 'content-source'\nrun = 'a'\n", 3u64, "expected a list with the program"), ("interface = 1\nkind = 'content-source'\nrun = []\n", 3u64, "expected the program first"),
+        ("interface = 1\nkind = 'content-source'\nrun = ['a', 1]\n", 3u64, "the number `1` in it"), ("interface = 1\nkind = 'content-source'\nrun = ['../a']\n", 3u64, "has `..` in it"),
+        ("interface = 1\nkind = 'content-source'\nrun = ['/usr/../a']\n", 3u64, "has `..` in it"), ("interface = 1\nkind = 'content-source'\nrun = ['./none']\n", 3u64, "it does not exist"),
+        ("interface = 1\nkind = 'content-source'\nrun = [\"a\", \"\\u0000\"]\n", 3u64, "the code 0"), ("interface = 1\nkind = 'content-source'\nrun = ['a']\nfile = 'x'\n", 4u64, "has no key `file`"),
+        ("interface = 1\nkind = 'content-source'\nrun = ['a']\nenv = ['A=B']\n", 4u64, "the text \"A=B\" in it"), ("interface = 1\nkind = 'content-source'\nrun = ['a']\nenv = ['A', 'A']\n", 4u64, "twice"),
+        ("interface = 1\nkind = 'functions'\nfunctions = ['a']\n", 0u64, "`file` is missing"), ("interface = 1\nkind = 'functions'\nfile = 'books.py'\nfunctions = []\n", 4u64, "at least one function"),
+        ("interface = 1\nkind = 'functions'\nfile = 'books.py'\nfunctions = ['a-b']\n", 4u64, "the text \"a-b\" in it"), ("interface = 1\nkind = 'functions'\nfile = \"a\\u0000\"\nfunctions = ['a']\n", 3u64, "the code 0"), ("kind = \n", 1u64, "not valid TOML"),
+    ] {
+        let said = about_books(if text.contains("'functions'") { "" } else { "run = true\n" }, text)?
+        let place = if line == 0 { "extensions/books/extension.toml: error: " } else { "extensions/books/extension.toml:$line: error: " }
+        if !(said.contains(place) && said.contains(why)) { std.test.fail_msg("$text gave $said") }
+    }
+    assert about_books("run = true\n", "interface = 1\nkind = 'content-source'\nrun = ['./books.py', '']\n")? == ""
+}
+
+test "a command line has at most 1,000 characters" {
+    let long = ""
+    for _ in 0..999 { long.push("é") }
+    assert about_books("run = true\n", "interface = 1\nkind = 'content-source'\nrun = ['a', '$long']\n")? == ""
+    assert about_books("run = true\n", "interface = 1\nkind = 'content-source'\nrun = ['ab', '$long']\n")?.contains("`run` has 1001 characters; expected at most 1000")
+}
+
+test "the file of an extension is an ordinary file in its folder" {
+    for (file, why) in [("../../../.config/x", "`..`"), ("/.config/x", "no path in the folder"), ("link.lua", "a link"), ("way/x.lua", "a link"), ("sub", "no ordinary file"), ("sub/", "names no file"), ("sub/.", "names no file"), ("none.lua", "does not exist"), ("shout.lua/x", "does not exist")] {
+        provide { std.sys.MemFs } {
+            put("/.config/x", "SECRET")?
+            put("/s/extensions/shout/sub/x.lua", "")?
+            std.sys.Fs.symlink("sub/x.lua", "/s/extensions/shout/link.lua")?
+            std.sys.Fs.symlink("sub", "/s/extensions/shout/way")?
+            let r = with_extensions([("extensions/shout/shout.lua", ""), ("extensions/shout/extension.toml", "interface = 1\nkind = 'functions'\nfile = '$file'\nfunctions = ['a']\n"), ("bloodbinder.toml", "[extensions.shout]\n")])?
+            assert r.messages.len() == 1 && r.messages[0].file == "extensions/shout/extension.toml" && r.messages[0].line == 3
+            if !r.messages[0].text.contains(why) { std.test.fail_msg(r.messages[0].text) }
+        }
+    }
+}
+
+test "links in place of the folder or the description are refused" {
+    for (link, target) in [("extensions", "other"), ("extensions/shout", "../other/shout"), ("extensions/shout/extension.toml", "../../other/shout/extension.toml")] {
+        provide { std.sys.MemFs } {
+            put("/s/other/shout/extension.toml", SHOUT)?
+            put("/s/other/shout/shout.lua", "")?
+            std.sys.Fs.make_dir_all(std.path.parent("/s/$link") ?? "/s")?
+            std.sys.Fs.symlink(target, "/s/$link")?
+            let said = lines(with_extensions([("bloodbinder.toml", "[extensions.shout]\n")])?.messages)
+            if !said.starts_with("bloodbinder.toml:1: error: extension shout: settings: ") || !said.contains("a link") || !said.contains("`$link`") { std.test.fail_msg("$link: $said") }
+        }
+    }
+}
+
+test "on a real disk: a pipe in place of a file of an extension is refused and not waited for" {
+    provide { std.sys.Host } {
+        for pipe in ["extension.toml", "shout.lua"] {
+            let dir = std.r#test.TempDir.with_prefix("pipe")?
+            defer std.r#test.TempDir.close(move dir)?
+            let root = dir.path().clone()
+            put("$root/index.md", "# H")?
+            put("$root/bloodbinder.toml", "[extensions.shout]\n")?
+            put("$root/extensions/shout/note.txt", "")?
+            if pipe != "extension.toml" { put("$root/extensions/shout/extension.toml", SHOUT)? }
+            let make = std.sys.command("mkfifo")
+            make.args = ["$root/extensions/shout/$pipe"]
+            let _ = std.sys.Process.run(make)?
+            assert lines(read(root, Options { runs_extensions: true }).messages).contains("error: extension shout: settings: ")
+        }
+    }
+}
+
+test "whatever a name, a path or a text holds, the message stays short" {
+    let long = ""
+    for _ in 0..5000 { long.push("x") }
+    for (table, description) in [
+        ("$long = 1\n", BOOKS), ("run = true\n", "$BOOKS$long = 1\n"), ("run = true\n", "interface = 1\nkind = 'content-source'\nrun = ['./${long[0..900]}']\n"), ("run = true\n", "${BOOKS}env = ['$long-']\n"),
+        ("run = true\n", "${BOOKS}env = ['$long', '$long']\n"), ("run = true\n", "${BOOKS}env = ['$long']\n"), ("run = true\nfolder = '.$long'\n", BOOKS), ("run = true\n", "$BOOKS$long = 1\n$long = 2\n"),
+        ("", "interface = 1\nkind = 'functions'\nfile = '$long'\nfunctions = ['a']\n"), ("$long = 1\n", SHOUT), ("run = true\n[extensions.$long]\n", BOOKS),
+    ] {
+        let said = about_books(table, description)?
+        if said.is_empty() { std.test.fail_msg("no message for $table") }
+        for line in said.lines() { if line.len() > 1600 { std.test.fail_msg("${line.len()} bytes: ${line[0..200]}") } }
+    }
+}
+
+test "each of many tables has its own lines, and the first place of a name counts" {
+    let text = "title = 'B'\n"
+    for i in 0..300 { text.push("[extensions.e$i]\nrun = true\n[extensions.e$i.settings]\nrun = 1\n") }
+    let messages: Vec<bloodbinder.Message> = []
+    let c = read_settings(text, mut messages)
+    assert messages.is_empty() && c.extensions.len() == 300
+    for i in 0u64..300 {
+        let .Some(at) = c.extensions.find_index({ t => t.name == "e$i" }) else { assert false; return }
+        let t = c.extensions[at].clone()
+        assert t.line == 2 + 4 * i && t.fields[0].line == t.line + 1 && t.fields[1].name == "settings" && t.fields[1].line == t.line + 2
+    }
+}
+
+test "the copy of a description is read by the same rules" {
+    let table = extension.Table { run: true, line: 4 }
+    assert describe("books", BOOKS, table).description is .Some(_)
+    let d = describe("books", "${BOOKS}env = ['TOKEN']\n", table)
+    assert d.description is .None && d.failures.len() == 1 && d.failures[0].category is .Settings && d.failures[0].line == 4
+}
+
+test "a site that names an extension is an error as long as this version runs none" {
+    for (settings, line) in [("title = 'B'\n[extensions.books]\nrun = true\n", 2u64), ("[extensions]\n", 1u64), ("extensions.books.run = true\n", 1u64), ("extensions = { books = { run = true } }\n", 1u64)] {
+        provide { std.sys.MemFs } {
+            let r = site_of([("index.md", ""), ("bloodbinder.toml", settings.clone())], Options { })?
+            assert r.site is .None && r.messages.len() == 1 && r.messages[0].file == "bloodbinder.toml" && r.messages[0].line == line
+            assert r.messages[0].text.starts_with("this version of Bloodbinder does not have extensions yet, so it cannot use `")
+        }
+    }
+    assert complaints("extensions = 1\n").contains("expected a table for each extension") && complaints("[extensions]\nbooks = 1\n").starts_with("bloodbinder.toml:2: error: `extensions.books` is the number `1`")
+    // A key of one's own with this name stays as it was.
+    assert complaints("[params]\nextensions = 'x'\n") == ""
+}
+
+/// A value in JSON as a value in TOML: what the examples hold is written the same way in both.
+priv fn toml_of(example: str) -> str fails { std.json.Bad } {
+    let out = ""
+    if std.json.Value.parse(example)? is .Object { keys, values } { for i in 0..keys.len() { out.push("${keys[i]} = ${std.json.encode(values[i])}\n") } }
+    out
+}
+
+test "every example for extension.toml in schemas/ is taken, or refused with the category in its name" {
+    let count: u64 = 0
+    for folder in ["valid", "invalid", "refused"] {
+        let examples: Vec<(str, str)> = []
+        provide { std.sys.Host } {
+            for e in std.sys.Fs.list("schemas/extension/$folder")? { examples.push((e.name.clone(), std.sys.Fs.read_text("schemas/extension/$folder/${e.name}")?)) }
+        }
+        for (name, example) in examples {
+            count += 1
+            provide { std.sys.MemFs } {
+                let text = toml_of(example)?
+                let table = if text.contains("\"functions\"") { "" } else { "run = true\nenv = ['BOOKS_TOKEN']\n" }
+                let r = with_extensions([("extensions/e/books.py", ""), ("extensions/e/reading.lua", ""), ("extensions/e/extension.toml", text), ("bloodbinder.toml", "[extensions.e]\n$table")])?
+                let said = lines(r.messages)
+                let parts = name.split(".")
+                let is_right = if folder == "valid" { r.site is .Some(_) && said.is_empty() } else { parts.len() == 3 && r.site is .None && said.contains(": error: extension e: ${parts[1]}: ") }
+                if !is_right { std.test.fail_msg("$folder/$name: $said") }
+            }
+        }
+    }
+    assert count >= 14
+}

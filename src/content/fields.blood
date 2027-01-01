@@ -71,6 +71,35 @@ priv fn keys_below(text: str, table: [str]) -> Vec<KeyBelow> {
     out
 }
 
+/// The line of each table and key below `table` and of those one step further down, under the name or `two_names`.
+/// Where a name stands first counts. This reads the text once, however many tables there are.
+priv fn lines_below(text: str, table: str) -> Map<str, u64> {
+    let bytes: [u8] = text
+    let out = Map.new<str, u64>()
+    let tree = toml.parse_cst_bytes_with(bytes, .V1_1) catch { toml.Error { .. } => return out }
+    let at = Reader { at: 0, line: 1 }
+    for section in tree.sections {
+        let header = [k.name.clone() for k in section.header_keys]
+        if !header.is_empty() && header[0] != table { continue }
+        if header.len() > 1 { note_path(mut out, header, at.line_of(bytes, section.header_keys[0].span.start)) }
+        for item in section.items {
+            let .Entry(entry) = item else { continue }
+            let path = header.clone()
+            for k in entry.keys { path.push(k.name.clone()) }
+            if path[0] == table && path.len() > 1 { note_path(mut out, path, at.line_of(bytes, entry.key_span.start)) }
+        }
+    }
+    out
+}
+
+priv fn note_path(mut lines: Map<str, u64>, path: [str], line: u64) {
+    note_line(mut lines, path[1], line)
+    if path.len() > 2 { note_line(mut lines, two_names(path[1], path[2]), line) }
+}
+
+/// A key and its table for `lines_below`. The length keeps two such pairs apart, and a name alone could be the same as a pair only with a space in it, which no name of an extension has.
+priv fn two_names(table: str, key: str) -> str { "${table.len()} $table $key" }
+
 priv fn begins_with(path: [str], start: [str]) -> bool {
     for i in 0..start.len() { if path[i] != start[i] { return false } }
     true

@@ -459,10 +459,15 @@ Read in its source, and tried where the table says so. Nothing here needs native
 | Copy, and tell links and pipes apart | `Fs.copy_file_with`, `Fs.stat`, `Fs.read_regular_bounded_nofollow`, `Fs.create_dir_mode`. `Fs.list` leaves out names that are not UTF-8, `Fs.list_lossless` gives them | yes, except the lists |
 | Remove the copy | `Fs.remove_tree` failed on a folder without the right to write, so the rights have to be set again first | yes |
 | A session of its own, and the end of the group | `std.sys.spawn_io` with `detached`, `IoChild.abort` | yes |
-| Ctrl-C | `std.sys.Signals`, opened before any other thread starts | yes, but not together with the threads that Bloodbinder uses |
+| Ctrl-C | `std.sys.Signals`, opened before any other thread starts | yes, also together with the threads that Bloodbinder uses, see below |
 | Write the request | `write_all` waits for a program that reads nothing. `write_some` has to be used, and a closed input is no error | the first only |
 | Read both outputs | `read_stdout_within` and `read_stderr_within`. A read of one keeps up to 128 MiB of the other in memory, so both have to be emptied in short turns, or the limits of this design do not hold | yes |
 | Hash, variables, real path, terminal | `std.crypto.sha256`, `Env.var_bytes`, `Fs.resolve`, `Stdio.is_tty` | yes, except the variables |
+
+**Signals and threads.** The threads of `std.tasks.PoolTasks` start with the first parallel work, which is in `src/output/steps.blood`, after all programs have ended. A trial with Blood 0.0.29 on the machine named above, as a normal and as a static program, kept this order: open the
+watcher, run a program with a child, close the watcher, work in parallel. SIGINT, SIGTERM and SIGHUP reached the watcher each of 12 times, and the program and its child were gone before the command ended. After the watcher was closed, each signal ended the command as in
+version 0.1.0. Two rules follow. The watcher has to be opened before any parallel work: with threads from before, each signal ended the command at once and left the program and its child running. And a signal that was ignored when the command started, such as SIGHUP
+with `nohup`, still reached the watcher, so the module must not watch such a signal. How Blood tells which signals are ignored was not tried.
 
 ## Corrections to the earlier design
 
@@ -501,5 +506,4 @@ Nothing has to be changed in a site of version 0.1.0. Going back means removing 
 Not known:
 
 - how any of this behaves on macOS, on a kernel other than the one named, and with an interpreter other than those in the trials;
-- whether Blood's way to receive Ctrl-C works together with the threads that Bloodbinder uses. Task 2.3 begins with this;
 - what the finished feature costs in a build. Task 5.3 measures it.

@@ -15,11 +15,20 @@ priv fn lines_of_code(source: str) -> Vec<Vec<pages.Token>> {
 
 /// Gives the code of a page its colours. Whatever the grammar does, the text and the lines stay the same.
 priv fn colour(mut content: pages.Content, file: str, mut library: highlight.Library, mut messages: Vec<bloodbinder.Message>) {
-    let parts: Vec<pages.Part> = []
     let before = std.mem.take(mut content.parts)
+    content.parts = coloured(move before, file, mut library, mut messages)
+}
+
+priv fn coloured(move before: Vec<pages.Part>, file: str, mut library: highlight.Library, mut messages: Vec<bloodbinder.Message>) -> Vec<pages.Part> {
+    let parts: Vec<pages.Part> = []
     for part in move before {
         match move part {
             .Html { html } => parts.push(.Html { html }),
+            .Element { element } => {
+                let inner = std.mem.take(mut element.parts)
+                element.parts = coloured(move inner, file, mut library, mut messages)
+                parts.push(.Element { element })
+            },
             .Code { block } => {
                 let found = library.load_and_highlight(block.language, block.source)
                 if found.warning is .Some(w) { messages.push(bloodbinder.Message { level: .Warning, file: file.clone(), line: block.line, text: colour_warning(library, w) }) }
@@ -28,7 +37,7 @@ priv fn colour(mut content: pages.Content, file: str, mut library: highlight.Lib
             },
         }
     }
-    content.parts = move parts
+    parts
 }
 
 /// The tokens of one line. Neighbours with one class are joined, and the line break has none.

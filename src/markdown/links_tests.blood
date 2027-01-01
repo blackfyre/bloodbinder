@@ -174,3 +174,17 @@ test "very many links to headings, also to missing ones" {
         assert told.len() == n && told[n - 1] == "index.md:${n * 4 - 1}: error: the link to \"#z${n - 1}\" leads to no heading: index.md has no identifier \"z${n - 1}\"; expected an identifier of that page, such as #h0, #h1, #h2, #h3, #h4, #h5, #h6, #h7"
     }
 }
+
+test "links and code inside an element are finished like those beside it" {
+    let block = render("```css\na { color: red }\n```\n", "a.md", 1, Options { }).content.parts[0].clone()
+    let inner = pages.Element { shape: .Link { url: "", title: "", external: false }, id: "", classes: [], attributes: [], html_attributes: [], parts: [.Html { html: "<b>\u{0}L1\u{0}</b>" }], line: 1 }
+    let quote = pages.Element { shape: .Quote { kind: "" }, parts: [.Element { element: inner.clone() }, block], ..inner.clone() }
+    let content = pages.Content { parts: [.Html { html: "\u{0}L0\u{0}" }, .Element { element: quote }], headings: [] }
+    fill_links(mut content) { _, k => "link $k" }
+    let messages: Vec<bloodbinder.Message> = []
+    let library = highlight.Library.open(built_in.grammars(), [])
+    colour(mut content, "a.md", mut library, mut messages)
+    let html = html_of(content)
+    assert html.starts_with("link 0<b>link 1</b><div class=\"code\">") && html.contains("class=\"tok-")
+    assert messages.is_empty()
+}

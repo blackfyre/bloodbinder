@@ -2,10 +2,13 @@
 namespace content
 
 pub const SETTINGS_FILE: str = "bloodbinder.toml"
-priv const SETTING_KEYS: [str; 8] = ["title", "description", "language", "base_url", "output", "raw_html", "theme", "params"]
+priv const SETTING_KEYS: [str; 9] = ["title", "description", "language", "base_url", "output", "raw_html", "theme", "extensions", "params"]
+/// Those that a text below `[params]` can be meant as. `extensions` is a table, which nobody writes there by mistake.
+priv const VALUE_KEYS: [str; 7] = ["title", "description", "language", "base_url", "output", "raw_html", "theme"]
 
 /// The settings and the lines of those that are checked against the folder later.
-priv struct Configured { priv settings: pages.Settings, priv output_line: u64, priv theme_line: u64 }
+/// `extensions_line` is 0 when they name no extension.
+priv struct Configured { priv settings: pages.Settings, priv output_line: u64, priv theme_line: u64, priv extensions: Vec<NamedTable> = [], priv extensions_line: u64 = 0 }
 
 priv fn read_settings(text: str, mut messages: Vec<bloodbinder.Message>) -> Configured {
     let c = Configured { settings: pages.Settings { }, output_line: 0, theme_line: 0 }
@@ -14,8 +17,8 @@ priv fn read_settings(text: str, mut messages: Vec<bloodbinder.Message>) -> Conf
     match move read {
         .Err(fault) => messages.push(error(SETTINGS_FILE, fault.line, fault.text)),
         .Ok(fields) => {
-            for f in fields { use_setting(mut c, f) catch { Fault { line, text: why } => messages.push(error(SETTINGS_FILE, line, why)) } }
-            warn_of_misplaced(SETTINGS_FILE, 1, text[start..].clone(), SETTING_KEYS, "setting", [f.name.clone() for f in fields], mut messages)
+            for f in fields { use_setting(mut c, f, text[start..].clone()) catch { Fault { line, text: why } => messages.push(error(SETTINGS_FILE, line, why)) } }
+            warn_of_misplaced(SETTINGS_FILE, 1, text[start..].clone(), VALUE_KEYS, "setting", [f.name.clone() for f in fields], mut messages)
             c.settings.word_lines = [(k.name.clone(), k.line) for k in keys_below(text[start..].clone(), ["params", "words"])]
         },
     }
@@ -33,7 +36,7 @@ priv fn warn_of_misplaced(file: str, first_line: u64, text: str, known: [str], w
     }
 }
 
-priv fn use_setting(mut c: Configured, f: Field) fails { Fault } {
+priv fn use_setting(mut c: Configured, f: Field, text: str) fails { Fault } {
     match f.name {
         "title" => c.settings.title = as_text(f)?,
         "description" => c.settings.description = as_text(f)?,
@@ -45,6 +48,7 @@ priv fn use_setting(mut c: Configured, f: Field) fails { Fault } {
         "base_url" => {
             let .Some(url) = base_url_of(as_text(f)?) else { fail wrong(f, BASE_URL_FORM) }
             c.settings.base_url = url
+            c.settings.written_base_url = c.settings.base_url.clone()
         },
         "output" => {
             c.settings.output = as_text(f)?
@@ -58,6 +62,7 @@ priv fn use_setting(mut c: Configured, f: Field) fails { Fault } {
             if c.settings.theme.is_empty() { fail wrong(f, "the path of a theme file in the source folder") }
         },
         "params" => c.settings.params = as_map(f)?,
+        "extensions" => { c.extensions_line = f.line; c.extensions = named_tables(f, text)? },
         _ => {
             let (like, _) = nearest(f.name, SETTING_KEYS)
             fail Fault { line: f.line, text: "unknown key `${bloodbinder.shown(f.name)}`; the nearest known key is `$like`. Put keys of your own below `[params]`" }

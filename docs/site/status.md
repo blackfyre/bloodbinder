@@ -27,13 +27,13 @@ The phases are those of the [plan](https://github.com/blackfyre/bloodbinder/blob
 
 | Missing | Planned for |
 |---|---|
-| Functions, checks and content sources of your own as Lua or as separate programs; templates for single Markdown elements; shortcodes | phase 2, Extensions |
+| Functions of your own in Lua; content sources of your own as separate programs; templates for single Markdown elements; shortcodes; a template for tables | phase 2, Extensions |
 | Tags and categories; feeds; a sitemap; lists on several pages; related pages; data files; menus of your own | phase 3, Blog |
 | Smaller copies of pictures and other image processing; preview pictures for links; joining and shrinking style sheets | phase 4, Assets and images |
 | One site in several languages; titles of alerts, and names of months and days, in other languages than English | phase 5, Languages |
 | A preview in the browser that follows your changes | phase 6, Authoring |
 
-Search in the site, mathematics, diagrams made from text, and themes as packages have no phase yet.
+Search in the site, mathematics, diagrams made from text, and themes as packages have no phase yet. Checks and build steps of your own wait until a site needs them.
 
 ## Where it runs
 

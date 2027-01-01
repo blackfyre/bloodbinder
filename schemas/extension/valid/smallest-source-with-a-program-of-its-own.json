@@ -1,0 +1,9 @@
+{
+  "interface": 1,
+  "kind": "content-source",
+  "run": [
+    "./books.py",
+    "--all",
+    ""
+  ]
+}

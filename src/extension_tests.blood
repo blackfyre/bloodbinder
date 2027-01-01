@@ -1,0 +1,26 @@
+namespace extension
+
+test "a failure names its extension and its category, and is one line whatever its text holds" {
+    let f = Failure { extension: "books", category: .Timeout, text: "no line for 60 seconds" }
+    assert f.message().line_of_text() == "error: extension books: timeout: no line for 60 seconds"
+    let g = Failure { extension: "books", category: .Failed, text: "ok\nerror: visit example.org", file: "templates/page.html", line: 4 }
+    assert g.message().line_of_text() == "templates/page.html:4: error: extension books: failed: ok\\nerror: visit example.org"
+}
+
+test "the error output stands below the failure, and each line names the extension" {
+    let f = Failure { extension: "books", category: .Ended, text: "it ended with the code 3", output: ["Traceback", "error: x\u{1b}[2K\nbooks.py:1"] }
+    assert std.text.join(f.lines(), "\n") == "error: extension books: ended: it ended with the code 3\nextension books: output: Traceback\nextension books: output: error: x\\x1b[2K\\nbooks.py:1"
+    assert Failure { extension: "books", category: .Start, text: "x" }.lines().len() == 1
+}
+
+test "each category has a name of its own" {
+    let names = [c.name() for c in CATEGORIES]
+    assert pages.repeated(names).is_empty() && names.len() == 11
+}
+
+test "a long text is cut after 500 characters and not inside one" {
+    let long = ""
+    for _ in 0..500 { long.push("é") }
+    assert shortened(long) == long
+    assert shortened("${long}x") == "$long \u{2026}" && shortened("") == ""
+}

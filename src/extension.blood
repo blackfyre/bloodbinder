@@ -1,0 +1,113 @@
+/// What the parts of the program share about extensions: how one is described, and how one fails. This file reads nothing and starts nothing.
+namespace extension
+
+/// The folder in the source folder that holds the folder of each extension, and the file that describes one.
+pub const FOLDER: str = "extensions"
+pub const DESCRIPTION_FILE: str = "extension.toml"
+
+/// The version of both interfaces that this program serves.
+pub const INTERFACE: i64 = 1
+
+@derive(Copy, Eq, Show) pub enum Kind { Functions, ContentSource }
+
+/// As `extension.toml` and messages write it.
+pub fn Kind.name(k: Kind) -> str { match k { .Functions => "functions", .ContentSource => "content-source" } }
+
+/// An extension that the settings name. `description` is what the extension says about itself, and `table` what the site says about it.
+pub struct Extension { pub name: str, pub description: Description, pub table: Table }
+
+/// The path of the extension's folder in the source folder.
+pub fn Extension.folder(e: Extension) -> str { "$FOLDER/${e.name}" }
+
+/// What `extension.toml` says.
+pub struct Description { pub work: Work, pub lines: Vec<KeyLine> }
+
+pub enum Work {
+    /// `file` is the path of the script in the extension's folder, and `functions` are the names that it defines for templates.
+    Functions { file: str, functions: Vec<str> },
+    /// `run` is the command line, the program first. `env` are the names of the variables that the program asks for.
+    Source { run: Vec<str>, env: Vec<str> },
+}
+
+pub fn Description.kind(d: Description) -> Kind { if d.work is .Functions { .. } { .Functions } else { .ContentSource } }
+
+/// What the table `[extensions.NAME]` of the settings says. `folder` is where the pages of a content source are, and is never empty for one.
+pub struct Table {
+    pub run: bool = false,
+    pub env: Vec<str> = [],
+    pub folder: str = "",
+    pub raw_html: bool = false,
+    pub settings: Vec<pages.Entry> = [],
+    /// Every key as it is written, for the agreement: these are what it covers and what `allow` shows.
+    pub written: Vec<pages.Entry> = [],
+    /// The line of the table in the settings, and those of its keys.
+    pub line: u64 = 0,
+    pub lines: Vec<KeyLine> = [],
+}
+
+/// A key and the line on which it stands.
+pub struct KeyLine { pub key: str, pub line: u64 }
+
+/// The line of a key, or 0 when it is not known.
+pub fn line_of(lines: [KeyLine], key: str) -> u64 {
+    for l in lines { if l.key == key { return l.line } }
+    0
+}
+
+/// The line of a key of the table, or that of the table when the key is not there or stands in braces.
+pub fn Table.line_of(t: Table, key: str) -> u64 {
+    let line = line_of(t.lines, key)
+    if line == 0 { t.line } else { line }
+}
+
+/// How an extension failed. `docs/site` is to say what each means for an author.
+@derive(Copy, Eq, Show)
+pub enum Category { Settings, Version, NotAllowed, Start, Failed, Ended, Timeout, Limit, Answer, Secret, Files }
+
+pub const CATEGORIES: [Category; 11] = [.Settings, .Version, .NotAllowed, .Start, .Failed, .Ended, .Timeout, .Limit, .Answer, .Secret, .Files]
+
+/// As messages and the names of the examples in `schemas/` write it.
+pub fn Category.name(c: Category) -> str {
+    match c {
+        .Settings => "settings", .Version => "version", .NotAllowed => "not-allowed", .Start => "start", .Failed => "failed", .Ended => "ended",
+        .Timeout => "timeout", .Limit => "limit", .Answer => "answer", .Secret => "secret", .Files => "files",
+    }
+}
+
+/// A failure of the extension `extension`. `file` and `line` are as in `bloodbinder.Message`: a place in the site, or empty and 0. In `text`, what comes from
+/// the extension itself went through `shortened`, and values of granted variables were replaced before that.
+@derive(Eq, Show)
+pub struct Failure { pub extension: str, pub category: Category, pub text: str, pub file: str = "", pub line: u64 = 0,
+    /// The last lines that a program wrote to its error output, at most `MAX_OUTPUT`, each as `text`.
+    pub output: Vec<str> = [],
+}
+
+pub const MAX_OUTPUT: u64 = 20
+
+/// `extensions/books/extension.toml:3: error: extension books: settings: ...`
+pub fn Failure.message(f: Failure) -> bloodbinder.Message {
+    bloodbinder.Message { level: .Error, file: f.file.clone(), line: f.line, text: "extension ${bloodbinder.shown(shortened(f.extension))}: ${f.category.name()}: ${f.text}" }
+}
+
+/// What is shown: the message, and below it the error output. Each line names the extension, so that no program can write a line that looks like one of Bloodbinder.
+pub fn Failure.lines(f: Failure) -> Vec<str> {
+    let out = [f.message().line_of_text()]
+    for line in f.output { out.push(bloodbinder.one_line("extension ${bloodbinder.shown(shortened(f.extension))}: output: $line")) }
+    out
+}
+
+/// So much of a text by an extension is shown.
+pub const MAX_SHOWN: u64 = 500
+
+/// A text by an extension for a message, cut after `MAX_SHOWN` characters. The message itself shows it in one line, see `bloodbinder.one_line`. Secrets have to be
+/// replaced before, because a part of one at the cut would not be found any more.
+pub fn shortened(text: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in text.chars() {
+        if n == MAX_SHOWN { out.push(" \u{2026}"); return out }
+        out.push_char(c)
+        n += 1
+    }
+    out
+}
